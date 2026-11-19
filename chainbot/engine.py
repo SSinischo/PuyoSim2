@@ -133,11 +133,17 @@ class Obs:
                  "score", "opp_score", "all_clear", "opp_all_clear", "frame", "target_points",
                  "opp_eta", "incoming_final", "colors", "solo", "move_no", "score_battle", "score_margin",
                  "fever",       # fever: Fever garbage rule (garbage waits while placements keep popping)
-                 "link_frames", "move_frames")   # the match's pace: one chain link, one placement
+                 "link_frames", "move_frames",   # the match's pace: one chain link, one placement
+                 "kind",        # "puyo" (this observation's player)
+                 "opp_kind",    # None (solo), "puyo" or "tetris"
+                 "opp_room",    # nuisance a Tetris opponent can take before topping out (0 for Puyo)
+                 "opp_tboard")  # a Tetris opponent's field (uint16 rows), None otherwise
 
 
 # ----------------------------------------------------------------------------- player
 class Player:
+    kind = "puyo"
+
     def __init__(self, match, idx):
         self.m = match
         self.idx = idx
@@ -339,21 +345,34 @@ class Player:
 # ----------------------------------------------------------------------------- match
 class Match:
     def __init__(self, rules: Rules | None = None, timing: Timing | None = None, n_players: int = 2,
-                 seed: int | None = None, record_locks: bool = False):
+                 seed: int | None = None, record_locks: bool = False, kinds=None, trules=None, ttiming=None):
+        """kinds: the game of each player, "puyo" (default) or "tetris" (falling blocks); trules /
+        ttiming: the falling-block rules and timing (tetris.rules)."""
+        from .tetris.rules import TetrisRules, TetrisTiming, make_pieces
+        from .tetris import core as tcore
         self.rules = rules or Rules()
         self.timing = timing or Timing()
+        self.trules = trules or TetrisRules()
+        self.ttiming = ttiming or TetrisTiming()
+        self.tparams = tcore.attack_params(self.trules)
+        kinds = list(kinds) if kinds else ["puyo"] * n_players
+        n_players = len(kinds)
+        self.kinds = kinds
         if seed is None:
             seed = int(np.random.SeedSequence().entropy % (1 << 31))
         self.seed = int(seed)
         self.seq = make_sequence(self.seed, self.rules.colors, first3=self.rules.first_pairs_3_colors)
+        self.pieces = make_pieces(self.seed, randomizer=self.trules.randomizer)
         self.rng = np.random.default_rng(self.seed + 7919)
+        self._attack_id = 0
         self.frame = 0
         self.winner = None      # None while running; 0/1 = that player won; -1 = draw / solo over
         self.over = False
         self.events = []
         self.record_locks = record_locks
         self.max_frames = 0     # headless: stop here and decide by score (0 = no limit)
-        self.players = [Player(self, i) for i in range(n_players)]
+        from .tetris.engine import TetrisPlayer
+        self.players = [TetrisPlayer(self, i) if k == "tetris" else Player(self, i) for i, k in enumerate(kinds)]
         self._mark = np.zeros((W, H), dtype=np.int8)
         self._fall = np.zeros((W, H), dtype=np.int8)
         self._info = np.zeros(4, dtype=np.int32)
@@ -362,6 +381,14 @@ class Match:
     def pair(self, idx):
         a, c = self.seq[idx % len(self.seq)]
         return int(a), int(c)
+
+    def piece(self, idx):
+        """Falling-block piece type at a position of the shared sequence (extended as needed)."""
+        while idx >= len(self.pieces):
+            from .tetris.rules import make_pieces
+            more = make_pieces(self.seed + len(self.pieces), length=len(self.pieces), randomizer=self.trules.randomizer)
+            self.pieces = np.concatenate([self.pieces, more])
+        return int(self.pieces[idx])
 
     def opponent(self, p):
         return self.players[1 - p.idx] if len(self.players) == 2 else None
@@ -398,13 +425,73 @@ class Match:
         if n:
             p.sent += n
             if opp is not None:
-                opp.incoming += n
+                if opp.kind == "tetris":
+                    # each link is its own attack (its garbage gets a new hole column)
+                    self._attack_id += 1
+                    opp.receive(self.nuisance_to_lines(opp, n), self._attack_id, ready=False)
+                else:
+                    opp.incoming += n
 
     def on_chain_end(self, p):
         opp = self.opponent(p)
-        if opp is not None and opp.incoming:
+        if opp is None:
+            return
+        if opp.kind == "tetris":
+            opp.make_ready()
+        elif opp.incoming:
             opp.pending += opp.incoming     # the attack can now fall
             opp.incoming = 0
+
+    # -- falling-block garbage
+    def nuisance_to_lines(self, tp, n, peek=False):
+        """Nuisance puyo -> garbage lines for a falling-block player (fractions carry over)."""
+        per = max(1, int(self.trules.nuisance_per_line))
+        total = tp.frac + n / per
+        lines = int(total + 1e-9)
+        if not peek:
+            tp.frac = total - lines
+        return lines
+
+    def tetris_attack_mult(self) -> float:
+        """Against Puyo, after margin time Tetris attacks grow as the Puyo target points shrink."""
+        if not self.trules.pvt_margin:
+            return 1.0
+        return self.rules.target_points / max(1, self.target_points())
+
+    def on_tetris_lock(self, p, lines, att, gauge):
+        """A falling-block piece locked: its attack first offsets the garbage queued for it (in lines,
+        Tetris-vs-Tetris values), then goes to the opponent: at once as lines to a Tetris player, or
+        into the gauge against a Puyo player, sent as nuisance when a piece clears nothing."""
+        opp = self.opponent(p)
+        if self.rules.score_battle:
+            if opp is not None and p.score - opp.score >= self.rules.score_battle_margin and self.winner is None:
+                self.winner = p.idx
+            return
+        used = p.cancel(att) if (lines and att > 0) else 0
+        rest = att - used
+        if opp is None:
+            return
+        if opp.kind == "tetris":
+            if rest > 0:
+                self._attack_id += 1
+                opp.receive(rest, self._attack_id, ready=True)
+                p.sent += rest
+                self.events.append((self.frame, p.idx, "attack", rest))
+            return
+        # against Puyo
+        if lines and self.trules.pvt_gauge:
+            p.gauge += max(0, gauge - used)
+            return
+        if not self.trules.pvt_gauge:
+            send = max(0, gauge - used) if lines else 0
+        else:
+            send, p.gauge = p.gauge, 0
+        if send > 0:
+            from .tetris.rules import gauge_nuisance
+            nuis = int(gauge_nuisance(send) * self.tetris_attack_mult())
+            p.sent += nuis
+            opp.pending += nuis
+            self.events.append((self.frame, p.idx, "attack", nuis))
 
     def chain_projection(self, p):
         """(frames until p's running chain ends, score it will still make). Exact simulation."""
@@ -422,10 +509,16 @@ class Match:
         frames = max(0, p.phase_end - self.frame) + steps * t.link_frames(2)
         return frames, int(score)
 
-    def observe(self, idx) -> Obs:
+    def observe(self, idx):
         p = self.players[idx]
+        if p.kind == "tetris":
+            return p.observe()
         opp = self.opponent(p)
         o = Obs()
+        o.kind = "puyo"
+        o.opp_kind = None if opp is None else opp.kind
+        o.opp_room = 0
+        o.opp_tboard = opp.board.copy() if (opp is not None and opp.kind == "tetris") else None
         o.board = p.board.copy()
         o.pairs = [self.pair(p.pair_idx + i) for i in range(3)]
         o.pending_ready = p.pending
@@ -450,6 +543,23 @@ class Match:
             o.opp_all_clear = False
             o.opp_eta = 0
             o.incoming_final = 0
+        elif opp.kind == "tetris":
+            # a falling-block opponent: no Puyo field to read; its garbage queue and the room left in
+            # its field are given in nuisance, the attack it has stored counts as incoming
+            from .tetris.rules import gauge_nuisance, VIS as TVIS, W as TW
+            from .tetris import core as tcore
+            per = max(1, int(self.trules.nuisance_per_line))
+            o.opp_board = core.new_board()
+            o.opp_pairs = o.pairs
+            o.opp_pending = opp.queued() * per
+            o.opp_score = opp.score
+            o.opp_all_clear = False
+            o.opp_eta = 0
+            hs = np.zeros(TW, np.int32)
+            tcore.heights(opp.board, hs)
+            o.opp_room = max(0, TVIS - int(hs.max()) - opp.queued()) * per
+            stored = int(gauge_nuisance(opp.gauge) * self.tetris_attack_mult()) if opp.gauge else 0
+            o.incoming_final = o.pending + stored
         else:
             o.opp_board = opp.board.copy()
             if opp.phase == PH_POP:
@@ -511,6 +621,10 @@ class Match:
         if self.over or p.phase != PH_FALL or p.piece is None:
             return
         inp = p.inp
+        if p.kind == "tetris" and inp.hold:
+            p._hold()
+            if p.piece is None:
+                return
         if inp.ccw:
             p._rotate(-1)
         if inp.cw:
@@ -552,9 +666,28 @@ class Match:
         n_in = abs(x - SPAWN_X) + (0, 1, 2, 1)[rot]
         return 2 + t.ai_input_interval * n_in + t.soft_drop_interval * max(0, SPAWN_Y - land)
 
-    def apply_move(self, idx, x, rot):
-        """Headless: commit the waiting player's placement. Raises ValueError if it is not legal."""
+    def apply_tmove(self, idx, mv):
+        """Headless: commit a falling-block player's placement (a TMove from its legal moves)."""
+        from .tetris.engine import legal_moves
         p = self.players[idx]
+        if not p.waiting():
+            raise ValueError("player is not waiting for a move")
+        legal = legal_moves(p.observe())
+        if mv not in legal:
+            # the same cells reached another way: accept the generated twin (its spin decides the attack)
+            twins = [m for m in legal if (m.hold, m.x, m.y, m.rot) == (mv.hold, mv.x, mv.y, mv.rot)]
+            if not twins:
+                raise ValueError(f"illegal placement {mv}")
+            mv = max(twins, key=lambda m: m.spin) if mv.spin else min(twins, key=lambda m: m.spin)
+        p.planned = mv
+        p.phase_end = self.frame + p.place_frames(mv)
+
+    def apply_move(self, idx, x, rot=None):
+        """Headless: commit the waiting player's placement. Raises ValueError if it is not legal.
+        Falling-block players take a TMove as x."""
+        p = self.players[idx]
+        if p.kind == "tetris":
+            return self.apply_tmove(idx, x)
         if not p.waiting():
             raise ValueError("player is not waiting for a move")
         mi = move_index(int(x), int(rot))
@@ -573,19 +706,28 @@ class Match:
         p.phase_end = self.frame + self.place_frames(p, int(x), int(rot))
 
 
-def play_headless(agents, rules=None, timing=None, seed=None, max_frames=60 * 60 * 12, record=None):
-    """Play a whole match between agent objects exposing ``choose(obs) -> (x, rot)``.
+def play_headless(agents, rules=None, timing=None, seed=None, max_frames=60 * 60 * 12, record=None, kinds=None,
+                  trules=None, ttiming=None):
+    """Play a whole match between agent objects exposing ``choose(obs) -> (x, rot)`` (Puyo) or
+    ``choose(obs) -> TMove`` (falling blocks).
 
-    record, if given, is called as record(player_index, obs, x, rot) for every move.
+    record, if given, is called as record(player_index, obs, x, rot) for every move (falling-block
+    moves: record(i, obs, tmove, None)).
     """
-    m = Match(rules, timing, n_players=len(agents), seed=seed)
+    m = Match(rules, timing, n_players=len(agents), seed=seed, kinds=kinds, trules=trules, ttiming=ttiming)
     m.max_frames = max_frames
     while True:
         i = m.advance()
         if i is None:
             break
         obs = m.observe(i)
-        x, rot = agents[i].choose(obs)
+        res = agents[i].choose(obs)
+        if getattr(obs, "kind", "puyo") == "tetris":
+            if record is not None:
+                record(i, obs, res, None)
+            m.apply_tmove(i, res)
+            continue
+        x, rot = res
         if record is not None:
             record(i, obs, x, rot)
         m.apply_move(i, x, rot)

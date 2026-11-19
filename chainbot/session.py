@@ -11,15 +11,16 @@ from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
 from .replay import Recorder
 from .paths import replays_dir
-from .settings import HUMAN, seats
+from .settings import HUMAN, seats, spec_game
 
 COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
 GO_FRAMES = 40                     # how long "GO!" stays up once play starts
 
 
-def make_agent(spec: str, store=None, device="auto"):
-    """'search:<preset>', 'custom:<personality id>' or 'bot:<id>' -> agent. Unknown specs give the
-    normal search AI."""
+def make_agent(spec: str, store=None, device="auto", game=None):
+    """'search:<preset>', 'custom:<personality id>', 'bot:<id>' (Puyo or falling-block bots),
+    'tsearch:<preset>' or 'tcustom:<id>' (falling blocks) -> agent. Unknown specs give the normal
+    search AI of the game (``game`` when given, else Puyo)."""
     kind, _, arg = (spec or "").partition(":")
     if kind == "bot" and store is not None and store.load_meta(arg) is not None:
         return store.load_agent(arg, device=device)
@@ -27,6 +28,14 @@ def make_agent(spec: str, store=None, device="auto"):
         p = personality.find(arg)
         if p is not None:
             return p.agent()
+    if kind == "tcustom":
+        from .tetris import tpersonality
+        p = tpersonality.find(arg)
+        if p is not None:
+            return p.agent()
+    if kind == "tsearch" or (game == "tetris" and kind not in ("search", "custom")):
+        from .tetris.search import TetrisSearchAI, PRESETS as TPRESETS
+        return TetrisSearchAI(arg if kind == "tsearch" and arg in TPRESETS else "normal")
     return SearchAI(arg if kind == "search" and arg in PRESETS else "normal")
 
 
@@ -40,6 +49,13 @@ def spec_label(spec: str, store=None) -> str:
         return f"Custom AI ({p.name})" if p else "missing personality"
     if kind == "search" and arg in PRESETS:
         return f"Search AI ({PRESETS[arg].label})"
+    if kind == "tsearch":
+        from .tetris.search import PRESETS as TPRESETS
+        return f"Tetris AI ({TPRESETS[arg].label})" if arg in TPRESETS else "Tetris AI (Normal)"
+    if kind == "tcustom":
+        from .tetris import tpersonality
+        p = tpersonality.find(arg)
+        return f"Custom Tetris AI ({p.name})" if p else "missing personality"
     return "Search AI (Normal)"
 
 
@@ -73,7 +89,8 @@ class HumanInput:
         inp.clear()
         manual = bool(self.queue)
         for a in self.queue:
-            setattr(inp, a, True)
+            if hasattr(type(inp), a):       # e.g. hold exists for falling blocks only
+                setattr(inp, a, True)
         self.queue.clear()
         left, right = "left" in self.held, "right" in self.held
         d = "left" if left and not right else ("right" if right and not left else None)
@@ -90,18 +107,29 @@ class HumanInput:
 
 
 class GameSession:
-    def __init__(self, settings, store=None, players=None, seed=None):
+    def __init__(self, settings, store=None, players=None, seed=None, kinds=None):
         """players: the specs of the players in seat order ("human", "search:<preset>",
-        "bot:<id>"); by default the two seat choices of the settings, empty seats left out."""
+        "tsearch:<preset>", "bot:<id>"); by default the two seat choices of the settings, empty seats
+        left out. kinds: the game of each player ("puyo" / "tetris"), by default the seats' games."""
         self.s = settings
         self.store = store
-        specs = list(players) if players else seats(settings["p1"], settings["p2"])
+        if players:
+            specs = list(players)
+            if kinds is None:
+                kinds = [spec_game(sp, store) or "puyo" for sp in specs]
+        else:
+            sg = settings.seat_games()
+            specs = [sp for sp, _ in sg]
+            kinds = [g for _, g in sg] if kinds is None else kinds
+        kinds = list(kinds)
         n = len(specs)
+        self.kinds = kinds
         self.mode = "versus" if n == 2 else "solo"
         rules = settings.rules()
         timing = settings.timing()
+        ttiming = settings.ttiming()
         self.match = Match(rules, timing, n_players=n, seed=settings.seed() if seed is None else seed,
-                           record_locks=True)
+                           record_locks=True, kinds=kinds, trules=settings.trules(), ttiming=ttiming)
         self.human = specs.index(HUMAN) if HUMAN in specs else None
         self.untimed = bool(settings["untimed"]) and self.human is not None
         self.specs = []
@@ -116,15 +144,26 @@ class GameSession:
                 self.names.append("You")
                 self.match.players[i].gravity = not self.untimed
             else:
-                agent = make_agent(spec, store, device)
+                agent = make_agent(spec, store, device, game=kinds[i])
+                if getattr(agent, "game", "puyo") != kinds[i]:
+                    # a spec for the other game (e.g. after the seat's game changed): use that game's AI
+                    agent = make_agent("", store, device, game=kinds[i])
                 self.specs.append(spec)
-                self.ctrl.append(AIController(agent, i, interval=timing.ai_input_interval))
+                interval = ttiming.ai_input_interval if kinds[i] == "tetris" else timing.ai_input_interval
+                self.ctrl.append(AIController(agent, i, interval=interval, kind=kinds[i]))
                 self.names.append(agent.name)
         # 3, 2, 1 before a human game starts, so the player can get their hands on the keys
         self.countdown_total = COUNTDOWN_FRAMES if self.human is not None else 0
         self.countdown = self.countdown_total
-        self.keys = HumanInput(settings["das_delay"], settings["das_repeat"])
-        self.auto = Steer(interval=2)             # plays the hint for the human
+        human_tetris = self.human is not None and kinds[self.human] == "tetris"
+        if human_tetris:
+            self.keys = HumanInput(ttiming.das, ttiming.arr)
+            from .tetris.steer import TSteer
+            self.auto = TSteer(interval=2)        # plays the hint for the human
+        else:
+            self.keys = HumanInput(settings["das_delay"], settings["das_repeat"])
+            self.auto = Steer(interval=2)         # plays the hint for the human
+        self.human_tetris = human_tetris
         self.auto_pending = False
         self.hint_agent = None
         self.hint_job = None
@@ -144,10 +183,10 @@ class GameSession:
         info = []
         for i in range(n):
             if i == self.human:
-                info.append(dict(kind="human", name="You"))
+                info.append(dict(kind="human", name="You", game=kinds[i]))
             else:
                 ag = self.ctrl[i].agent
-                info.append(dict(kind=ag.kind, name=ag.name, bot_id=getattr(ag, "bot_id", None)))
+                info.append(dict(kind=ag.kind, name=ag.name, bot_id=getattr(ag, "bot_id", None), game=kinds[i]))
         self.recorder = Recorder(self.match, info, mode=self.mode)
 
     def bot_seat(self):
@@ -193,9 +232,16 @@ class GameSession:
     def hint_decision(self):
         return self.hint_job.decision if self.hint_job is not None else None
 
+    def hint_spec(self):
+        return self.s["t_hint_source"] if self.human_tetris else self.s["hint_source"]
+
     def _hint_source(self):
         if self.hint_agent is None:
-            self.hint_agent = make_agent(self.s["hint_source"], self.store, self.s["device"])
+            game = "tetris" if self.human_tetris else "puyo"
+            ag = make_agent(self.hint_spec(), self.store, self.s["device"], game=game)
+            if getattr(ag, "game", "puyo") != game:
+                ag = make_agent("", self.store, self.s["device"], game=game)
+            self.hint_agent = ag
         return self.hint_agent
 
     def start_hint(self):
@@ -218,7 +264,7 @@ class GameSession:
             self.hint_job = None
 
     def set_hint_source(self, spec):
-        self.s["hint_source"] = spec
+        self.s["t_hint_source" if self.human_tetris else "hint_source"] = spec
         self.hint_agent = None
         if self.s["hints"]:
             self.start_hint()
@@ -294,7 +340,10 @@ class GameSession:
             if self.auto_pending and self.hint_job is not None and self.hint_job.decision is not None \
                     and p.phase == PH_FALL:
                 d = self.hint_job.decision
-                self.auto.set_target(d.x, d.rot)
+                if self.human_tetris:
+                    self.auto.set_target(d.move)
+                else:
+                    self.auto.set_target(d.x, d.rot)
                 self.auto_pending = False
             if self.auto.target is not None:
                 if manual or p.phase != PH_FALL:
@@ -303,6 +352,7 @@ class GameSession:
                     p.inp.clear()
                     self.auto.update(p)
             if self.untimed and p.phase == PH_FALL and not (p.inp.down or p.inp.hard):
+                # (falling blocks: soft drop still moves the piece; hard drop locks it)
                 m.idle_inputs(h)                 # the clock stands still while the human thinks
                 return True
         m.tick()
@@ -328,6 +378,9 @@ class GameSession:
     def _refresh_trigger(self):
         colors = self.match.rules.colors
         for i, p in enumerate(self.match.players):
+            if p.kind != "puyo":
+                self.trigger[i] = None
+                continue
             try:
                 self.trigger[i] = find_trigger(p.board, colors)
             except Exception:
@@ -341,9 +394,27 @@ class GameSession:
         human_spawn = False
         for frame, idx, kind, data in events:
             if kind == "lock":
-                x, rot, obs = data
                 c = self.ctrl[idx]
-                self.recorder.add(idx, obs, x, rot, c.decision if c is not None else None)
+                if m.players[idx].kind == "tetris":
+                    mv, obs = data
+                    self.recorder.add_tetris(idx, obs, mv, c.decision if c is not None else None)
+                else:
+                    x, rot, obs = data
+                    self.recorder.add(idx, obs, x, rot, c.decision if c is not None else None)
+            elif kind == "clear":
+                from .tetris.engine import describe_clear
+                text = describe_clear(data)
+                if data.get("lines") or data.get("spin"):
+                    self.popups[idx] = (text.upper(), frame)
+                    lvl = 1 if (data.get("attack", 0) >= 2 or data.get("pc") or data.get("spin")) else 2
+                    self._log(idx, lvl, text + (f": {data['attack']} line{'s' if data['attack'] != 1 else ''} "
+                                                 "of attack" if data.get("attack") else ""))
+            elif kind == "attack":
+                if m.players[idx].kind == "tetris" and len(m.players) == 2 and m.players[1 - idx].kind == "puyo":
+                    self._log(idx, 1, f"attack sent: {data} nuisance")
+            elif kind == "dead":
+                if data:
+                    self._log(idx, 1, f"topped out ({data})")
             elif kind == "chain":
                 n, score = data
                 self.popups[idx] = (f"{n}-chain!" if n > 1 else "pop", frame)
@@ -351,13 +422,15 @@ class GameSession:
                 n, score, sent = data
                 self._log(idx, 1, f"{n}-chain finished: {score:,} pts, {sent} garbage generated")
             elif kind == "garbage":
-                self._log(idx, 1, f"{data} garbage falls")
+                unit = " line" + ("s" if data != 1 else "") if m.players[idx].kind == "tetris" else ""
+                self._log(idx, 1, f"{data}{unit} garbage {'rises' if unit else 'falls'}")
             elif kind == "all_clear":
                 self.popups[idx] = ("ALL CLEAR", frame)
                 self._log(idx, 1, "all clear")
             elif kind == "spawn":
                 try:
-                    self.trigger[idx] = find_trigger(m.players[idx].board, m.rules.colors)
+                    self.trigger[idx] = (find_trigger(m.players[idx].board, m.rules.colors)
+                                         if m.players[idx].kind == "puyo" else None)
                 except Exception:
                     self.trigger[idx] = None
                 if idx == self.human:
@@ -377,7 +450,11 @@ class GameSession:
         self.finished = True
         if len(m.players) == 1:
             p = m.players[0]
-            self.result = f"Game over - {p.score:,} pts, best chain {p.max_chain}"
+            if p.kind == "tetris":
+                self.result = (f"Game over - {p.score:,} pts, {p.lines} lines, attack {sum(p.chains)}, "
+                               f"best combo {p.max_chain}")
+            else:
+                self.result = f"Game over - {p.score:,} pts, best chain {p.max_chain}"
         elif m.winner == -1:
             self.result = "Draw"
         elif self.human is not None:

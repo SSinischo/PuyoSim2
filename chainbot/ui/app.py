@@ -296,7 +296,9 @@ def main():
     app.setStyleSheet(theme.STYLE)
     # compile (or load the cached) rules and search kernels before the first frame
     from ..ai import search
+    from ..tetris import search as tsearch
     search.warmup()
+    tsearch.warmup()
     win = MainWindow()
     win.show()
     return app.exec()

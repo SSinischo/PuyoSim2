@@ -11,7 +11,11 @@ from ..ai import personality
 from ..engine import PH_FALL
 from ..rules import H, VIS
 from ..session import GameSession
-from ..settings import SPEEDS, PLAY_ACTIONS, DEFAULTS, HUMAN, NOBODY, seats, fix_seats
+from ..settings import (SPEEDS, PLAY_ACTIONS, DEFAULTS, HUMAN, NOBODY, GAMES, GAME_LABELS, seats, fix_seats,
+                        spec_game, fallback_ai)
+from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, move_label
+from ..tetris import tpersonality
+from .tboard import draw_tetris_player, draw_tetris_side, draw_gauge, tplan_cells, tetris_stats_line
 from . import theme
 from .board import draw_player, draw_next_queue, draw_garbage_indicator, draw_header, plan_cells, font
 from .controls import build_keymap, normalize, display_name
@@ -19,9 +23,12 @@ from .insight import BotInsight
 from .widgets import Section
 
 GAME_HELP = """
-<p><b>Player 1 / Player 2.</b> You, any search AI or neural bot, or None for a solo game. Only one seat can be
-human (there is one keyboard); if you pick a combination that cannot be played, the other seat changes and says
-so.</p>
+<p><b>Player 1 / Player 2.</b> First choose what the seat plays, <b>Puyo</b> (the chain puzzle) or <b>Tetris</b>
+(falling blocks), then who plays it: you, any AI or neural bot of that game, or None for a solo game. Puyo and
+Tetris players can play each other: Tetris attacks reach a Puyo field as nuisance and Puyo attacks reach a Tetris
+field as garbage lines, converted as in Puyo Puyo Tetris 2. Only one seat can be human (there is one keyboard);
+if you pick a combination that cannot be played, the other seat changes and says so.</p>
+<p>Falling blocks: hold with C or Shift, hard drop with Space, rotate with Up/X and Z.</p>
 <p><b>Speed</b> scales the whole game. <b>Untimed</b> stops your pieces from falling on their own, so the game
 waits for you (it starts a new game).</p>
 <p><b>Pause</b>, then <b>Step</b> to advance one move at a time. <b>Undo</b> takes back your last placement
@@ -49,19 +56,24 @@ move, and the AI's own note on why.</p>
 """
 
 
-def player_choices(store):
-    """[(spec, label)] for every AI that can be chosen as a player or hint source."""
-    out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER]
-    out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()]
+def player_choices(store, game="puyo"):
+    """[(spec, label)] for every AI of a game that can be chosen as a player or hint source."""
+    if game == "tetris":
+        out = [(f"tsearch:{k}", f"Tetris AI - {TPRESETS[k].label}") for k in TPRESET_ORDER]
+        out += [(f"tcustom:{p.id}", f"Custom Tetris AI - {p.name}") for p in tpersonality.load_all()]
+    else:
+        out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER]
+        out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()]
     if store is not None:
         for meta in store.list():
-            out.append((f"bot:{meta['id']}", f"Bot - {meta['name']} (v{meta['best']})"))
+            if meta.get("game", "puyo") == game:
+                out.append((f"bot:{meta['id']}", f"Bot - {meta['name']} (v{meta['best']})"))
     return out
 
 
-def seat_choices(store):
-    """Choices for a player seat: you, any AI, or nobody (a solo game)."""
-    return [(HUMAN, "Human (you)")] + player_choices(store) + [(NOBODY, "None (solo game)")]
+def seat_choices(store, game="puyo"):
+    """Choices for a player seat: you, any AI of the seat's game, or nobody (a solo game)."""
+    return [(HUMAN, "Human (you)")] + player_choices(store, game) + [(NOBODY, "None (solo game)")]
 
 
 class GameView(QWidget):
@@ -125,6 +137,9 @@ class GameView(QWidget):
         st = self.page.settings
         for i, pl in enumerate(m.players):
             x0 = xs[i]
+            if pl.kind == "tetris":
+                self._paint_tetris(p, s, m, i, pl, x0, top, cell, field_w, next_x[i], n)
+                continue
             ghost = None
             trig = s.trigger[i] if st["trigger_view"] and pl.phase == PH_FALL else None
             if i == s.human and st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
@@ -197,17 +212,22 @@ class GameView(QWidget):
         # centre / side info
         secs = m.frame // 60
         lines = [f"{secs // 60}:{secs % 60:02d}"]
+        kinds = {pl.kind for pl in m.players}
         if not m.rules.score_battle:
-            lines.append(f"{m.target_points()} pts / garbage")
-            if m.rules.fever_garbage:
-                lines.append("fever garbage")
+            if "puyo" in kinds:
+                lines.append(f"{m.target_points()} pts / garbage")
+                if m.rules.fever_garbage:
+                    lines.append("fever garbage")
+            if kinds == {"puyo", "tetris"}:
+                lines.append(f"{m.trules.nuisance_per_line} nuisance = 1 line")
         else:
             lines.append(f"score battle +{m.rules.score_battle_margin:,}")
         if s.untimed:
             lines.append("untimed")
         if s.paused:
             lines.append("PAUSED")
-        y = top + 7.2 * cell
+        # below the NEXT columns; a falling-block player's HOLD box sits where Puyo's column ends
+        y = top + (9.7 if "tetris" in kinds and n == 2 else 7.2) * cell
         for k, text in enumerate(lines):
             p.setPen(theme.INK if k == 0 else (theme.WARN if text in ("PAUSED",) else theme.INK2))
             p.setFont(font(cell * (0.6 if k == 0 else 0.32), k == 0 or text == "PAUSED"))
@@ -222,6 +242,56 @@ class GameView(QWidget):
             p.drawText(QRectF(0, top + (H + 0.8) * cell, w, cell * 0.8), Qt.AlignCenter,
                        p.fontMetrics().elidedText(text, Qt.ElideRight, int(w - 16)))
         p.end()
+
+
+def _result_for(m, i, n):
+    if not m.over:
+        return None
+    if n == 1:
+        return ("GAME OVER", theme.INK)
+    if m.winner == -1:
+        return ("DRAW", theme.INK)
+    return ("WIN", theme.GOOD) if m.winner == i else ("LOSE", theme.BAD)
+
+
+def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
+    """One falling-block player: field, header, garbage tray, queue/hold and the attack gauge."""
+    st = self.page.settings
+    ghost = None
+    if i == s.human and st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
+        d = s.hint_decision()
+        if d is not None and hasattr(d, "move") and hasattr(d.move, "hold"):
+            plan = d.plan if st["hint_plan"] and d.plan else [d.move]
+            if not plan or plan[0] != d.move:
+                plan = [d.move]
+            ghost = tplan_cells(pl, plan)
+    draw_tetris_player(p, x0, top, cell, pl, m.frame, ghost=ghost, popup=s.popups[i], result=_result_for(m, i, n))
+    draw_header(p, x0, top - 2.45 * cell, field_w, cell, s.names[i], pl.score)
+    d = s.analysis[i] if i != s.human else None
+    p.setFont(font(cell * 0.34, True))
+    line = QRectF(x0, top - 1.7 * cell, field_w, cell * 0.5)
+    room = field_w
+    if pl.b2b:
+        p.setPen(theme.WARN)
+        p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, "B2B")
+        room -= p.fontMetrics().horizontalAdvance("B2B") + cell * 0.3
+    if d is not None and room > cell:
+        p.setPen(theme.INTENT_COLOR.get(d.intent, theme.INK2))
+        p.drawText(QRectF(x0, line.top(), room, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(d.summary(), Qt.ElideRight, int(room)))
+    draw_garbage_indicator(p, QRectF(x0, top - 1.1 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+    p.setPen(theme.INK2)
+    p.setFont(font(cell * 0.3))
+    p.drawText(QRectF(x0, top + (H + 0.15) * cell, field_w, cell * 0.6), Qt.AlignLeft | Qt.AlignVCenter,
+               p.fontMetrics().elidedText(tetris_stats_line(pl), Qt.ElideRight, int(field_w)))
+    draw_tetris_side(p, nx - (0.25 * cell if i == 1 and n == 2 else 0.0), top, cell, pl, toward=-1 if i == 1 else 1)
+    opp = m.opponent(pl)
+    if opp is not None and opp.kind == "puyo" and pl.gauge > 0:
+        gx = x0 + field_w + 0.1 * cell if i == 0 else x0 - 0.26 * cell
+        draw_gauge(p, gx, top, cell, int(pl.gauge))
+
+
+GameView._paint_tetris = _paint_tetris
 
 
 class PlayPage(QWidget):
@@ -256,8 +326,16 @@ class PlayPage(QWidget):
         self.p1 = QComboBox()
         self.p2 = QComboBox()
         for c in (self.p1, self.p2):
-            c.setToolTip("Human (you), any search AI or neural bot, or None for a solo game.\n"
+            c.setToolTip("Human (you), any AI or neural bot of the seat's game, or None for a solo game.\n"
                          "Only one seat can be human (one keyboard).")
+        self.g1 = QComboBox()
+        self.g2 = QComboBox()
+        for c in (self.g1, self.g2):
+            for game in GAMES:
+                c.addItem(GAME_LABELS[game], game)
+            c.setToolTip("What this seat plays: Puyo (chain puzzle) or Tetris (falling blocks).\n"
+                         "Puyo and Tetris players can play each other.")
+            c.setFixedWidth(96)
         self.speed = QComboBox()
         for v in SPEEDS:
             self.speed.addItem(f"{v:g}x", v)
@@ -274,10 +352,13 @@ class PlayPage(QWidget):
         self.btn_pause = QPushButton("Pause  (P)")
         self.btn_step = QPushButton("Step  (N)")
         self.btn_undo = QPushButton("Undo  (U)")
-        gl.addWidget(QLabel("Player 1"), 0, 0)
-        gl.addWidget(self.p1, 0, 1, 1, 2)
-        gl.addWidget(QLabel("Player 2"), 1, 0)
-        gl.addWidget(self.p2, 1, 1, 1, 2)
+        for row, (lab, gc, pc) in enumerate((("Player 1", self.g1, self.p1), ("Player 2", self.g2, self.p2))):
+            gl.addWidget(QLabel(lab), row, 0)
+            box = QHBoxLayout()
+            box.setSpacing(6)
+            box.addWidget(gc)
+            box.addWidget(pc, 1)
+            gl.addLayout(box, row, 1, 1, 2)
         gl.addWidget(self.seat_note, 2, 0, 1, 3)
         gl.addWidget(QLabel("Speed"), 3, 0)
         gl.addWidget(self.speed, 3, 1, 1, 2)
@@ -355,7 +436,7 @@ class PlayPage(QWidget):
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo, self.btn_hint, self.hints, self.plan,
                   self.trigger, self.untimed):
             b.setFocusPolicy(Qt.NoFocus)
-        for c in (self.p1, self.p2, self.speed, self.hint_src, self.detail):
+        for c in (self.p1, self.p2, self.speed, self.hint_src, self.detail, self.g1, self.g2):
             c.setMinimumHeight(30)
             c.setFocusPolicy(Qt.ClickFocus)
             # long bot names must not widen the panel: the closed box elides, the list shows them whole
@@ -369,6 +450,8 @@ class PlayPage(QWidget):
 
         self.p1.activated.connect(lambda: self.on_seat(1))
         self.p2.activated.connect(lambda: self.on_seat(2))
+        self.g1.activated.connect(lambda: self.on_game(1))
+        self.g2.activated.connect(lambda: self.on_game(2))
         self.speed.activated.connect(lambda: self.set_opt("speed", self.speed.currentData()))
         self.untimed.toggled.connect(lambda v: self.set_opt("untimed", v, restart=True))
         self.hints.toggled.connect(self.on_hints)
@@ -390,18 +473,33 @@ class PlayPage(QWidget):
         self.new_game()
 
     # ------------------------------------------------------------------ settings <-> widgets
+    def human_game(self) -> str:
+        """The game of the human seat (for hint sources); Puyo when nobody is human."""
+        st = self.settings
+        for seat in (1, 2):
+            if st[f"p{seat}"] == HUMAN:
+                return st.game(seat)
+        return "puyo"
+
+    def hint_key(self) -> str:
+        return "t_hint_source" if self.human_game() == "tetris" else "hint_source"
+
     def reload_choices(self):
-        ais = player_choices(self.store)
-        for combo, key, choices in ((self.p1, "p1", seat_choices(self.store)), (self.p2, "p2", seat_choices(self.store)),
-                                    (self.hint_src, "hint_source", ais)):
+        st = self.settings
+        hkey = self.hint_key()
+        hgame = self.human_game()
+        for combo, key, choices in ((self.p1, "p1", seat_choices(self.store, st.game(1))),
+                                    (self.p2, "p2", seat_choices(self.store, st.game(2))),
+                                    (self.hint_src, hkey, player_choices(self.store, hgame))):
             cur = self.settings[key]
             combo.blockSignals(True)
             combo.clear()
             for spec, label in choices:
                 combo.addItem(label, spec)
             i = combo.findData(cur)
-            if i < 0:                       # e.g. the bot was deleted
-                fallback = DEFAULTS[key] if combo.findData(DEFAULTS[key]) >= 0 else "search:normal"
+            if i < 0:                       # e.g. the bot was deleted, or the seat's game changed
+                game = st.game(int(key[1])) if key in ("p1", "p2") else hgame
+                fallback = DEFAULTS[key] if combo.findData(DEFAULTS[key]) >= 0 else fallback_ai(game)
                 i = combo.findData(fallback)
                 self.settings[key] = fallback
             combo.setCurrentIndex(i)
@@ -410,7 +508,8 @@ class PlayPage(QWidget):
     def load_from_settings(self):
         s = self.settings
         for w, val in ((self.p1, s["p1"]), (self.p2, s["p2"]), (self.speed, s["speed"]),
-                       (self.detail, s["log_detail"])):
+                       (self.detail, s["log_detail"]), (self.g1, s.game(1)), (self.g2, s.game(2)),
+                       (self.hint_src, s[self.hint_key()])):
             w.blockSignals(True)
             i = w.findData(val)
             w.setCurrentIndex(i if i >= 0 else 0)
@@ -426,6 +525,7 @@ class PlayPage(QWidget):
         human = HUMAN in seats(self.settings["p1"], self.settings["p2"])
         for w in (self.hints, self.plan, self.hint_src, self.btn_hint, self.btn_undo, self.untimed):
             w.setEnabled(human)
+        self.trigger.setEnabled(human and self.human_game() == "puyo")
 
     def set_opt(self, key, value, restart=False):
         self.settings[key] = value
@@ -451,6 +551,28 @@ class PlayPage(QWidget):
             note = f"Player {3 - seat} changed to {label}: {why}."
         self.seat_note.setText(note)
         self.seat_note.setVisible(bool(note))
+        self.reload_choices()
+        self.load_from_settings()
+        self.new_game()
+
+    def on_game(self, seat):
+        """A seat's game changed: its player list changes to that game's (an AI becomes the same
+        level of the other game's AI where it has one)."""
+        s = self.settings
+        combo = self.g1 if seat == 1 else self.g2
+        game = combo.currentData()
+        if game == s.game(seat):
+            return
+        s[f"p{seat}_game"] = game
+        cur = s[f"p{seat}"]
+        if cur not in (HUMAN, NOBODY) and spec_game(cur, self.store) != game:
+            kind, _, arg = cur.partition(":")
+            if game == "tetris":
+                s[f"p{seat}"] = f"tsearch:{arg}" if arg in TPRESETS else fallback_ai(game)
+            else:
+                s[f"p{seat}"] = f"search:{arg}" if arg in PRESETS else fallback_ai(game)
+        s.save()
+        self.reload_choices()
         self.load_from_settings()
         self.new_game()
 
@@ -461,7 +583,7 @@ class PlayPage(QWidget):
             self.session.set_hints(bool(v))
 
     def on_hint_src(self):
-        self.settings["hint_source"] = self.hint_src.currentData()
+        self.settings[self.hint_key()] = self.hint_src.currentData()
         self.settings.save()
         if self.session is not None:
             self.session.set_hint_source(self.hint_src.currentData())
@@ -613,7 +735,12 @@ class PlayPage(QWidget):
             else:
                 col = theme.INTENT_COLOR.get(d.intent, theme.INK2).name()
                 body = f"<span style='color:{col}'><b>{d.summary()}</b></span>"
-                body += f"<br>column {d.x + 1}, rotation {('up', 'right', 'down', 'left')[d.rot]}"
+                if hasattr(d.move, "hold"):
+                    o = s.ctrl[i].job.obs if (i != s.human and s.ctrl[i] is not None and s.ctrl[i].job) else \
+                        (s.hint_job.obs if s.hint_job is not None else None)
+                    body += "<br>" + (move_label(o, d.move) if o is not None else f"column {d.x + 1}")
+                else:
+                    body += f"<br>column {d.x + 1}, rotation {('up', 'right', 'down', 'left')[d.rot]}"
                 if d.confidence is not None:
                     body += f" - instinct {d.confidence * 100:.0f}%"
                 if d.note:

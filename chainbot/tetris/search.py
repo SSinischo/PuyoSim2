@@ -1,0 +1,434 @@
+"""The falling-block search AI: a beam search over the known pieces with Cold-Clear-style evaluation,
+presets for strength and for playing styles (T-spins, Tetrises, 4-wide combos, perfect clears),
+and decisions in the same shape as the Puyo AIs' (intent, summary, plan, candidates, notes)."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field, asdict, replace
+
+import numpy as np
+
+from ..ai.base import Agent, Session
+from . import core as tc
+from . import search_core as sc
+from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
+from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES
+
+# ---------------------------------------------------------------------------- weights
+WEIGHT_NAMES = [
+    "height", "top_half", "top_quarter", "bumpiness", "bumpiness_sq", "row_transitions", "cavity", "cavity_sq",
+    "overhang", "overhang_sq", "covered", "covered_sq", "well_depth", "max_well_depth", "back_to_back",
+    "tslot1", "tslot2", "tslot3", "jeopardy", "clear1", "clear2", "clear3", "clear4", "tspin1", "tspin2",
+    "tspin3", "mini1", "mini2", "perfect_clear", "b2b_clear", "combo_garbage", "wasted_t", "attack",
+    "wide_well", "wide_col", "wide_width", "death", "garbage_cancel",
+] + [f"well_col{x}" for x in range(W)]
+assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
+
+# Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
+# Tetris; jeopardy here is quadratic in (height + incoming garbage - 10) instead of time-scaled.
+DEFAULT_WEIGHTS = dict(
+    height=-39, top_half=-150, top_quarter=-511, bumpiness=-24, bumpiness_sq=-7, row_transitions=-5,
+    cavity=-173, cavity_sq=-3, overhang=-34, overhang_sq=-1, covered=-17, covered_sq=-1, well_depth=57,
+    max_well_depth=17, back_to_back=52, tslot1=148, tslot2=192, tslot3=407, jeopardy=-15,
+    clear1=-143, clear2=-100, clear3=-58, clear4=390, tspin1=121, tspin2=410, tspin3=602, mini1=-158,
+    mini2=-93, perfect_clear=999, b2b_clear=104, combo_garbage=150, wasted_t=-152, attack=0,
+    wide_well=0, wide_col=3, wide_width=0, death=-1e7, garbage_cancel=40,
+    well_col0=20, well_col1=23, well_col2=20, well_col3=50, well_col4=59, well_col5=21, well_col6=59,
+    well_col7=10, well_col8=-10, well_col9=24,
+)
+
+# playing styles: overrides of the default weights
+STYLES = {
+    "standard": {},
+    "tspin": dict(tslot1=180, tslot2=330, tslot3=600, tspin1=200, tspin2=650, tspin3=900, clear4=200,
+                  back_to_back=90, b2b_clear=160, wasted_t=-260),
+    "tetris": dict(tslot1=0, tslot2=0, tslot3=0, tspin1=60, tspin2=150, tspin3=200, clear4=650, well_depth=90,
+                   wasted_t=-40, clear1=-200, clear2=-170, clear3=-120,
+                   well_col0=90, well_col1=10, well_col2=0, well_col3=0, well_col4=0, well_col5=0, well_col6=0,
+                   well_col7=0, well_col8=10, well_col9=90),
+    "fourwide": dict(wide_well=140, wide_col=3, wide_width=4, combo_garbage=420, clear1=60, clear2=0, clear3=0,
+                     well_depth=0, tslot1=0, tslot2=0, tslot3=0, bumpiness=-10, bumpiness_sq=-3, height=-10,
+                     top_half=-60, top_quarter=-400, wasted_t=0, back_to_back=0, b2b_clear=0),
+    "pc": dict(perfect_clear=6000, height=-90, top_half=-400, cavity=-320, overhang=-120, clear1=-40,
+               clear2=-20, clear3=-20, clear4=200, well_depth=10, tslot2=60, tslot3=80),
+    "aggressive": dict(attack=70, b2b_clear=150, clear1=-180, combo_garbage=220),
+    "defensive": dict(jeopardy=-45, height=-70, top_half=-260, garbage_cancel=120, clear1=-40, clear2=-20,
+                      clear3=0),
+}
+
+
+def weight_vector(overrides=None, style="standard") -> np.ndarray:
+    d = dict(DEFAULT_WEIGHTS)
+    d.update(STYLES.get(style, {}))
+    d.update(overrides or {})
+    return np.array([float(d.get(n, 0.0)) for n in WEIGHT_NAMES], dtype=np.float64)
+
+
+@dataclass
+class TPreset:
+    key: str = "normal"
+    label: str = "Normal"
+    about: str = ""
+    width: int = 16           # beam width
+    depth: int = 3            # pieces searched (current + queue)
+    futures: int = 0          # sampled continuations beyond the queue, averaged (0 = queue only)
+    extend: int = 2           # pieces added by each sampled continuation
+    think_ms: int = 120
+    noise: float = 0.0        # evaluation noise (weaker play)
+    blunder: float = 0.0      # chance of a random move
+    use_hold: bool = True
+    style: str = "standard"
+    weights: dict = field(default_factory=dict)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+PRESETS = {p.key: p for p in [
+    TPreset("beginner", "Beginner", "Looks at the current piece only, never holds, makes mistakes.",
+            width=3, depth=1, think_ms=30, noise=250.0, blunder=0.15, use_hold=False),
+    TPreset("easy", "Easy", "Two pieces ahead, slips now and then.", width=6, depth=2, think_ms=50, noise=110.0,
+            blunder=0.04),
+    TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
+            noise=35.0, blunder=0.01),
+    TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins.", width=40, depth=5, think_ms=150),
+    TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears.",
+            width=96, depth=6, think_ms=300),
+    TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
+            "back-to-back.", width=96, depth=6, think_ms=300, style="tspin"),
+    TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
+            "Tetrises.", width=96, depth=6, think_ms=300, style="tetris"),
+    TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
+            "combos down it.", width=96, depth=6, think_ms=300, style="fourwide"),
+    TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
+            "clears (10 lines against Tetris).", width=128, depth=6, think_ms=350, style="pc"),
+    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=96, depth=6,
+            think_ms=300, style="aggressive"),
+    TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
+            width=96, depth=6, think_ms=300, style="defensive"),
+    TPreset("max", "Maximum", "Widest search plus sampled pieces beyond the queue (7-bag aware); slow.",
+            width=160, depth=6, futures=4, extend=2, think_ms=900),
+]}
+PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
+                "defensive", "max"]
+
+INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
+
+
+@dataclass
+class TDecision:
+    move: TMove
+    intent: str = "build"
+    lines: int = 0
+    spin: int = 0
+    attack: int = 0                  # lines this placement sends (before offsetting)
+    pc: bool = False
+    plan: list = field(default_factory=list)       # [TMove], this placement first
+    value: float = 0.0
+    win: float | None = None
+    confidence: float | None = None
+    note: str = ""
+    candidates: list = field(default_factory=list)  # [(TMove, value, label)]
+    work: int = 0
+    source: str = ""
+    extra: dict = field(default_factory=dict)
+    piece: int = -1                  # piece it places
+    chain: int = 0                   # combo (shared name with Puyo decisions)
+    score: int = 0
+    garbage: int = 0
+
+    @property
+    def x(self):
+        return self.move.x
+
+    @property
+    def rot(self):
+        return self.move.rot
+
+    def clear_text(self) -> str:
+        if not self.lines and self.spin == TS_NONE:
+            return ""
+        return describe_clear(dict(lines=self.lines, spin=self.spin, b2b=False, combo=self.chain, pc=self.pc))
+
+    def summary(self) -> str:
+        s = self.intent.upper()
+        c = self.clear_text()
+        if c:
+            s += "  " + c
+        if self.attack:
+            s += f"  {self.attack} line{'s' if self.attack != 1 else ''}"
+        if self.win is not None:
+            s += f"  win {self.win * 100:.0f}%"
+        return s
+
+
+def move_label(o, mv: TMove) -> str:
+    p = held_piece(o, mv.hold)
+    rot = ("spawn", "right", "flipped", "left")[mv.rot]
+    s = f"{'hold, ' if mv.hold else ''}{piece_name(p)} {rot} at column {mv.x + 1}"
+    return s
+
+
+def simulate(o, mv: TMove, params=None):
+    """(board after, lines, spin, attack, pc, b2b after, combo after) for one placement."""
+    params = tc.attack_params(o.rules) if params is None else params
+    b = np.array(o.board, dtype=np.uint16).copy()
+    p = held_piece(o, mv.hold)
+    mask = tc.lock(b, p, mv.rot, mv.x, mv.y)
+    lines = tc.count_bits(mask)
+    pc = lines > 0 and bool(tc.is_empty(b))
+    out = np.zeros(6, np.int64)
+    tc.attack(lines, mv.spin, o.b2b, o.combo, pc, params, out)
+    return b, int(lines), int(mv.spin), int(out[0]), pc, int(out[2]) if lines else o.b2b, int(out[3])
+
+
+def fallback_tdecision(o, note="fallback") -> TDecision:
+    """A safe legal placement without search: the lowest one, flat if possible."""
+    legal = legal_moves(o)
+    if not legal:
+        return TDecision(move=TMove(False, 4, 19, 0), intent="fallback", note="no legal move")
+    best = min(legal, key=lambda m: (m.y + 3 * (m.rot % 2), abs(m.x - 4)))
+    return TDecision(move=best, intent="fallback", note=note, piece=held_piece(o, best.hold))
+
+
+def hole_guess(board) -> int:
+    """Where the next garbage hole probably is: the hole of the top garbage row on the field, if any."""
+    for y in range(H - 1, -1, -1):
+        row = int(board[y])
+        if row and bin(row).count("1") == W - 1:
+            for x in range(W):
+                if not (row >> x) & 1:
+                    return x
+    return 0
+
+
+class TSearchSession(Session):
+    def __init__(self, ai, o, deep=False):
+        self.ai = ai
+        self.o = o
+        self.p = ai.preset
+        self.deep = deep
+        self.rng = ai.rng
+        self.params = tc.attack_params(o.rules)
+        self.stage = 0
+        self.decision = None
+        self.n_runs = 0
+        self.acc = None
+        self.first = None
+        width = self.p.width * (2 if deep else 1)
+        self.width = max(1, width)
+        self.futures = max(self.p.futures, 3 if deep else 0)
+        self.pieces = [int(o.piece)] + [int(q) for q in o.queue]
+        self.depth = min(self.p.depth, len(self.pieces)) if self.p.depth > 0 else len(self.pieces)
+        self.legal = None
+
+    def _run(self, pieces, depth, width, seed):
+        o = self.o
+        arr = np.array(pieces, dtype=np.int32)
+        nmax = 2 * tc.MAX_PLACEMENTS
+        fx = np.zeros(nmax, np.int32)
+        fy = np.zeros(nmax, np.int32)
+        fr = np.zeros(nmax, np.int32)
+        fs = np.zeros(nmax, np.int32)
+        fh = np.zeros(nmax, np.int32)
+        fv = np.zeros(nmax, np.float64)
+        fn = np.zeros(1, np.int32)
+        plan = np.full((16, 5), -1, np.int32)
+        res = np.zeros(4, np.int32)
+        hold_ok = bool(self.p.use_hold and o.rules.hold)
+        incoming = int(o.pending) if not o.solo else 0
+        sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
+                       bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), self.params,
+                       self.ai.w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(self.p.noise),
+                       int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res)
+        n = int(fn[0])
+        moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
+        pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])
+              for d in range(16) if plan[d, 0] >= 0]
+        return moves, fv[:n].copy(), pl, int(res[1])
+
+    def _sample_extension(self):
+        o = self.o
+        ext = []
+        bag = list(o.bag_left) if o.bag_left is not None else None
+        while len(ext) < self.p.extend:
+            if bag is None:
+                ext.append(int(self.rng.integers(7)))
+                continue
+            if not bag:
+                bag = list(range(7))
+            k = int(self.rng.integers(len(bag)))
+            ext.append(bag.pop(k))
+        return ext
+
+    def step(self):
+        o = self.o
+        if self.stage == 0:
+            # the queue alone
+            moves, vals, plan, reached = self._run(self.pieces, self.depth, self.width,
+                                                   int(self.rng.integers(1 << 30)))
+            self.first = moves
+            self.acc = vals
+            self.n_runs = 1
+            self.plan = plan
+            self.reached = reached
+        else:
+            ext = self._sample_extension()
+            pcs = self.pieces + ext
+            moves, vals, plan, reached = self._run(pcs, min(len(pcs), self.depth + len(ext)), self.width,
+                                                   int(self.rng.integers(1 << 30)))
+            if len(moves) == len(self.first) and all(a == b for a, b in zip(moves, self.first)):
+                self.acc = self.acc + vals
+                self.n_runs += 1
+        self.stage += 1
+        self._decide()
+        return self.stage <= self.futures
+
+    def best(self):
+        if self.decision is None:
+            self.step()
+        return self.decision
+
+    def _decide(self):
+        o = self.o
+        p = self.p
+        if not self.first:
+            self.decision = fallback_tdecision(o, "no placement found")
+            return
+        vals = self.acc / max(1, self.n_runs)
+        order = list(np.argsort(-vals))
+        j = int(order[0])
+        note = ""
+        if p.blunder > 0 and self.ai.rng.random() < p.blunder:
+            j = int(self.ai.rng.integers(len(self.first)))
+            note = "slipped (random placement)"
+        mv = self.first[j]
+        b, lines, spin, att, pc, b2b, combo = simulate(o, mv, self.params)
+        intent = "build"
+        inc = int(o.pending) + int(o.incoming)
+        hs = np.zeros(W, np.int32)
+        tc.heights(b, hs)
+        if lines and att > 0 and inc > 0:
+            intent = "counter"
+        elif lines and att > 0:
+            opp_room = 20 - int(o.opp_height or 0) if o.opp_kind == "tetris" else 99
+            intent = "kill" if (o.opp_kind == "tetris" and att + int(o.opp_pending) >= opp_room) else "fire"
+        elif lines:
+            intent = "survive" if (int(hs.max()) >= 12 or inc >= 4) else "build"
+        elif int(hs.max()) >= 14:
+            intent = "survive"
+        plan = self.plan if (self.plan and self.plan[0] == mv) else [mv]
+        if not note:
+            bits = []
+            c = describe_clear(dict(lines=lines, spin=spin, b2b=bool(o.b2b and (lines == 4 or spin != TS_NONE)),
+                                    combo=combo, pc=pc)) if (lines or spin) else ""
+            if c:
+                bits.append(c + (f", sends {att}" if att else ""))
+            if lines and att and inc:
+                bits.append(f"cancels {min(att, inc)} of {inc} incoming")
+            ts = sc.tslots(b, hs)
+            if ts >= 2:
+                bits.append(f"leaves a T-spin {'double' if ts == 2 else 'triple'} slot")
+            if len(plan) > 1:
+                follow = [simulate_plan_text(o, plan)]
+                bits += [f for f in follow if f]
+            bits.append(f"looked {self.reached} piece{'s' if self.reached != 1 else ''} ahead"
+                        + (f", {self.n_runs - 1} sampled futures" if self.n_runs > 1 else ""))
+            note = "; ".join(bits)
+        cands = [(self.first[k], float(vals[k]), move_label(o, self.first[k])) for k in order[:5]]
+        self.decision = TDecision(move=mv, intent=intent, lines=lines, spin=spin, attack=att, pc=pc, plan=plan,
+                                  value=float(vals[j]), note=note, candidates=cands, work=self.stage,
+                                  source=self.ai.name, piece=held_piece(o, mv.hold), chain=max(0, combo),
+                                  garbage=att)
+
+
+def simulate_plan_text(o, plan) -> str:
+    """What the planned line does after this move ('then T-spin double, Tetris')."""
+    from .engine import TObs
+    st = o
+    words = []
+    b, b2b, combo, hold = np.array(o.board, dtype=np.uint16).copy(), o.b2b, o.combo, o.hold
+    pieces = [o.piece] + list(o.queue)
+    qi = 0
+    params = tc.attack_params(o.rules)
+    for k, mv in enumerate(plan):
+        if qi >= len(pieces):
+            break
+        cur = pieces[qi]
+        if mv.hold:
+            if hold < 0:
+                if qi + 1 >= len(pieces):
+                    break
+                p = pieces[qi + 1]
+                hold = cur
+                qi += 2
+            else:
+                p, hold = hold, cur
+                qi += 1
+        else:
+            p = cur
+            qi += 1
+        mask = tc.lock(b, p, mv.rot, mv.x, mv.y)
+        lines = tc.count_bits(mask)
+        pc = lines > 0 and bool(tc.is_empty(b))
+        out = np.zeros(6, np.int64)
+        tc.attack(lines, mv.spin, b2b, combo, pc, params, out)
+        if k > 0 and (lines or mv.spin):
+            words.append(describe_clear(dict(lines=lines, spin=mv.spin, b2b=False, combo=int(out[3]), pc=pc)))
+        b2b = int(out[2]) if lines else b2b
+        combo = int(out[3])
+    return ("then " + ", ".join(words)) if words else ""
+
+
+class TetrisSearchAI(Agent):
+    kind = "tsearch"
+    game = "tetris"
+
+    def __init__(self, preset="normal", seed=None, weights=None):
+        self.preset = PRESETS[preset] if isinstance(preset, str) else preset
+        self.name = f"Tetris AI ({self.preset.label})"
+        self.think_ms = self.preset.think_ms
+        self.rng = np.random.default_rng(seed)
+        self.w = weight_vector({**self.preset.weights, **(weights or {})}, self.preset.style)
+
+    def start(self, obs, deep=False):
+        return TSearchSession(self, obs, deep)
+
+    def decide(self, obs, budget_ms=None):
+        budget = self.think_ms if budget_ms is None else budget_ms
+        t_end = time.perf_counter() + budget / 1000.0
+        try:
+            s = self.start(obs)
+            while s.step():
+                if time.perf_counter() >= t_end:
+                    break
+            d = s.best()
+            if d is None:
+                raise RuntimeError("no decision")
+            return d
+        except Exception as e:      # a failed search must never stop the game
+            return fallback_tdecision(obs, note=f"fallback after error: {e}")
+
+    def choose(self, obs):
+        return self.decide(obs).move
+
+    def scaled(self, factor: float) -> "TetrisSearchAI":
+        p = replace(self.preset, width=max(1, int(self.preset.width * factor)),
+                    think_ms=max(20, int(self.preset.think_ms * factor)))
+        ai = TetrisSearchAI(p)
+        ai.w = self.w.copy()
+        return ai
+
+
+def warmup():
+    tc.warmup()
+    from .engine import TObs
+    from .rules import TetrisRules
+    o = TObs()
+    o.board = tc.new_board()
+    o.piece, o.queue, o.hold, o.can_hold = T, [0, 1, 2, 3, 4], -1, True
+    o.b2b, o.combo, o.pending, o.incoming, o.solo = 0, -1, 0, 0, True
+    o.rules = TetrisRules()
+    o.bag_left = None
+    o.opp_kind, o.opp_height, o.opp_pending = None, 0, 0
+    TetrisSearchAI(TPreset(width=2, depth=2)).decide(o, 1000)

@@ -40,8 +40,13 @@ class ThinkJob:
 
     def _run(self):
         obs = self.obs
+        tetris = getattr(obs, "kind", "puyo") == "tetris"
         try:
-            legal = legal_list(obs.board, obs.pairs[0])
+            if tetris:
+                from ..tetris.engine import legal_moves
+                legal = set(legal_moves(obs))
+            else:
+                legal = legal_list(obs.board, obs.pairs[0])
             session = self.agent.start(obs, deep=self.deep)
             t_end = self.started + self.budget
             while not self.cancelled:
@@ -56,7 +61,11 @@ class ThinkJob:
                 raise RuntimeError("search produced no legal move")
         except Exception as e:  # never let a failed search stall the game
             self.error = repr(e)
-            self.decision = fallback_decision(obs, note=f"fallback after error: {e}")
+            if tetris:
+                from ..tetris.search import fallback_tdecision
+                self.decision = fallback_tdecision(obs, note=f"fallback after error: {e}")
+            else:
+                self.decision = fallback_decision(obs, note=f"fallback after error: {e}")
         self.elapsed = time.perf_counter() - self.started
         self.done = True
 
@@ -115,14 +124,26 @@ class Steer:
         self.cool = self.interval
 
 
+def fits_tetris(p):
+    """True while a falling-block piece can still move down."""
+    from ..tetris import core as tc
+    pc = p.piece
+    return tc.fits(p.board, pc.type, pc.rot, pc.x, pc.y - 1)
+
+
 class AIController:
     """Plays one side of a real-time match with an agent."""
 
-    def __init__(self, agent, idx, interval=3, think_ms=None, soft_drop=True):
+    def __init__(self, agent, idx, interval=3, think_ms=None, soft_drop=True, kind="puyo"):
         self.agent = agent
         self.idx = idx
         self.think_ms = think_ms
-        self.steer = Steer(interval=interval, soft_drop=soft_drop)
+        self.kind = kind
+        if kind == "tetris":
+            from ..tetris.steer import TSteer
+            self.steer = TSteer(interval=interval)
+        else:
+            self.steer = Steer(interval=interval, soft_drop=soft_drop)
         self.turn = -1
         self.job = None
         self.decision = None         # decision for the piece in play
@@ -141,6 +162,9 @@ class AIController:
         if p.phase != PH_FALL or p.piece is None or self.job is None or self.job.done:
             return False
         pc = p.piece
+        if p.kind == "tetris":
+            # falling blocks fall slowly; only a piece about to lock waits for the decision
+            return p.gravity is not None and not fits_tetris(p)
         core.get_heights(p.board, p.hs)
         # below this row a tall column could block the way to the target
         return pc.y <= max(int(p.hs.max()) + 1, 6) or not fits(p.board, pc.x, pc.y - 1, pc.rot)
@@ -164,5 +188,8 @@ class AIController:
             d = self.job.decision
             self.decision = d
             self.new_decision = True
-            self.steer.set_target(d.x, d.rot)
+            if self.kind == "tetris":
+                self.steer.set_target(d.move)
+            else:
+                self.steer.set_target(d.x, d.rot)
         self.steer.update(p)

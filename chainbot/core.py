@@ -26,8 +26,11 @@ def _kernel_cache_dir():
     try:
         pkg = Path(__file__).resolve().parent
         h = hashlib.sha1()
-        for name in ("rules.py", "core.py", "ai/forms.py", "ai/search_core.py"):
-            h.update((pkg / name).read_bytes())
+        for name in ("rules.py", "core.py", "ai/forms.py", "ai/search_core.py", "tetris/rules.py",
+                     "tetris/core.py", "tetris/search_core.py"):
+            f = pkg / name
+            if f.exists():
+                h.update(f.read_bytes())
         base = pkg.parent / ".numba_cache"
         mine = base / h.hexdigest()[:12]
         mine.mkdir(parents=True, exist_ok=True)

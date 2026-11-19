@@ -33,6 +33,19 @@ BLOB = {
     6: QColor("#7c8696"),
 }
 
+# falling-block colours: 1 + piece type (I O T S Z J L), 8 = garbage
+TETRO = {
+    1: QColor("#3cc7e6"),
+    2: QColor("#f2c94c"),
+    3: QColor("#a768e0"),
+    4: QColor("#5ccd62"),
+    5: QColor("#ec5a58"),
+    6: QColor("#4277e6"),
+    7: QColor("#f0913a"),
+    8: QColor("#a7aebb"),
+    9: QColor("#6c7a90"),        # stack cells of a replayed board (their piece is not recorded)
+}
+
 INTENT_COLOR = {"build": ACCENT, "fire": WARN, "counter": GOOD, "kill": BAD, "survive": BAD, "harass": WARN,
                 "fallback": MUTED}
 

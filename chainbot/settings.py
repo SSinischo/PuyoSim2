@@ -6,6 +6,7 @@ import json
 
 from .paths import data_dir
 from .rules import Rules, Timing
+from .tetris.rules import TetrisRules, TetrisTiming
 
 # (action, label, default keys) - keys are Qt portable key names; up to two keys per action
 CONTROLS = [
@@ -14,7 +15,8 @@ CONTROLS = [
     ("down", "Soft drop", ["Down", "S"]),
     ("cw", "Rotate clockwise", ["Up", "X"]),
     ("ccw", "Rotate counter-clockwise", ["Z"]),
-    ("hard", "Instant drop (when enabled)", ["Space"]),
+    ("hard", "Instant drop (falling blocks; Puyo when enabled)", ["Space"]),
+    ("hold", "Hold piece (falling blocks)", ["C", "Shift"]),
     ("hint", "Play the suggested move", ["Return", "Tab"]),
     ("toggle_hints", "Hints on/off", ["H"]),
     ("toggle_plan", "Plan preview on/off", ["G"]),
@@ -30,14 +32,21 @@ CONTROLS = [
     ("help", "Open this controls window", ["F1"]),
 ]
 CONTROL_SLOTS = 2
-PLAY_ACTIONS = ("left", "right", "down", "cw", "ccw", "hard")     # held / steering keys
+PLAY_ACTIONS = ("left", "right", "down", "cw", "ccw", "hard", "hold")     # held / steering keys
 
 HUMAN = "human"                       # seat choices besides an AI spec ("search:<preset>" / "bot:<id>")
 NOBODY = "none"
+GAMES = ("puyo", "tetris")            # what a seat plays: chain puzzle (Puyo) or falling blocks (Tetris)
+GAME_LABELS = {"puyo": "Puyo", "tetris": "Tetris"}
 
 DEFAULTS = {
     "p1": HUMAN,                      # player 1: "human", "none" or an AI spec
     "p2": "search:normal",            # player 2: the same choices
+    "p1_game": "puyo",                # what each seat plays: "puyo" or "tetris"
+    "p2_game": "puyo",
+    "trules": TetrisRules().to_dict(),
+    "ttiming": TetrisTiming().to_dict(),
+    "t_hint_source": "tsearch:strong",  # hints for a human playing falling blocks
     "rules": Rules().to_dict(),
     "timing": Timing().to_dict(),
     "seed": "",                       # blank = random
@@ -60,6 +69,24 @@ DEFAULTS = {
 
 SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0, 16.0]
 FALLBACK_AI = "search:normal"
+FALLBACK_TETRIS_AI = "tsearch:normal"
+
+
+def spec_game(spec: str, store=None) -> str | None:
+    """Which game an AI spec plays ("puyo" / "tetris"); None for human / empty seats."""
+    kind, _, arg = (spec or "").partition(":")
+    if kind in ("tsearch", "tcustom"):
+        return "tetris"
+    if kind == "bot":
+        meta = store.load_meta(arg) if store is not None else None
+        return (meta or {}).get("game", "puyo")
+    if kind in ("search", "custom"):
+        return "puyo"
+    return None
+
+
+def fallback_ai(game: str) -> str:
+    return FALLBACK_TETRIS_AI if game == "tetris" else FALLBACK_AI
 
 # settings files from before the seat choices had a "mode"; (player 1, player 2) it stands for
 _LEGACY_MODES = {"human_vs_ai": (HUMAN, None), "solo_human": (HUMAN, NOBODY), "solo_ai": (None, NOBODY),
@@ -69,12 +96,17 @@ _LEGACY_MODES = {"human_vs_ai": (HUMAN, None), "solo_human": (HUMAN, NOBODY), "s
 def seats(p1, p2) -> list:
     """The players of a game from the two seat choices. Empty seats are dropped; there is at most
     one human (one keyboard) and at least one player."""
-    specs = [s for s in (p1, p2) if s and s != NOBODY]
-    if not specs:
-        specs = [HUMAN]
-    if specs.count(HUMAN) > 1:
-        specs[1] = FALLBACK_AI
-    return specs
+    return [sp for sp, _ in seat_games(p1, p2)]
+
+
+def seat_games(p1, p2, g1="puyo", g2="puyo") -> list:
+    """[(spec, game)] of the players of a game; empty seats dropped, at most one human."""
+    out = [(s, g if g in GAMES else "puyo") for s, g in ((p1, g1), (p2, g2)) if s and s != NOBODY]
+    if not out:
+        out = [(HUMAN, g1 if g1 in GAMES else "puyo")]
+    if [sp for sp, _ in out].count(HUMAN) > 1:
+        out[1] = (fallback_ai(out[1][1]), out[1][1])
+    return out
 
 
 def fix_seats(p1, p2, changed):
@@ -139,6 +171,19 @@ class Settings:
 
     def timing(self) -> Timing:
         return Timing.from_dict(self.d["timing"])
+
+    def trules(self) -> TetrisRules:
+        return TetrisRules.from_dict(self.d["trules"])
+
+    def ttiming(self) -> TetrisTiming:
+        return TetrisTiming.from_dict(self.d["ttiming"])
+
+    def game(self, seat: int) -> str:
+        g = self.d.get(f"p{seat}_game", "puyo")
+        return g if g in GAMES else "puyo"
+
+    def seat_games(self) -> list:
+        return seat_games(self.d["p1"], self.d["p2"], self.game(1), self.game(2))
 
     def seed(self):
         s = str(self.d.get("seed", "")).strip()

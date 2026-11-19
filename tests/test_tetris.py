@@ -1,0 +1,334 @@
+"""Falling-block (Tetris) rules, engine, cross-play garbage and AI steering."""
+import numpy as np
+import pytest
+
+from chainbot.engine import Match, play_headless
+from chainbot.tetris import core as tc
+from chainbot.tetris.engine import TMove, legal_moves, plan_path, PH_FALL
+from chainbot.tetris.rules import (I, O, T, S, Z, J, L, W, H, VIS, TS_NONE, TS_MINI, TS_FULL, CELLS, KICKS,
+                                   TetrisRules, TetrisTiming, make_pieces, gauge_nuisance, GAUGE_NUISANCE)
+
+
+def board_from(rows):
+    """rows: strings top to bottom, 'X' filled, '.' empty; the last string is row 0."""
+    b = tc.new_board()
+    for y, s in enumerate(reversed(rows)):
+        v = 0
+        for x, ch in enumerate(s):
+            if ch != ".":
+                v |= 1 << x
+        b[y] = v
+    return b
+
+
+def placements(b, piece):
+    return tc.MoveGen().run(b, piece)
+
+
+# ----------------------------------------------------------------------------- pieces and rotation
+def test_pieces_and_srs_orientations():
+    # every rotation state has 4 distinct cells, and four clockwise turns are the identity
+    for p in range(7):
+        for r in range(4):
+            assert len({tuple(c) for c in CELLS[p, r]}) == 4
+    # I: horizontal in row 0 at spawn, vertical one column right of centre after a clockwise turn (SRS)
+    assert sorted(map(tuple, CELLS[I, 0])) == [(-1, 0), (0, 0), (1, 0), (2, 0)]
+    assert sorted(map(tuple, CELLS[I, 1])) == [(1, -2), (1, -1), (1, 0), (1, 1)]
+    # T points up at spawn
+    assert sorted(map(tuple, CELLS[T, 0])) == [(-1, 0), (0, 0), (0, 1), (1, 0)]
+    # the standard first kick for J/L/S/T/Z 0->R is one column left
+    assert tuple(KICKS[0, 0, 0, 1]) == (-1, 0)
+
+
+def test_empty_board_placement_counts():
+    b = tc.new_board()
+    assert len(placements(b, T)) == 34           # 8 + 9 + 8 + 9
+    assert len(placements(b, O)) == 9
+    assert len(placements(b, I)) == 17           # 7 horizontal + 10 vertical (rotations dedupe)
+    assert len(placements(b, S)) == 17
+
+
+def test_wall_kick_rotation():
+    b = tc.new_board()
+    out = np.zeros(4, np.int32)
+    # an I lying against the left wall cannot turn in place to its left vertical state without a kick
+    assert tc.rotate(b, I, 1, -1, 5, 1, out)     # vertical at column 0, rotate ccw -> horizontal
+    assert tc.fits(b, I, int(out[2]), int(out[0]), int(out[1]))
+
+
+# ----------------------------------------------------------------------------- T-spins
+TSD_BOARD = ["...X......",
+             "XXX...XXXX",
+             "XXXX.XXXXX"]
+
+
+def test_tspin_double_found_and_scored():
+    b = board_from(TSD_BOARD)
+    full = [pl for pl in placements(b, T) if pl[3] == TS_FULL]
+    assert full, "the T-spin double slot must be reachable"
+    x, y, r, s = full[0]
+    assert (x, y, r) == (4, 1, 2)
+    b2 = b.copy()
+    lines = tc.count_bits(tc.lock(b2, T, r, x, y))
+    assert lines == 2
+    out = np.zeros(6, np.int64)
+    tc.attack(lines, s, 0, -1, bool(tc.is_empty(b2)), tc.attack_params(), out)
+    assert out[0] == 4 and out[1] == 3 and out[2] == 1     # 4 lines vs Tetris, 3 gauge vs Puyo, b2b on
+    # the same cells reached by dropping (no rotation last) are not a spin
+    assert plan_path(b, T, 4, 19, 0, (4, 1, 2, TS_FULL)) is not None
+
+
+def test_tspin_triple_via_last_kick():
+    # the classic TST: a 3-deep slot with a notch on the right under an overhang
+    # (the T slides left along row 3 under the overhang at column 2, then turns: only the last kick fits)
+    rows = ["XXX.......",
+            "XX........",
+            "XX.XXXXXXX",
+            "XX..XXXXXX",
+            "XX.XXXXXXX"]
+    b = board_from(rows)
+    hits = []
+    for x, y, r, s in placements(b, T):
+        if s == TS_FULL:
+            b2 = b.copy()
+            if tc.count_bits(tc.lock(b2, T, r, x, y)) == 3:
+                hits.append((x, y, r))
+    assert hits == [(2, 1, 1)], hits
+
+
+def test_mini_tspin():
+    # a T turned into a floor notch: the floor and the wall give three corners but the pointing side is
+    # open, so it is a mini; a mini single sends nothing, a mini double one line
+    rng = np.random.default_rng(3)
+    found = None
+    for _ in range(400):
+        b = tc.new_board()
+        for y in range(3):
+            b[y] = int(rng.integers(0, 1 << W)) & 0x3FF
+            if b[y] == 0x3FF:
+                b[y] ^= 1 << int(rng.integers(W))
+        for x, y, r, s in placements(b, T):
+            if s == TS_MINI:
+                b2 = b.copy()
+                if tc.count_bits(tc.lock(b2, T, r, x, y)) == 1:
+                    found = (b, x, y, r)
+                    break
+        if found:
+            break
+    assert found, "mini T-spin singles must exist"
+    assert att(1, TS_MINI)[0] == 0 and att(1, TS_MINI)[2] == 1      # sends nothing but keeps back-to-back
+
+
+# ----------------------------------------------------------------------------- attack tables
+def att(lines, spin=TS_NONE, b2b=0, combo=-1, pc=False, rules=None):
+    out = np.zeros(6, np.int64)
+    tc.attack(lines, spin, b2b, combo, pc, tc.attack_params(rules), out)
+    return [int(v) for v in out]
+
+
+def test_attack_table_ppt():
+    assert [att(n)[0] for n in range(5)] == [0, 0, 1, 2, 4]
+    assert [att(n, TS_FULL)[0] for n in range(1, 4)] == [2, 4, 6]
+    assert att(4, b2b=1)[0] == 5                     # back-to-back Tetris
+    assert att(2, TS_FULL, b2b=1)[0] == 5
+    assert att(1, TS_MINI)[0] == 0 and att(2, TS_MINI)[0] == 1
+    # combo: the PPT table 0,1,1,2,2,3,3,4,4,4,5 for combo 1..11
+    seq = [att(1, combo=c - 1)[0] for c in range(1, 13)]
+    assert seq == [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5]
+    # a perfect clear sends 10 against Tetris (no combo bonus), 6 gauge against Puyo
+    a = att(4, pc=True, combo=3)
+    assert a[0] == 10 and a[1] == 6 + 1
+    # gauge (against Puyo): TSD 3, TST 4, Tetris 4, b2b Tetris 5
+    assert att(2, TS_FULL)[1] == 3 and att(3, TS_FULL)[1] == 4 and att(4)[1] == 4 and att(4, b2b=1)[1] == 5
+    # b2b continues only through Tetrises and T-spins
+    assert att(4)[2] == 1 and att(2, b2b=1)[2] == 0
+
+
+def test_gauge_to_nuisance_table():
+    assert [gauge_nuisance(g) for g in range(1, 11)] == [4, 5, 6, 8, 10, 13, 16, 20, 24, 28]
+    assert gauge_nuisance(60) == 1272 and gauge_nuisance(99) == 1272
+    assert len(GAUGE_NUISANCE) == 61
+
+
+def test_seven_bag():
+    seq = make_pieces(5, length=140)
+    for k in range(0, 140, 7):
+        assert sorted(seq[k:k + 7].tolist()) == list(range(7))
+    assert (make_pieces(5, 140) == seq).all() and not (make_pieces(6, 140) == seq).all()
+
+
+# ----------------------------------------------------------------------------- garbage
+def test_add_garbage_and_overflow():
+    b = tc.new_board()
+    b[0] = 0b1
+    assert not tc.add_garbage(b, 3, 4)
+    assert all(int(b[y]) == (0x3FF & ~(1 << 4)) for y in range(3)) and int(b[3]) == 1
+    b[H - 1] = 1
+    assert tc.add_garbage(b, 1, 0)
+
+
+def test_garbage_cap_and_cancel():
+    m = Match(kinds=["tetris"], seed=1)
+    p = m.players[0]
+    p.receive(10, 1, True)
+    assert m.advance() == 0
+    m.apply_move(0, min(legal_moves(m.observe(0)), key=lambda mv: (mv.y, mv.rot)))
+    assert m.advance() == 0
+    assert p.received == 7 and p.pending == 3        # at most 7 lines rise after one piece
+    used = p.cancel(2)                               # attack offsets queued garbage first
+    assert used == 2 and p.pending == 1
+
+
+def test_puyo_chain_reaches_tetris_as_lines():
+    m = Match(kinds=["puyo", "tetris"], seed=3)
+    pu, te = m.players
+    pu.score = 0
+    m.on_pop(pu, 70 * 10)          # 10 nuisance -> 2 lines (4 per line), 2 nuisance carried as a fraction
+    assert te.incoming == 2 and te.pending == 0
+    m.on_pop(pu, 70 * 2)           # 2 more nuisance: the carried half line completes one more
+    assert te.incoming == 3
+    m.on_chain_end(pu)
+    assert te.pending == 3 and te.incoming == 0
+    # each link is its own attack (the hole may move between them)
+    assert len({g[1] for g in te.garbage}) == 2
+
+
+def test_tetris_gauge_reaches_puyo_on_combo_end():
+    m = Match(kinds=["tetris", "puyo"], seed=3)
+    te, pu = m.players
+    m.on_tetris_lock(te, 4, 4, 4)          # a Tetris: gauge 4, nothing sent yet
+    m.on_tetris_lock(te, 2, 1, 1)          # a double in the combo
+    assert te.gauge == 5 and pu.pending == 0
+    m.on_tetris_lock(te, 0, 0, 0)          # a piece that clears nothing sends the gauge
+    assert te.gauge == 0 and pu.pending == gauge_nuisance(5)
+    # incoming lines are cancelled with Tetris-vs-Tetris values before the gauge charges
+    te.receive(3, 9, True)
+    m.on_tetris_lock(te, 4, 4, 4)
+    assert te.pending == 0 and te.gauge == 1
+
+
+def test_margin_time_scales_tetris_attack():
+    m = Match(kinds=["tetris", "puyo"], seed=3)
+    assert m.tetris_attack_mult() == 1.0
+    m.frame = 60 * (96 + 5)                 # past margin time: 70 -> 52 points per garbage
+    assert m.tetris_attack_mult() == pytest.approx(70 / 52)
+
+
+# ----------------------------------------------------------------------------- engine
+class _Lowest:
+    def choose(self, o):
+        return min(legal_moves(o), key=lambda mv: (mv.y, abs(mv.x - 4)))
+
+
+def test_headless_games_end():
+    for kinds in (["tetris", "tetris"], ["puyo", "tetris"], ["tetris"]):
+        from chainbot.ai.base import RandomAgent
+        agents = [_Lowest() if k == "tetris" else RandomAgent(1) for k in kinds]
+        m = play_headless(agents, seed=2, kinds=kinds, max_frames=60 * 60 * 3)
+        assert m.over
+
+
+def test_steer_reaches_every_ai_target():
+    """The real-time engine steered by inputs ends where the headless engine would put the piece,
+    T-spins included."""
+    from chainbot.tetris.steer import TSteer
+    from chainbot.tetris.search import TetrisSearchAI
+    ai = TetrisSearchAI("hard", seed=1)
+    m = Match(kinds=["tetris"], seed=4, record_locks=True)
+    p = m.players[0]
+    steer = TSteer(interval=2)
+    done = 0
+    spins = 0
+    target = None
+    for _ in range(60 * 60 * 3):
+        if p.phase == PH_FALL and p.piece is not None and target is None:
+            d = ai.decide(m.observe(0), 2000)
+            target = d.move
+            steer.set_target(target)
+            start_lines = p.lines
+        if target is not None and p.phase == PH_FALL:
+            p.inp.clear()
+            steer.update(p)
+        m.tick()
+        for f, idx, kind, data in m.events:
+            if kind == "lock":
+                mv, _ = data
+                assert (mv.x, mv.y, mv.rot) == (target.x, target.y, target.rot), (mv, target)
+                assert mv.hold == target.hold
+                assert mv.spin == target.spin
+                spins += target.spin == TS_FULL
+                done += 1
+                target = None
+        m.events.clear()
+        if done >= 60 or m.over:
+            break
+    assert done >= 60
+
+
+def test_human_keys_move_hold_and_drop():
+    from chainbot.session import HumanInput
+    m = Match(kinds=["tetris"], seed=1)
+    m.advance()
+    p = m.players[0]
+    keys = HumanInput(10, 2)
+    first = p.piece.type
+    keys.press("hold")
+    keys.apply(p.inp)
+    m.tick()
+    assert p.hold_piece == first and not p.can_hold
+    x0 = p.piece.x
+    keys.press("left")
+    keys.apply(p.inp)
+    m.tick()
+    keys.release("left")
+    assert p.piece.x == x0 - 1
+    keys.press("hard")
+    keys.apply(p.inp)
+    m.tick()
+    assert p.moves == 1
+
+
+def test_numba_and_python_kernels_agree():
+    rng = np.random.default_rng(0)
+    mg = tc.MoveGen()
+    for _ in range(25):
+        b = tc.new_board()
+        for y in range(int(rng.integers(0, 10))):
+            b[y] = int(rng.integers(0, 1 << W)) & 0x3FF
+        for piece in range(7):
+            n1 = tc.movegen(b, piece, True, mg.px, mg.py, mg.pr, mg.ps, mg.pk, mg.qx, mg.qy, mg.qr, mg.qf, mg.seen)
+            a = sorted(zip(mg.px[:n1], mg.py[:n1], mg.pr[:n1], mg.ps[:n1]))
+            n2 = tc.movegen.py_func(b, piece, True, mg.px, mg.py, mg.pr, mg.ps, mg.pk, mg.qx, mg.qy, mg.qr, mg.qf,
+                                    mg.seen)
+            bb = sorted(zip(mg.px[:n2], mg.py[:n2], mg.pr[:n2], mg.ps[:n2]))
+            assert a == bb
+
+
+def test_replay_roundtrip():
+    from chainbot.replay import Recorder, tetris_samples
+    m = Match(kinds=["tetris", "puyo"], seed=2, record_locks=True)
+    rec = Recorder(m, [dict(kind="human", name="You", game="tetris"), dict(kind="search", name="AI", game="puyo")])
+    from chainbot.ai.base import RandomAgent
+    pa = RandomAgent(0)
+    n = 0
+    while n < 30:
+        i = m.advance()
+        if i is None:
+            break
+        o = m.observe(i)
+        if i == 0:
+            mv = min(legal_moves(o), key=lambda mv: mv.y)
+            m.apply_move(0, mv)
+        else:
+            m.apply_move(1, *pa.choose(o))
+        for f, idx, kind, data in m.events:
+            if kind == "lock" and idx == 0:
+                mvr, ob = data
+                rec.add_tetris(0, ob, mvr)
+                n += 1
+        m.events.clear()
+    rec.finish(m)
+    samples = list(tetris_samples(rec.data))
+    assert len(samples) == n
+    ov, mv, z, mn = samples[3]
+    assert mv in legal_moves(ov) or any((x.x, x.y, x.rot) == (mv.x, mv.y, mv.rot) for x in legal_moves(ov))

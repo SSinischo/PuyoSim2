@@ -15,3 +15,6 @@ data/bots/*/*
 !data/bots/*/bot.json
 !data/bots/*/metrics.jsonl
 !data/bots/*/versions/
+
+# large source footage (measurements are documented in the code)
+training_resources/*.mp4

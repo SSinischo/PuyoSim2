@@ -7,10 +7,53 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, Q
                                QLabel, QSlider, QMessageBox, QSizePolicy)
 
 from ..paths import replays_dir
-from ..replay import list_replays, load_replay, board_from_str
+import numpy as np
+
+from ..replay import list_replays, load_replay, board_from_str, rows_from_str
 from ..rules import H, move_index
+from ..tetris import core as tc
+from ..tetris.rules import W as TW, H as TH, CELLS, PIECE_NAMES
+from ..tetris.engine import describe_clear
 from . import theme
 from .board import FieldPainter, plan_cells, draw_next_queue, draw_header, draw_garbage_indicator, font
+from .tboard import TFieldPainter, SCALE, piece_preview
+
+
+def game_of(d, i) -> str:
+    kinds = d.get("kinds")
+    if kinds and i < len(kinds):
+        return kinds[i]
+    return d.get("players", [{}] * (i + 1))[i].get("game", "puyo")
+
+
+def rows_colors(rows):
+    """Display colours for a recorded falling-block board: garbage rows grey, the rest one stack colour."""
+    col = np.zeros((TW, TH), dtype=np.int8)
+    for y in range(TH):
+        r = int(rows[y])
+        if not r:
+            continue
+        garbage = bin(r).count("1") == TW - 1
+        for x in range(TW):
+            if (r >> x) & 1:
+                col[x, y] = 8 if garbage else 9
+    return col
+
+
+def tmove_piece(mv) -> int:
+    hold, *_ = mv["m"]
+    if hold:
+        return mv["h"] if mv["h"] >= 0 else mv["q"][0]
+    return mv["pc"]
+
+
+def tmove_outcome(mv) -> str:
+    """What a recorded falling-block placement did ('T-spin double', 'Tetris', ...)."""
+    b = rows_from_str(mv["b"])
+    hold, x, y, rot, spin = mv["m"]
+    lines = tc.count_bits(tc.lock(b, tmove_piece(mv), rot, x, y))
+    pc = lines > 0 and bool(tc.is_empty(b))
+    return describe_clear(dict(lines=lines, spin=spin, b2b=False, combo=-1, pc=pc)) if (lines or spin) else ""
 
 
 class ReplayView(QWidget):
@@ -48,12 +91,25 @@ class ReplayView(QWidget):
         left = (w - total) / 2
         xs = [left, left + total - fw] if n == 2 else [left]
         mover = mv["p"]
-        boards = {mover: board_from_str(mv["b"])}
+        tetris_move = mv.get("k") == "t"
+        boards = {mover: rows_from_str(mv["b"]) if tetris_move else board_from_str(mv["b"])}
         if n == 2:
-            boards[1 - mover] = board_from_str(mv["o"])
-        scores = {mover: mv["sc"], 1 - mover: mv["os"]}
+            other = 1 - mover
+            if tetris_move:
+                if mv.get("ob"):
+                    boards[other] = rows_from_str(mv["ob"]) if mv.get("ok") == "tetris" else board_from_str(mv["ob"])
+            elif mv.get("ot"):
+                boards[other] = rows_from_str(mv["ot"])
+            else:
+                boards[other] = board_from_str(mv["o"])
+        scores = {mover: mv["sc"], 1 - mover: mv.get("os", 0)}
         pend = {mover: mv["pd"], 1 - mover: mv["op"]}
         for i in range(n):
+            if game_of(d, i) == "tetris":
+                self._paint_tetris(p, d, mv, i, mover, boards.get(i), xs[i], top, cell, fw, scores, pend)
+                continue
+            if i not in boards:
+                continue
             fp = FieldPainter(p, xs[i], top, cell)
             fp.background()
             fp.cells(boards[i])
@@ -73,6 +129,34 @@ class ReplayView(QWidget):
                 nx = xs[i] + fw + 0.7 * cell if (i == 0) else xs[i] - 1.7 * cell
                 draw_next_queue(p, nx, top, cell, tuple(mv["q"][1]), tuple(mv["q"][2]), toward=1 if i == 0 else -1)
         p.end()
+
+    def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend):
+        fp = TFieldPainter(p, x0, top + cell, cell * SCALE)
+        fp.background()
+        if rows is not None:
+            fp.cells(rows_colors(rows))
+        pl = d["players"][i]
+        draw_header(p, x0, top - 1.85 * cell, fw, cell, pl.get("name", "?"), scores.get(i, 0), active=i == mover)
+        if pend.get(i, 0):
+            draw_garbage_indicator(p, QRectF(x0, top - 1.0 * cell, fw, cell * 0.8), pend[i], 0, cell)
+        if i != mover or mv.get("k") != "t":
+            return
+        hold, x, y, rot, spin = mv["m"]
+        piece = tmove_piece(mv)
+        for k in range(4):
+            cx, cy = x + int(CELLS[piece, rot, k, 0]), y + int(CELLS[piece, rot, k, 1])
+            fp.block(cx, cy, piece + 1, 0.95)
+            fp.outline(cx, cy, piece + 1, 1.0)
+        nx = x0 + fw + 0.7 * cell if i == 0 else x0 - 2.0 * cell
+        p.setPen(theme.INK2)
+        p.setFont(font(cell * 0.32, True))
+        p.drawText(QRectF(nx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "NEXT")
+        for k, q in enumerate(mv["q"]):
+            piece_preview(p, nx + cell * 0.8, top + cell * (0.9 + 0.9 * k), cell * 0.32, q, 1.0 if k == 0 else 0.75)
+        p.drawText(QRectF(nx - cell * 0.3, top + cell * 5.6, cell * 2.2, cell * 0.5), Qt.AlignCenter, "HOLD")
+        held = mv["pc"] if hold else mv["h"]
+        if held is not None and held >= 0:
+            piece_preview(p, nx + cell * 0.8, top + cell * 6.6, cell * 0.36, held)
 
 
 class ReplaysPage(QWidget):
@@ -195,15 +279,23 @@ class ReplaysPage(QWidget):
         mv = d["moves"][k]
         self.view.set(d, k)
         pl = d["players"][mv["p"]]
-        rot = ("up", "right", "down", "left")[mv["r"]]
-        text = (f"<b>Move {k + 1} of {len(d['moves'])}</b> · {mv['f'] // 60}s · "
-                f"<b>{pl.get('name', '?')}</b> places in column {mv['x'] + 1}, partner {rot}")
+        if mv.get("k") == "t":
+            hold, x, y, rot, spin = mv["m"]
+            what = tmove_outcome(mv)
+            text = (f"<b>Move {k + 1} of {len(d['moves'])}</b> · {mv['f'] // 60}s · "
+                    f"<b>{pl.get('name', '?')}</b> {'holds, then ' if hold else ''}places "
+                    f"{PIECE_NAMES[tmove_piece(mv)]} ({('spawn', 'right', 'flipped', 'left')[rot]}) "
+                    f"at column {x + 1}" + (f" · <b>{what}</b>" if what else ""))
+        else:
+            rot = ("up", "right", "down", "left")[mv["r"]]
+            text = (f"<b>Move {k + 1} of {len(d['moves'])}</b> · {mv['f'] // 60}s · "
+                    f"<b>{pl.get('name', '?')}</b> places in column {mv['x'] + 1}, partner {rot}")
         if mv.get("in"):
             text += " · " + theme.span(f"{mv['in']} garbage incoming", theme.BAD)
         if mv.get("n"):
             text += "<br>" + theme.span(mv["n"], theme.INK2)
         chains = d.get("chains")
-        if chains:
+        if chains and not any(game_of(d, i) == "tetris" for i in range(len(d["players"]))):
             text += "<br>" + theme.span("chains fired: " + " | ".join(
                 f"{d['players'][i].get('name', '?')}: {', '.join(map(str, c)) or 'none'}"
                 for i, c in enumerate(chains)), theme.INK2)
