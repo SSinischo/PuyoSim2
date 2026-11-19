@@ -1,0 +1,2 @@
+Spend some time training the neural network bots against themselves and enhancing the AI.
+Make sure there are sufficient controls exposed to the user to give the AI different "personalities" when playing.  Under ideal conditions, the chain builder AIs should be able to construct chains of 14 or more!

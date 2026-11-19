@@ -1,0 +1,98 @@
+{
+ "id": "fact-bot-9e5cbe",
+ "name": "Fact Bot",
+ "created": 1795044947.2147124,
+ "arch": {
+  "channels": 64,
+  "blocks": 6,
+  "feat": 2
+ },
+ "settings": {
+  "budget_games": 3000,
+  "user_mix": 0.3,
+  "keep_opening": false,
+  "play_mode": "balanced",
+  "learn_user": false,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true
+ },
+ "best": 2,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795044947.231947,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795045992.0218902,
+   "games": 0,
+   "steps": 2887,
+   "rating": 1317.1665051621058,
+   "note": "beat v1 100% over 64 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "beginner": {
+     "w": 32.0,
+     "n": 32
+    },
+    "easy": {
+     "w": 26.0,
+     "n": 32
+    },
+    "normal": {
+     "w": 29.0,
+     "n": 32
+    },
+    "hard": {
+     "w": 24.0,
+     "n": 32
+    },
+    "strong": {
+     "w": 16.0,
+     "n": 32
+    }
+   },
+   "eval_wr": 1.0
+  }
+ ],
+ "games": 320,
+ "steps": 3376,
+ "rating": 1317.1665051621058,
+ "ladder": 1511.5014403811315,
+ "presets": {
+  "beginner": {
+   "w": 32.0,
+   "n": 32
+  },
+  "easy": {
+   "w": 26.0,
+   "n": 32
+  },
+  "normal": {
+   "w": 29.0,
+   "n": 32
+  },
+  "hard": {
+   "w": 24.0,
+   "n": 32
+  },
+  "strong": {
+   "w": 16.0,
+   "n": 32
+  }
+ },
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795047049.6259818,
+ "vs_prev": {
+  "wr": 1.0,
+  "games": 64
+ }
+}

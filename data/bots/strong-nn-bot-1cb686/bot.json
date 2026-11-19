@@ -1,0 +1,105 @@
+{
+ "id": "strong-nn-bot-1cb686",
+ "name": "Strong NN Bot",
+ "created": 1795027918.9753487,
+ "arch": {
+  "channels": 96,
+  "blocks": 10
+ },
+ "settings": {
+  "budget_games": 3000,
+  "user_mix": 0.3,
+  "keep_opening": false,
+  "play_mode": "strong",
+  "learn_user": false,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true
+ },
+ "best": 3,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795027918.995934,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795028490.7131865,
+   "games": 0,
+   "steps": 2894,
+   "rating": 798.0797203942975,
+   "note": "beat v1 89% over 64 games",
+   "ladder": 1364.3107262632939,
+   "presets": {
+    "beginner": {
+     "w": 30.0,
+     "n": 32
+    },
+    "easy": {
+     "w": 11.0,
+     "n": 32
+    },
+    "normal": {
+     "w": 12.0,
+     "n": 32
+    }
+   },
+   "eval_wr": 0.890625
+  },
+  {
+   "v": 3,
+   "time": 1795028627.6973052,
+   "games": 192,
+   "steps": 3196,
+   "rating": 769.0494142253016,
+   "note": "beat v2 67% over 64 games",
+   "ladder": 1488.8103906015608,
+   "presets": {
+    "beginner": {
+     "w": 31.0,
+     "n": 32
+    },
+    "easy": {
+     "w": 12.0,
+     "n": 32
+    },
+    "normal": {
+     "w": 9.0,
+     "n": 32
+    }
+   },
+   "eval_wr": 0.671875
+  }
+ ],
+ "games": 3008,
+ "steps": 7559,
+ "rating": 769.0494142253016,
+ "ladder": 1488.8103906015608,
+ "presets": {
+  "beginner": {
+   "w": 31.0,
+   "n": 32
+  },
+  "easy": {
+   "w": 12.0,
+   "n": 32
+  },
+  "normal": {
+   "w": 9.0,
+   "n": 32
+  }
+ },
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795030581.8281066,
+ "vs_prev": {
+  "wr": 0.671875,
+  "games": 64
+ }
+}

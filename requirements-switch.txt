@@ -1,0 +1,3 @@
+﻿# Extra packages for the console link (switchlink). The main app does not need them.
+opencv-python>=4.8
+pyserial>=3.5

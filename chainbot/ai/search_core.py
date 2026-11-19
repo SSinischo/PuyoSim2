@@ -1,0 +1,674 @@
+"""Compiled search primitives: chain potential, board evaluation, root analysis and beam search.
+
+Everything here simulates moves with the rules kernel in ``chainbot.core``; nothing is approximated.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..core import (njit, JIT, get_heights, place, resolve, group_size_at, legal_moves, drop_garbage)
+from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT
+from .forms import F_T, F_CELLS, F_N, F_W, F_KIND
+
+N_WTS = 26
+N_POT = 8          # length of the potential/evaluation output vector
+MAX_DEPTH = 12
+# value of a line that the incoming garbage buries (spawn cell filled): far below any real board,
+# but finite, so averaging over sampled futures says how often a move dies
+DEAD_VAL = -60000.0
+
+
+def default_weights() -> np.ndarray:
+    w = np.zeros(N_WTS, dtype=np.float64)
+    w[0] = 1.0     # chain potential score
+    w[1] = 0.80    # potential that still needs 2 blobs
+    w[2] = 150.0   # per link of the potential chain
+    w[3] = 14.0    # same-colour neighbours
+    w[4] = 14.0    # bumpiness
+    w[5] = 1200.0  # spawn column height above 7 (squared)
+    w[6] = 30.0    # garbage on the board
+    w[7] = 120.0   # any column above 10
+    w[8] = 25.0    # deep wells
+    w[9] = 5.0     # edges higher than the centre
+    w[10] = 0.5    # score already banked by small pops
+    w[11] = 1.0    # how far the potential is judged by what the unseen pairs can fire before the board fills
+    w[12] = 0.0    # latent links: blobs that fall next to their own colour (stairs, sandwich)
+    w[13] = 30.0   # corner form (GTR), per matched template cell
+    w[14] = 0.15   # decision layer: exact expected chain with the first unseen pair
+    w[15] = 1.0    # decision layer: judge fire-readiness by what the coming pairs can really fire
+    w[16] = 4.0    # cells kept in reserve when counting the room left for more pairs
+    w[17] = 3000.0 # potential above this many points counts logarithmically (0 = off)
+    w[18] = 1.0    # decision layer: a sampled future counts the chain it manages to fire
+    w[19] = 0.0    # stairs and sandwich templates, per matched cell
+    w[20] = 0.0    # blob count at which the form bonus has faded out (0 = never)
+    w[21] = 1.0    # decision layer: check a kill against what the opponent can build while it resolves
+    w[22] = 1.0    # decision layer: safety factor on the opponent's expected answer
+    w[23] = 1.0    # decision layer: under attack, wait only while the sampled futures promise more
+    w[24] = 0.0    # per blob the potential chain pops beyond four per link (fat links, double pops)
+    w[25] = 0.0    # reserved
+    return w
+
+
+def classic_weights() -> np.ndarray:
+    """The evaluation before forms and unseen-pair reasoning were added (kept for comparison)."""
+    w = default_weights()
+    w[4] = 9.0
+    w[5] = 45.0
+    w[11:] = 0.0
+    return w
+
+
+@njit(**JIT)
+def potential(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, out):
+    """Biggest chain that 1..max_extra blobs of one colour dropped in one reachable column would start.
+
+    out[0]=score, out[1]=chain length, out[2]=blobs needed, out[3]=column, out[4]=colour. Returns the
+    score discounted by the number of blobs still missing.
+    """
+    pc = np.zeros(16, dtype=np.int32)
+    return potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, out, pc)
+
+
+@njit(**JIT)
+def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, out, pc):
+    """potential() that also reports, per colour, what one blob (pc[c]) or two blobs (pc[8 + c]) of
+    that colour would fire. A random pair can only fire the chains whose colour it contains."""
+    best_v = 0.0
+    best_pop = 0
+    for i in range(5):
+        out[i] = 0
+    for i in range(16):
+        pc[i] = 0
+    info[3] = 0
+    lo = 2
+    while lo > 0 and hs[lo - 1] <= 11:
+        lo -= 1
+    hi = 2
+    while hi < W - 1 and hs[hi + 1] <= 11:
+        hi += 1
+    if hs[2] > 11:
+        return 0.0
+    for x in range(lo, hi + 1):
+        h = hs[x]
+        if h >= VIS:
+            continue
+        for c in range(1, ncolors + 1):
+            placed = 0
+            for k in range(1, max_extra + 1):
+                if h + k > VIS:
+                    break
+                b[x, h + k - 1] = c
+                placed = k
+                n = group_size_at(b, x, h, grp)
+                if n >= 4:
+                    for xx in range(W):
+                        for yy in range(H):
+                            wb[xx, yy] = b[xx, yy]
+                    s = resolve(wb, mark, fall, info, 0)
+                    if k <= 2 and s > pc[(k - 1) * 8 + c]:
+                        pc[(k - 1) * 8 + c] = s
+                    v = s * (1.0 if k == 1 else (0.8 if k == 2 else 0.6))
+                    if v > best_v:
+                        best_v = v
+                        best_pop = info[1]
+                        out[0] = s
+                        out[1] = info[0]
+                        out[2] = k
+                        out[3] = x
+                        out[4] = c
+                    break
+            for k in range(placed):
+                b[x, h + k] = 0
+    info[3] = best_pop                         # blobs the best chain pops (4 per link is efficient)
+    return best_v
+
+
+@njit(**JIT)
+def expected_fire(pc, ncolors, w2, k):
+    """Expected value of the best chain that k random blobs (the unseen pairs still to come before
+    the board is full) have the colour for.
+
+    pc[c] is what one blob of colour c fires and pc[8 + c] what two fire. With the colours ranked
+    by value, the best one that shows up is rank i with probability
+    ((n-i+1)/n)^k - ((n-i)/n)^k. A chain several colours can start keeps nearly all its value; a
+    chain waiting for one colour keeps 1 - (3/4)^k of it. A trigger that needs two blobs of a colour
+    is further scaled by the chance of drawing a second one.
+    """
+    n = ncolors
+    miss = ((n - 1.0) / n) ** k
+    p1 = 1.0 - miss
+    p2 = p1 - k * (1.0 / n) * ((n - 1.0) / n) ** (k - 1.0)
+    rho = p2 / p1 if p2 > 0.0 else 0.0
+    vals = np.zeros(8)
+    for c in range(1, n + 1):
+        v1 = float(pc[c])
+        v2 = w2 * rho * pc[8 + c]
+        vals[c - 1] = v1 if v1 > v2 else v2
+    for i in range(1, n):                      # insertion sort, descending
+        v = vals[i]
+        j = i - 1
+        while j >= 0 and vals[j] < v:
+            vals[j + 1] = vals[j]
+            j -= 1
+        vals[j + 1] = v
+    e = 0.0
+    prev = 1.0
+    for i in range(n):
+        q = ((n - i - 1.0) / n) ** k
+        e += vals[i] * (prev - q)
+        prev = q
+    return e
+
+
+@njit(**JIT)
+def latent_links(b, hs):
+    """Chain links that are built but not yet connected: a blob resting on a short run of another
+    colour that would land beside or on its own colour once that run pops. This is what stairs and
+    sandwiches are made of. Each link counts 1.0 when the joined group reaches four, less otherwise."""
+    tot = 0.0
+    for x in range(W):
+        h = hs[x] if hs[x] < VIS else VIS
+        for y in range(1, h):
+            k = b[x, y]
+            a = b[x, y - 1]
+            if k == a or k == GARBAGE or a == GARBAGE:
+                continue
+            ys = y - 1
+            while ys > 0 and b[x, ys - 1] == a:
+                ys -= 1
+            if y - ys > 3:
+                continue
+            ku = 1
+            while y + ku < h and b[x, y + ku] == k:
+                ku += 1
+            n = 0
+            yy = ys - 1
+            while yy >= 0 and b[x, yy] == k:      # lands on its own colour: sandwich
+                n += 1
+                yy -= 1
+            top = y if y < ys + ku else ys + ku
+            for dx in range(-1, 2, 2):            # lands beside its own colour: stairs
+                nx = x + dx
+                if nx < 0 or nx >= W:
+                    continue
+                for yy in range(ys, top):
+                    if b[nx, yy] == k:
+                        lo = yy
+                        while lo > 0 and b[nx, lo - 1] == k:
+                            lo -= 1
+                        hi = yy
+                        while hi + 1 < VIS and b[nx, hi + 1] == k:
+                            hi += 1
+                        n += hi - lo + 1
+                        break
+            if n == 0:
+                continue
+            size = ku + n
+            v = 1.0 if size >= 4 else (0.6 if size == 3 else 0.3)
+            na = y - ys                          # the run that has to pop first
+            for dx in range(-1, 2, 2):
+                nx = x + dx
+                if nx >= 0 and nx < W:
+                    for yy in range(ys, y):
+                        if b[nx, yy] == a:
+                            na += 1
+            if na < 2:
+                v *= 0.7
+            tot += v
+    return tot
+
+
+@njit(**JIT)
+def form_score(b, out):
+    """Best match among the known form templates, per family: out[0] for the corner forms (GTR),
+    out[1] for stairs and sandwiches. A match scores weight * filled^2 / cells, 0 if contradicted."""
+    out[0] = 0.0
+    out[1] = 0.0
+    lc = np.zeros(8, dtype=np.int8)
+    for t in range(F_T):
+        n = F_N[t]
+        for i in range(8):
+            lc[i] = 0
+        filled = 0
+        ok = True
+        for i in range(n):
+            c = b[F_CELLS[t, i, 0], F_CELLS[t, i, 1]]
+            if c == 0:
+                continue
+            if c == GARBAGE:
+                ok = False
+                break
+            letter = F_CELLS[t, i, 2]
+            if lc[letter] == 0:
+                for j in range(8):
+                    if lc[j] == c:
+                        ok = False
+                if not ok:
+                    break
+                lc[letter] = c
+            elif lc[letter] != c:
+                ok = False
+                break
+            filled += 1
+        if ok and filled > 1:
+            s = F_W[t] * filled * filled / n
+            if s > out[F_KIND[t]]:
+                out[F_KIND[t]] = s
+
+
+@njit(**JIT)
+def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
+    """Static value of a settled board, in score points.
+
+    pot (length N_POT) receives the potential() output, then pot[5] = the potential after the
+    unseen-pair discount, pot[6] = latent links x100, pot[7] = form score x100.
+    """
+    pc = np.zeros(16, dtype=np.int32)
+    potential_by_colour(b, hs, ncolors, 2, grp, wb, mark, fall, info, pot, pc)
+    # blobs the potential chain pops beyond four per link: fat links and double pops spend blobs
+    # that could have been further links
+    waste = info[3] - 4 * pot[1]
+    if waste < 0:
+        waste = 0
+    main = pot[0] * (1.0 if pot[2] <= 1 else wts[1])
+    pot[6] = 0
+    pot[7] = 0
+    if wts[11] > 0.0 and pot[0] > 0:
+        # How many more pairs fit before the board is full decides how much a trigger that waits
+        # for particular colours is worth: with room to spare the right pair will come, on a full
+        # board only chains that many random pairs can start are safe.
+        free = 0
+        x = 2
+        while x >= 0 and hs[x] <= 11:
+            free += 11 - hs[x]
+            x -= 1
+        x = 3
+        while x < W and hs[x] <= 11:
+            free += 11 - hs[x]
+            x += 1
+        k = free - wts[16]
+        if k < 1.0:
+            k = 1.0
+        if k < 24.0:
+            e = expected_fire(pc, ncolors, wts[1], k)
+            main = (1.0 - wts[11]) * main + wts[11] * e
+    pot[5] = int(main)
+    if wts[17] > 0.0 and main > wts[17]:
+        main = wts[17] * (1.0 + np.log(main / wts[17]))
+    v = wts[0] * main + wts[2] * pot[1] - wts[24] * waste
+    if wts[12] > 0.0:
+        ll = latent_links(b, hs)
+        pot[6] = int(ll * 100)
+        v += wts[12] * ll
+    if wts[13] > 0.0 or wts[19] > 0.0:
+        fo = np.zeros(2)
+        form_score(b, fo)
+        fs = wts[13] * fo[0] + wts[19] * fo[1]
+        if wts[20] > 0.0:                      # forms matter most while the board is young
+            blobs = 0
+            for x in range(W):
+                blobs += hs[x]
+            fade = 1.0 - blobs / wts[20]
+            fs = fs * fade if fade > 0.0 else 0.0
+        pot[7] = int(fo[0] * 100 + fo[1] * 100)
+        v += fs
+    links = 0
+    garb = 0
+    for x in range(W):
+        top = hs[x] if hs[x] < VIS else VIS
+        for y in range(top):
+            c = b[x, y]
+            if c == GARBAGE:
+                garb += 1
+                continue
+            if x + 1 < W and b[x + 1, y] == c:
+                links += 1
+            if y + 1 < VIS and b[x, y + 1] == c:
+                links += 1
+    v += wts[3] * links - wts[6] * garb
+    bump = 0
+    mx = 0
+    for x in range(W):
+        if hs[x] > mx:
+            mx = hs[x]
+        if x < W - 1:
+            bump += abs(hs[x] - hs[x + 1])
+    v -= wts[4] * bump
+    d = hs[2] - 7
+    if d > 0:
+        v -= wts[5] * d * d
+    if mx > 10:
+        v -= wts[7] * (mx - 10)
+    for x in range(W):
+        left = hs[x - 1] if x > 0 else 99
+        right = hs[x + 1] if x < W - 1 else 99
+        dep = min(left, right) - hs[x]
+        if dep > 2:
+            v -= wts[8] * (dep - 2)
+    v += wts[9] * ((hs[0] + hs[5]) - (hs[2] + hs[3]))
+    return v
+
+
+@njit(**JIT)
+def root_moves(board, ca, cc, wts, ncolors, r_legal, r_score, r_chain, r_eval, r_pot, r_flags, r_boards):
+    """Exact result of each placement of the current pair.
+
+    r_pot[m] = (potential score, potential chain, blobs needed) after the move;
+    r_flags[m] bit0 = the move tops out, bit1 = all clear. r_boards[m] is the resulting board.
+    """
+    hs0 = np.zeros(W, dtype=np.int32)
+    hs = np.zeros(W, dtype=np.int32)
+    grp = np.empty(W * H, dtype=np.int16)
+    wb = np.empty((W, H), dtype=np.int8)
+    mark = np.zeros((W, H), dtype=np.int8)
+    fall = np.zeros((W, H), dtype=np.int8)
+    info = np.zeros(4, dtype=np.int32)
+    pot = np.zeros(N_POT, dtype=np.int32)
+    get_heights(board, hs0)
+    n = legal_moves(hs0, ca == cc, r_legal)
+    for m in range(22):
+        r_score[m] = 0
+        r_chain[m] = 0
+        r_eval[m] = -1e18
+        r_flags[m] = 0
+        r_pot[m, 0] = 0
+        r_pot[m, 1] = 0
+        r_pot[m, 2] = 0
+        if r_legal[m] == 0:
+            continue
+        cb = r_boards[m]
+        for x in range(W):
+            hs[x] = hs0[x]
+            for y in range(H):
+                cb[x, y] = board[x, y]
+        place(cb, hs, MOVE_X[m], MOVE_ROT[m], ca, cc)
+        s = resolve(cb, mark, fall, info, 0)
+        r_score[m] = s
+        r_chain[m] = info[0]
+        if info[2] == 1:
+            r_flags[m] |= 2
+        if cb[2, 11] != 0:
+            r_flags[m] |= 1
+        get_heights(cb, hs)
+        r_eval[m] = evaluate(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot)
+        r_pot[m, 0] = pot[0]
+        r_pot[m, 1] = pot[1]
+        r_pot[m, 2] = pot[2]
+    return n
+
+
+@njit(**JIT)
+def _hash(b):
+    h = 1469598103934665603
+    for x in range(W):
+        for y in range(H):
+            h = ((h ^ (b[x, y] + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+    if h == 0:
+        h = 1
+    return h
+
+
+@njit(**JIT)
+def beam_search(board, pairs, depth, width, wts, ncolors,
+                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath, gdrop, gperm):
+    """Beam search over a pair sequence, reporting results per first move (0..21).
+
+    A path ends when it fires a chain of 2+ (recorded in out_fire/out_fchain/out_fdepth/out_fpath,
+    best score per first move); single pops are allowed and banked. For paths that keep building,
+    out_val[m] is the best evaluation at the deepest ply reached, out_pot[m] its potential
+    (score, chain, score after the unseen-pair discount) and out_path[m] the moves that lead there. Returns the number of boards expanded.
+
+    gdrop[d] garbage falls after the placement of ply d on a path that has not fired (the partial
+    row into the columns listed first in gperm), as in the engine: a chain fired before it lands
+    offsets it, one fired later has to survive it. A line the garbage buries scores DEAD_VAL and
+    is not expanded further.
+    """
+    ncand_max = width * 22
+    cur = np.empty((width, W, H), dtype=np.int8)
+    nxt = np.empty((width, W, H), dtype=np.int8)
+    cur_first = np.zeros(width, dtype=np.int8)
+    nxt_first = np.zeros(width, dtype=np.int8)
+    cur_acc = np.zeros(width, dtype=np.int32)
+    nxt_acc = np.zeros(width, dtype=np.int32)
+    cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
+    nxt_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
+    cand = np.empty((ncand_max, W, H), dtype=np.int8)
+    cand_val = np.empty(ncand_max, dtype=np.float64)
+    cand_par = np.empty(ncand_max, dtype=np.int32)
+    cand_move = np.empty(ncand_max, dtype=np.int8)
+    cand_acc = np.empty(ncand_max, dtype=np.int32)
+    cand_pot = np.empty((ncand_max, 3), dtype=np.int32)
+    hsize = 64
+    while hsize < width * 8:
+        hsize *= 2
+    table = np.zeros(hsize, dtype=np.int64)
+    hs0 = np.zeros(W, dtype=np.int32)
+    hs = np.zeros(W, dtype=np.int32)
+    legal = np.zeros(22, dtype=np.int8)
+    grp = np.empty(W * H, dtype=np.int16)
+    wb = np.empty((W, H), dtype=np.int8)
+    mark = np.zeros((W, H), dtype=np.int8)
+    fall = np.zeros((W, H), dtype=np.int8)
+    info = np.zeros(4, dtype=np.int32)
+    pot = np.zeros(N_POT, dtype=np.int32)
+
+    for m in range(22):
+        out_val[m] = -1e18
+        out_fire[m] = 0
+        out_fchain[m] = 0
+        out_fdepth[m] = 0
+        out_pot[m, 0] = 0
+        out_pot[m, 1] = 0
+        out_pot[m, 2] = 0
+        for d in range(MAX_DEPTH):
+            out_path[m, d] = -1
+            out_fpath[m, d] = -1
+    for x in range(W):
+        for y in range(H):
+            cur[0, x, y] = board[x, y]
+    n_cur = 1
+    expanded = 0
+    if depth > MAX_DEPTH:
+        depth = MAX_DEPTH
+    for d in range(depth):
+        ca = pairs[d, 0]
+        cc = pairs[d, 1]
+        n_cand = 0
+        for i in range(n_cur):
+            pb = cur[i]
+            get_heights(pb, hs0)
+            legal_moves(hs0, ca == cc, legal)
+            for m in range(22):
+                if legal[m] == 0:
+                    continue
+                cb = cand[n_cand]
+                for x in range(W):
+                    hs[x] = hs0[x]
+                    for y in range(H):
+                        cb[x, y] = pb[x, y]
+                place(cb, hs, MOVE_X[m], MOVE_ROT[m], ca, cc)
+                s = resolve(cb, mark, fall, info, 0)
+                expanded += 1
+                first = m if d == 0 else cur_first[i]
+                if info[0] >= 2:
+                    if s > out_fire[first]:
+                        out_fire[first] = s
+                        out_fchain[first] = info[0]
+                        out_fdepth[first] = d
+                        for k in range(d):
+                            out_fpath[first, k] = cur_path[i, k]
+                        out_fpath[first, d] = m
+                        for k in range(d + 1, MAX_DEPTH):
+                            out_fpath[first, k] = -1
+                    continue
+                if cb[2, 11] != 0:
+                    continue
+                if info[0] > 0:
+                    get_heights(cb, hs)
+                acc = cur_acc[i] + s
+                dead = False
+                if gdrop[d] > 0:
+                    drop_garbage(cb, hs, gdrop[d], gperm, fall)
+                    get_heights(cb, hs)
+                    dead = cb[2, 11] != 0
+                if dead:
+                    cand_val[n_cand] = DEAD_VAL
+                    pot[0] = 0
+                    pot[1] = 0
+                    pot[5] = 0
+                else:
+                    cand_val[n_cand] = evaluate(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot) + wts[10] * acc
+                cand_par[n_cand] = i
+                cand_move[n_cand] = m
+                cand_acc[n_cand] = acc
+                cand_pot[n_cand, 0] = pot[0]
+                cand_pot[n_cand, 1] = pot[1]
+                cand_pot[n_cand, 2] = pot[5]
+                n_cand += 1
+        if n_cand == 0:
+            break
+        order = np.argsort(-cand_val[:n_cand])
+        for k in range(hsize):
+            table[k] = 0
+        seen = np.zeros(22, dtype=np.int8)
+        n_new = 0
+        for oi in range(n_cand):
+            ci = order[oi]
+            par = cand_par[ci]
+            m = cand_move[ci]
+            first = m if d == 0 else cur_first[par]
+            if seen[first] == 0:
+                # best continuation of this first move at this ply (candidates are sorted)
+                seen[first] = 1
+                out_val[first] = cand_val[ci]
+                out_pot[first, 0] = cand_pot[ci, 0]
+                out_pot[first, 1] = cand_pot[ci, 1]
+                out_pot[first, 2] = cand_pot[ci, 2]
+                for k in range(d):
+                    out_path[first, k] = cur_path[par, k]
+                out_path[first, d] = m
+            if n_new >= width or cand_val[ci] <= DEAD_VAL:
+                continue
+            hv = _hash(cand[ci])
+            slot = hv & (hsize - 1)
+            dup = False
+            while table[slot] != 0:
+                if table[slot] == hv:
+                    dup = True
+                    break
+                slot = (slot + 1) & (hsize - 1)
+            if dup:
+                continue
+            table[slot] = hv
+            for x in range(W):
+                for y in range(H):
+                    nxt[n_new, x, y] = cand[ci, x, y]
+            nxt_first[n_new] = first
+            nxt_acc[n_new] = cand_acc[ci]
+            for k in range(d):
+                nxt_path[n_new, k] = cur_path[par, k]
+            nxt_path[n_new, d] = m
+            n_new += 1
+        cur, nxt = nxt, cur
+        cur_first, nxt_first = nxt_first, cur_first
+        cur_acc, nxt_acc = nxt_acc, cur_acc
+        cur_path, nxt_path = nxt_path, cur_path
+        n_cur = n_new
+    return expanded
+
+
+@njit(**JIT)
+def replay(board, pairs, path, out):
+    """Play a sequence of moves (path[d] for pairs[d], -1 ends it) and write the settled board."""
+    hs = np.zeros(W, dtype=np.int32)
+    mark = np.zeros((W, H), dtype=np.int8)
+    fall = np.zeros((W, H), dtype=np.int8)
+    info = np.zeros(4, dtype=np.int32)
+    for x in range(W):
+        for y in range(H):
+            out[x, y] = board[x, y]
+    n = 0
+    for d in range(pairs.shape[0]):
+        m = path[d]
+        if m < 0:
+            break
+        get_heights(out, hs)
+        place(out, hs, MOVE_X[m], MOVE_ROT[m], pairs[d, 0], pairs[d, 1])
+        resolve(out, mark, fall, info, 0)
+        n += 1
+    return n
+
+
+@njit(**JIT)
+def pair_fires(board, ncolors, out_score, out_chain):
+    """For every pair type (a <= c), the best chain any legal placement of that pair fires on this
+    board: out_score[a, c] and out_chain[a, c]. Exact; this is what an unseen pair could do."""
+    hs0 = np.zeros(W, dtype=np.int32)
+    hs = np.zeros(W, dtype=np.int32)
+    wb = np.empty((W, H), dtype=np.int8)
+    mark = np.zeros((W, H), dtype=np.int8)
+    fall = np.zeros((W, H), dtype=np.int8)
+    info = np.zeros(4, dtype=np.int32)
+    legal = np.zeros(22, dtype=np.int8)
+    get_heights(board, hs0)
+    for a in range(1, ncolors + 1):
+        for c in range(a, ncolors + 1):
+            best = 0
+            bc = 0
+            legal_moves(hs0, a == c, legal)
+            for m in range(22):
+                if legal[m] == 0:
+                    continue
+                for x in range(W):
+                    hs[x] = hs0[x]
+                    for y in range(H):
+                        wb[x, y] = board[x, y]
+                place(wb, hs, MOVE_X[m], MOVE_ROT[m], a, c)
+                s = resolve(wb, mark, fall, info, 0)
+                if s > best:
+                    best = s
+                    bc = info[0]
+            out_score[a, c] = best
+            out_chain[a, c] = bc
+
+
+def warmup():
+    from ..core import new_board
+    b = new_board()
+    w = default_weights()
+    replay(b, np.array([[1, 2]], dtype=np.int8), np.array([0], dtype=np.int8), new_board())
+    pair_fires(b, 4, np.zeros((6, 6), np.int32), np.zeros((6, 6), np.int32))
+    pairs = np.array([[1, 2], [2, 3], [1, 1]], dtype=np.int8)
+    beam_search(b, pairs, 3, 4, w, 4, np.zeros(22), np.zeros((22, 3), np.int32),
+                np.zeros((22, MAX_DEPTH), np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
+                np.zeros(22, np.int32), np.zeros((22, MAX_DEPTH), np.int8), NO_GARBAGE, GPERM)
+    g = NO_GARBAGE.copy()
+    g[1] = 6
+    beam_search(b, pairs, 3, 4, w, 4, np.zeros(22), np.zeros((22, 3), np.int32),
+                np.zeros((22, MAX_DEPTH), np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
+                np.zeros(22, np.int32), np.zeros((22, MAX_DEPTH), np.int8), g, GPERM)
+    root_moves(b, 1, 2, w, 4, np.zeros(22, np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
+               np.zeros(22), np.zeros((22, 3), np.int32), np.zeros(22, np.int8),
+               np.zeros((22, W, H), np.int8))
+
+
+NO_GARBAGE = np.zeros(MAX_DEPTH, dtype=np.int32)
+GPERM = np.array([0, 5, 1, 4, 2, 3], dtype=np.int8)     # a spread-out partial row
+
+
+def garbage_schedule(ready, incoming, eta_frames, move_frames, max_drop, depth=MAX_DEPTH):
+    """Garbage falling after each of the next placements (array for beam_search): what is ready
+    falls after the next placement (at most max_drop per placement); the rest becomes ready when
+    the opponent's chain ends, eta_frames from now, and falls after the placement that follows."""
+    g = np.zeros(MAX_DEPTH, dtype=np.int32)
+    ready = max(0, int(ready))
+    rest = max(0, int(incoming) - ready)
+    land = int(eta_frames) // max(1, int(move_frames)) if rest > 0 else 0
+    for d in range(min(depth, MAX_DEPTH)):
+        if d >= land and rest > 0:
+            ready += rest
+            rest = 0
+        n = min(ready, max_drop)
+        g[d] = n
+        ready -= n
+    return g

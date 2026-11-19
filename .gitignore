@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.nbi
+*.nbc
+.numba_cache/
+backups/
+
+# data/: keep the trained networks and replays; training scratch can be regenerated
+data/*
+!data/bots/
+!data/replays/
+data/bots/*/*
+!data/bots/*/bot.json
+!data/bots/*/metrics.jsonl
+!data/bots/*/versions/

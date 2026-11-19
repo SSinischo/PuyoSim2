@@ -1,0 +1,609 @@
+"""The search AI: exact simulation of the visible pairs, beam search over sampled futures and a
+decision layer that chooses between building, firing, countering, killing and surviving."""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict, replace
+
+import numpy as np
+
+from .. import core
+from ..rules import W, H, MOVE_X, MOVE_ROT, Timing, Rules
+from . import search_core as sc
+from . import forms
+from .base import Agent, Session, Decision, fallback_decision
+
+ALL_CLEAR_POINTS = 2100
+# The match's pace (Obs.link_frames / Obs.move_frames) decides how many pairs the opponent places
+# while a chain resolves or before garbage lands; these defaults serve observations without it.
+LINK_FRAMES = Timing().link_frames()   # roughly how long one link of a chain takes to pop and settle
+MOVE_FRAMES = Timing().move_frames()   # roughly how long a player takes to place one pair
+FIRST_STRIKE_MARGIN = 30   # garbage that must remain on the opponent to fire first without a kill
+CROWD_SLACK = 8         # blobs past the crowd limit at which a patient style fires regardless
+# moves ahead the opponent's answer is searched: with 82-frame links a 7-chain resolves over ~12 placements
+RESPONSE_DEPTH = 12
+
+
+def pace(o):
+    """(frames per chain link, frames per placement) of the match an observation comes from."""
+    return int(getattr(o, "link_frames", LINK_FRAMES) or LINK_FRAMES), int(getattr(o, "move_frames", MOVE_FRAMES) or MOVE_FRAMES)
+
+
+def resolve_turns(o, chain, wait=0):
+    """Placements the opponent makes before a chain of `chain` links fired `wait` moves from now
+    has resolved and its garbage could fall: the placement it fires on, plus those during its links."""
+    link, move = pace(o)
+    return int(wait + 1 + (int(chain) * link) // move)
+WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
+MAX_DROP = Rules().max_garbage_drop
+
+
+@dataclass
+class Preset:
+    key: str = "normal"
+    label: str = "Normal"
+    about: str = ""
+    lookahead: int = 3        # visible pairs it actually uses (1-3)
+    width: int = 16           # beam width
+    depth: int = 5            # plies searched in sampled futures (visible + random pairs)
+    futures: int = 2          # random futures averaged; 0 = visible pairs only
+    think_ms: int = 120       # upper bound on thinking time per move
+    fire_score: int = 0       # fire as soon as a chain worth this is available (0 = judge by growth)
+    grow_ratio: float = 1.15  # keep building while the expected chain is this much bigger
+    harass: float = 0.0       # tendency to send small attacks (0-1)
+    noise: float = 0.0        # evaluation noise in points (weaker play)
+    blunder: float = 0.0      # chance of a random move
+    counter: bool = True
+    kill: bool = True
+    crowd: int = 56           # fire when this many blobs are on the board
+    verify: bool = False      # fire first only when the opponent's best answer is not enough
+    resp_width: int = 20      # beam width when estimating the opponent's answer
+    resp_samples: int = 3     # sampled futures for that estimate
+    garbage_sim: bool = False  # drop the incoming garbage onto the searched boards when it is due
+
+    def to_dict(self):
+        return asdict(self)
+
+
+PRESETS = {p.key: p for p in [
+    Preset("beginner", "Beginner", "Looks one pair ahead, pops whatever it can, makes mistakes.",
+           lookahead=1, width=4, depth=1, futures=0, think_ms=30, fire_score=40, noise=500.0,
+           blunder=0.12, counter=False, kill=False, crowd=44),
+    Preset("easy", "Easy", "Two pairs ahead, fires small chains early.",
+           lookahead=2, width=8, depth=2, futures=0, think_ms=50, fire_score=900, noise=150.0,
+           blunder=0.04, kill=False, crowd=50),
+    Preset("normal", "Normal", "Sees all three pairs and waits for its moment, but searches shallowly and slips.",
+           lookahead=3, width=6, depth=3, futures=0, think_ms=80, noise=600.0, blunder=0.08, crowd=46,
+           verify=True, resp_width=8, resp_samples=2),
+    Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
+           lookahead=3, width=12, depth=5, futures=2, think_ms=120, crowd=58, verify=True, noise=120.0,
+           resp_width=10, resp_samples=2),
+    Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
+           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True),
+    Preset("aggressive", "Aggressive", "Strong search that harasses with quick small chains.",
+           lookahead=3, width=32, depth=6, futures=5, think_ms=250, fire_score=9000, harass=0.8,
+           grow_ratio=1.25, crowd=52, verify=True),
+    Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
+           lookahead=3, width=48, depth=8, futures=6, think_ms=350, grow_ratio=1.04, crowd=68, verify=True),
+    Preset("max", "Maximum", "Widest and deepest search; slow.",
+           lookahead=3, width=96, depth=9, futures=10, think_ms=900, grow_ratio=1.1, crowd=64, verify=True),
+]}
+PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "max"]
+
+
+class _Scratch:
+    def __init__(self):
+        self.hs = np.zeros(W, dtype=np.int32)
+        self.grp = np.empty(W * H, dtype=np.int16)
+        self.wb = np.empty((W, H), dtype=np.int8)
+        self.mark = np.zeros((W, H), dtype=np.int8)
+        self.fall = np.zeros((W, H), dtype=np.int8)
+        self.info = np.zeros(4, dtype=np.int32)
+        self.pot = np.zeros(sc.N_POT, dtype=np.int32)
+
+
+def find_trigger(board, colors=4, max_extra=3):
+    """The group that would start the biggest chain. Returns None or a dict with score, chain,
+    need (blobs missing), x, colour and cells (the existing blobs of the trigger group)."""
+    s = _Scratch()
+    b = np.ascontiguousarray(board, dtype=np.int8).copy()
+    core.get_heights(b, s.hs)
+    sc.potential(b, s.hs, colors, max_extra, s.grp, s.wb, s.mark, s.fall, s.info, s.pot)
+    score, chain, need, x, col = (int(v) for v in s.pot[:5])
+    if score <= 0:
+        return None
+    h = int(s.hs[x])
+    for k in range(need):
+        b[x, h + k] = col
+    n = core.group_size_at(b, x, h, s.grp)
+    cells = [(int(g) // 16, int(g) % 16) for g in s.grp[:n]]
+    cells = [(cx, cy) for cx, cy in cells if not (cx == x and cy >= h)]
+    # how many of the equally likely pair types would fire (most of) it if they came next
+    ps = np.zeros((6, 6), dtype=np.int32)
+    pcn = np.zeros((6, 6), dtype=np.int32)
+    sc.pair_fires(np.ascontiguousarray(board, dtype=np.int8), colors, ps, pcn)
+    outs = 0
+    for a in range(1, colors + 1):
+        for c in range(a, colors + 1):
+            if ps[a, c] >= 0.7 * score:
+                outs += 1 if a == c else 2
+    return dict(score=score, chain=chain, need=need, x=x, color=col, cells=cells,
+                outs=outs, pair_types=colors * colors)
+
+
+class _Beam:
+    """Output buffers of one beam_search call."""
+
+    def __init__(self):
+        self.val = np.zeros(22)
+        self.pot = np.zeros((22, 3), dtype=np.int32)
+        self.path = np.zeros((22, sc.MAX_DEPTH), dtype=np.int8)
+        self.fire = np.zeros(22, dtype=np.int32)
+        self.fchain = np.zeros(22, dtype=np.int32)
+        self.fdepth = np.zeros(22, dtype=np.int32)
+        self.fpath = np.zeros((22, sc.MAX_DEPTH), dtype=np.int8)
+
+    def run(self, board, pairs, depth, width, wts, colors, gdrop=None, gperm=None):
+        return sc.beam_search(board, pairs, depth, width, wts, colors, self.val, self.pot, self.path,
+                              self.fire, self.fchain, self.fdepth, self.fpath,
+                              sc.NO_GARBAGE if gdrop is None else gdrop, sc.GPERM if gperm is None else gperm)
+
+
+class SearchSession(Session):
+    def __init__(self, ai, obs, deep=False):
+        self.ai = ai
+        self.p = ai.preset
+        self.o = obs
+        self.rng = ai.rng
+        self.wts = ai.weights
+        self.max_futures = self.p.futures * (4 if deep else 1) if self.p.depth > self.p.lookahead else 0
+        if deep and self.p.futures == 0:
+            self.max_futures = 0
+        self.stage = 0
+        self.strata = None
+        self._resp = {}
+        self.n_fut = 0
+        self.fut_sum = np.zeros(22)
+        self.fut_pot = np.zeros(22)
+        self.fut_chain = np.zeros(22)
+        self.fut_adj = np.zeros(22)
+        self.fut_fire = np.zeros(22)
+        self.deadline = 0
+        self.fut_cnt = np.zeros(22)
+        self.noise = self.rng.normal(0.0, self.p.noise, 22) if self.p.noise > 0 else np.zeros(22)
+        self.blunder = self.p.blunder > 0 and self.rng.random() < self.p.blunder
+        self._best = None
+        self.board = np.ascontiguousarray(obs.board, dtype=np.int8)
+
+    # ------------------------------------------------------------------ work
+    def step(self):
+        if self.stage == 0:
+            self._root()
+            self.stage = 1
+            self._best = self._decide()
+            return self.n_fut < self.max_futures
+        if self.n_fut >= self.max_futures:
+            return False
+        self._future()
+        self._best = self._decide()
+        return self.n_fut < self.max_futures
+
+    def best(self):
+        if self._best is None:
+            self.step()
+        return self._best
+
+    def _root(self):
+        o, p = self.o, self.p
+        colors = o.colors
+        s = _Scratch()
+        self.la = max(1, min(p.lookahead, 3))
+        self.pairs = np.array(o.pairs[:self.la], dtype=np.int8)
+        ca, cc = o.pairs[0]
+        self.r_legal = np.zeros(22, dtype=np.int8)
+        self.r_score = np.zeros(22, dtype=np.int32)
+        self.r_chain = np.zeros(22, dtype=np.int32)
+        self.r_eval = np.zeros(22)
+        self.r_pot = np.zeros((22, 3), dtype=np.int32)
+        self.r_flags = np.zeros(22, dtype=np.int8)
+        self.r_boards = np.zeros((22, W, H), dtype=np.int8)
+        sc.root_moves(self.board, ca, cc, self.wts, colors, self.r_legal, self.r_score, self.r_chain,
+                      self.r_eval, self.r_pot, self.r_flags, self.r_boards)
+        # this board now
+        self.hs = np.zeros(W, dtype=np.int32)
+        core.get_heights(self.board, self.hs)
+        wb = self.board.copy()
+        sc.evaluate(wb, self.hs, self.wts, colors, s.grp, s.wb, s.mark, s.fall, s.info, s.pot)
+        self.cur_pot = (int(s.pot[0]), int(s.pot[1]), int(s.pot[2]))
+        self.count = int(core.count_blobs(self.board))
+        # the incoming garbage, placement by placement, if the searched boards should receive it
+        self.gdrop = None
+        if p.garbage_sim and not o.solo and not o.score_battle and o.incoming_final > 0:
+            self.gdrop = sc.garbage_schedule(o.pending_ready, o.incoming_final, o.opp_eta, pace(o)[1],
+                                             MAX_DROP)
+        # visible pairs, exactly
+        self.vis = _Beam()
+        self.vis.run(self.board, self.pairs, self.la, max(p.width, 24 if self.la > 1 else 1), self.wts, colors,
+                     self.gdrop)
+        self._unseen()
+        # garbage on its way: the moves left before it lands bound how far ahead it is worth looking
+        if not o.solo and not o.score_battle and o.incoming_final > 0 and p.counter:
+            self.deadline = 1 if o.pending_ready > 0 else 1 + o.opp_eta // pace(o)[1]
+        # the opponent
+        self.opp_need = 999
+        self.opp_counter = 0
+        self.opp_pot = (0, 0)
+        if not o.solo and not o.score_battle and (p.kill or p.harass > 0):
+            ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
+            ohs = np.zeros(W, dtype=np.int32)
+            core.get_heights(ob, ohs)
+            self.opp_need = 6 * max(0, 12 - int(ohs[2]))
+            wb = ob.copy()
+            sc.evaluate(wb, ohs, self.wts, colors, s.grp, s.wb, s.mark, s.fall, s.info, s.pot)
+            self.opp_pot = (int(s.pot[0]), int(s.pot[1]))
+            bm = _Beam()
+            bm.run(ob, np.array(o.opp_pairs[:2], dtype=np.int8), 2, 8, self.wts, colors)
+            self.opp_counter = int(bm.fire.max()) // max(1, o.target_points)
+
+    def _opp_response(self, turns):
+        """Points of the biggest chain the opponent can be expected to fire within `turns` moves.
+
+        A chain takes time to resolve, and the opponent keeps building until its garbage lands. Their
+        board is searched with the pairs they can see followed by sampled unseen pairs; the largest
+        result over the samples is used, because underestimating the answer loses the game.
+        """
+        turns = int(max(1, min(turns, RESPONSE_DEPTH)))
+        if turns in self._resp:
+            return self._resp[turns]
+        o = self.o
+        ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
+        known = [tuple(pr) for pr in o.opp_pairs[:3]]
+        samples = 1 if turns <= len(known) else max(1, self.p.resp_samples)
+        width = max(4, self.p.resp_width)
+        bm = _Beam()
+        best = 0
+        for _ in range(samples):
+            seq = self.rng.integers(1, o.colors + 1, size=(turns, 2)).astype(np.int8)
+            for i in range(min(turns, len(known))):
+                seq[i] = known[i]
+            bm.run(ob, seq, turns, width, self.wts, o.colors)
+            best = max(best, int(bm.fire.max()))
+        if o.opp_all_clear and best > 0:
+            best += ALL_CLEAR_POINTS
+        self._resp[turns] = best
+        return best
+
+    def _unseen(self):
+        """What the first pair nobody can see yet could do, exactly, for each first move.
+
+        Each first move's best line through the visible pairs is replayed; on the board it leaves,
+        every pair type is tried in every placement. x_fire is the expected score of the best chain
+        that pair fires, x_best the chain being waited for and x_outs the share of pairs that fire
+        (most of) it. A chain only one specific pair can start scores low here.
+        """
+        self.x_fire = np.zeros(22)
+        self.x_best = np.zeros(22)
+        self.x_chain = np.zeros(22, dtype=np.int32)
+        self.x_outs = np.zeros(22)
+        self.x_ok = False
+        if self.la < 3 or (self.wts[14] <= 0.0 and self.wts[15] <= 0.0):
+            return
+        n = self.o.colors
+        ps = np.zeros((6, 6), dtype=np.int32)
+        pcn = np.zeros((6, 6), dtype=np.int32)
+        wb = np.zeros((W, H), dtype=np.int8)
+        iu = np.triu_indices(n)
+        wgt = np.where(iu[0] == iu[1], 1.0, 2.0) / (n * n)
+        for m in range(22):
+            if not self.r_legal[m] or self.vis.val[m] < -1e17:
+                continue
+            sc.replay(self.board, self.pairs, self.vis.path[m], wb)
+            sc.pair_fires(wb, n, ps, pcn)
+            s = ps[1:n + 1, 1:n + 1][iu].astype(np.float64)
+            best = float(s.max())
+            self.x_fire[m] = float((s * wgt).sum())
+            self.x_best[m] = best
+            self.x_chain[m] = int(pcn[1:n + 1, 1:n + 1][iu][int(s.argmax())])
+            self.x_outs[m] = float(wgt[s >= max(1.0, 0.7 * best)].sum()) if best > 0 else 0.0
+        self.x_ok = True
+
+    def _future(self):
+        p, o = self.p, self.o
+        depth = min(p.depth, sc.MAX_DEPTH)
+        if self.deadline:
+            depth = max(min(depth, self.deadline), min(3, depth))
+        seq = np.zeros((depth, 2), dtype=np.int8)
+        vis = min(3, depth)                       # pairs the player can really see
+        for i in range(vis):
+            seq[i] = o.pairs[i]
+        if depth > vis:
+            seq[vis:] = self.rng.integers(1, o.colors + 1, size=(depth - vis, 2))
+            # the first unseen pair is stratified: successive futures walk through every pair type
+            if self.strata is None:
+                self.strata = self.rng.permutation(o.colors * o.colors)
+            k = int(self.strata[self.n_fut % len(self.strata)])
+            seq[vis] = (k // o.colors + 1, k % o.colors + 1)
+        bm = _Beam()
+        bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop,
+               None if self.gdrop is None else self.rng.permutation(W).astype(np.int8))
+        # A future is worth what its best line leaves standing, or the chain it manages to fire on
+        # the way if that is more: chains whose trigger colour does not turn up fire in fewer futures.
+        val = bm.val.copy()
+        later = np.where(bm.fdepth >= 1, bm.fire, 0).astype(np.float64)
+        if self.wts[18] > 0.0:
+            val = np.where(later > 0, np.maximum(val, self.wts[18] * later), val)
+        ok = val > -1e17
+        self.last_val = val
+        self.fut_sum[ok] += val[ok]
+        self.fut_pot[ok] += bm.pot[ok, 0]
+        self.fut_chain[ok] += bm.pot[ok, 1]
+        self.fut_adj[ok] += np.maximum(bm.pot[ok, 2], later[ok])
+        self.fut_fire += later
+        self.fut_cnt[ok] += 1
+        self.n_fut += 1
+
+    # ------------------------------------------------------------------ decision
+    def _decide(self) -> Decision:
+        o, p = self.o, self.p
+        tp = max(1, o.target_points)
+        legal = [m for m in range(22) if self.r_legal[m]]
+        if not legal:
+            return fallback_decision(o, "no legal move")
+        safe = [m for m in legal if not (self.r_flags[m] & 1)] or legal
+        work = 1 + self.n_fut
+        if self.blunder:
+            m = safe[int(self.noise[0] * 7919) % len(safe)] if p.noise > 0 else safe[0]
+            return Decision(move=m, intent="build", note="careless move", plan=[m], work=work, source=self.ai.name)
+
+        bonus = ALL_CLEAR_POINTS if o.all_clear else 0
+        rs, rc = self.r_score, self.r_chain
+        vis = self.vis
+        now = [(m, int(rs[m]) + bonus, int(rc[m]), 0) for m in safe if rc[m] >= 1]
+        later = [(m, int(vis.fire[m]), int(vis.fchain[m]), int(vis.fdepth[m]))
+                 for m in safe if vis.fire[m] > 0 and vis.fdepth[m] >= 1]
+        best_now = max(now, key=lambda t: t[1]) if now else None
+        best_later = max(later, key=lambda t: t[1]) if later else None
+
+        # building values
+        if self.n_fut > 0:
+            cnt = np.maximum(self.fut_cnt, 1)
+            bval = np.where(self.fut_cnt > 0, self.fut_sum / cnt, -1e18)
+            bpot = self.fut_pot / cnt
+            bchain = self.fut_chain / cnt
+            badj = self.fut_adj / cnt
+        else:
+            bval = vis.val.copy()
+            bpot = vis.pot[:, 0].astype(np.float64)
+            bchain = vis.pot[:, 1].astype(np.float64)
+            badj = np.maximum(vis.pot[:, 2], np.where(vis.fdepth >= 1, vis.fire, 0)).astype(np.float64)
+        bval = bval + self.noise
+        if self.x_ok and self.wts[14] > 0.0:
+            # a chain that many of the unseen pairs can fire is worth more than one waiting for a
+            # single pair type
+            bval = bval + self.wts[14] * self.x_fire
+        build = [m for m in safe if rc[m] < 2 and bval[m] > -1e17]
+        best_build = max(build, key=lambda m: bval[m]) if build else None
+
+        def fire(opt, intent, note):
+            m, s, c, d = opt
+            plan = [int(v) for v in (vis.fpath[m] if d > 0 else [m]) if v >= 0] or [m]
+            return Decision(move=m, intent=intent, chain=c, score=s, garbage=s // tp, plan=plan, value=float(s),
+                            note=note + (f" (fires in {d + 1} moves)" if d > 0 else ""), work=work,
+                            source=self.ai.name, candidates=self._cands(bval, build))
+
+        versus = not o.solo and not o.score_battle
+        inc = o.incoming_final if versus else 0
+        fever = bool(getattr(o, "fever", False))      # garbage waits while placements keep popping
+        waiting = False
+
+        # -- stay fire-ready when the opponent is loaded: value what could be triggered right now
+        threat = self.opp_pot[0] if versus else 0
+        if inc > 0 and versus:
+            threat = max(threat, inc * tp)
+        if threat >= 1500 and build:
+            for m in build:
+                ready = self.r_pot[m, 0] * (1.0 if self.r_pot[m, 2] <= 1 else 0.7)
+                if self.x_ok and self.wts[15] > 0.0:
+                    # what the coming pairs can really fire: the two visible ones for certain,
+                    # the first unseen one on average
+                    real = max(float(vis.fire[m]) if vis.fdepth[m] >= 1 else 0.0, float(self.x_fire[m]))
+                    ready = max(real, 0.5 * ready)
+                bval[m] += 0.6 * min(ready, 1.25 * threat)
+            best_build = max(build, key=lambda m: bval[m])
+
+        # -- score battle: win outright if a chain reaches the margin
+        if o.score_battle and not o.solo and best_now is not None:
+            margin = getattr(o, "score_margin", 0) or 0
+            if margin and o.score + best_now[1] - o.opp_score >= margin:
+                return fire(best_now, "kill", "this chain wins the score battle")
+
+        # -- incoming garbage: counter or survive
+        if versus and inc > 0 and p.counter:
+            rows = min(5, -(-inc // 6))
+            lethal = int(self.hs[2]) + rows >= 12 or inc >= 30
+            heavy = inc >= 12
+            turns = max(1, self.deadline)
+            if lethal or heavy or inc >= 6:
+                opts = list(now) + [t for t in later if t[3] < turns]
+                full = [t for t in opts if t[1] // tp >= inc]
+                if full:
+                    small = min(full, key=lambda t: (t[1], t[3]))
+                    big = max(full, key=lambda t: (t[1], -t[3]))
+                    keeps = small[3] == 0 and self.r_pot[small[0], 0] >= 0.6 * max(1, self.cur_pot[0])
+                    if keeps and small[1] < 0.5 * big[1] and not lethal:
+                        return fire(small, "counter", f"small chain cancels {inc} incoming and keeps the main chain")
+                    return fire(big, "counter", f"offsets {inc} incoming, sends {max(0, big[1] // tp - inc)} back")
+                if turns > self.la:
+                    waiting = True      # their chain is still running: keep extending ours first
+                    if self.n_fut > 0 and build and (lethal or heavy) and self.wts[23] > 0.0:
+                        # Each sampled future says what could be fired before the garbage lands.
+                        # Wait only while that is expected to beat what can be fired right now:
+                        # a trigger that depends on pairs that may not come is not worth the risk.
+                        exp_later = self.fut_fire / self.n_fut
+                        best_wait = max(float(exp_later[m]) for m in build)
+                        big = max(opts, key=lambda t: (t[1], -t[3])) if opts else None
+                        if (big is not None and big[1] // tp > 0 and turns <= p.depth
+                                and big[1] >= WAIT_GAIN * best_wait):
+                            return fire(big, "survive" if lethal else "counter",
+                                        f"cannot cancel all {inc} incoming; waiting is expected to bring only "
+                                        f"{int(best_wait):,} pts before it lands")
+                        for m in build:
+                            bval[m] = exp_later[m] + 0.02 * bval[m]
+                        best_build = max(build, key=lambda m: bval[m])
+                elif opts and (lethal or heavy):
+                    # Tsu rules: what the chain does not cancel falls right after it, so it has to
+                    # take off enough to matter
+                    big = max(opts, key=lambda t: (t[1], -t[3]))
+                    if big[1] // tp > 0 and (lethal or big[1] // tp * 2 >= inc):
+                        return fire(big, "survive" if lethal else "counter",
+                                    f"cannot cancel all {inc} incoming; reduces it by {big[1] // tp}")
+                    if fever and o.pending_ready > 0 and now and int(self.hs[2]) + rows >= 12:
+                        # Fever rules: a placement that pops holds the garbage back for another move;
+                        # pop whatever spends least of the chain being built
+                        stall = max(now, key=lambda t: (self.r_pot[t[0], 0], -t[1]))
+                        return fire(stall, "survive", f"{inc} incoming would bury us; popping holds it back "
+                                                      "for another move (Fever rules)")
+                if lethal and not opts and not waiting:
+                    # nothing pops: keep the spawn column as low as possible
+                    def danger(m):
+                        hs = np.zeros(W, dtype=np.int32)
+                        core.get_heights(self.r_boards[m], hs)
+                        return (int(hs[2]), -float(self.r_eval[m]))
+                    m = min(safe, key=danger)
+                    return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name,
+                                    note=f"{inc} incoming and no chain available; keeping the spawn column low")
+
+        # -- kill
+        if versus and p.kill and now:
+            for opt in sorted(now, key=lambda t: -t[1]):
+                net = opt[1] // tp - inc
+                if net <= 0:
+                    break
+                if self.wts[21] > 0.0:
+                    # the opponent keeps building while this chain resolves: it only kills if it
+                    # still buries them after the best chain they can put together in that time
+                    turns = resolve_turns(o, opt[2])
+                    resp = self._opp_response(turns) // tp
+                    if net - resp >= self.opp_need:
+                        return fire(opt, "kill", f"{net} garbage; in the {turns} moves it takes to resolve, "
+                                                 f"their best answer is about {resp}")
+                    break
+                if net - self.opp_counter >= self.opp_need:
+                    return fire(opt, "kill", f"{net} garbage buries the opponent (they can cancel about {self.opp_counter})")
+                answer = max(self.opp_counter, self.opp_pot[0] // tp)
+                if net >= 18 and net - answer >= self.opp_need:
+                    return fire(opt, "kill", f"{net} garbage; even their best chain ({answer}) leaves them buried")
+                break
+
+        # -- firing first: the opponent answers with whatever they can build while the chain resolves,
+        # so a patient style only fires unprovoked when that answer still leaves them well behind
+        verify = versus and p.verify and self.wts[21] > 0.0 and self.opp_need < 999
+
+        def may_fire(opt):
+            if not verify:
+                return True
+            turns = resolve_turns(o, opt[2])
+            resp = int(self.wts[22] * self._opp_response(turns)) // tp
+            return opt[1] // tp - inc - resp >= min(self.opp_need, FIRST_STRIKE_MARGIN)
+
+        # -- crowded board
+        hard = int(self.hs[2]) >= 10 or best_build is None
+        crowded = hard or self.count >= p.crowd
+        if crowded and not (waiting and best_build is not None and int(self.hs[2]) < 10):
+            cand = None
+            if best_now is not None and (best_later is None or best_now[1] >= 0.7 * best_later[1] or int(self.hs[2]) >= 10):
+                cand = best_now
+            elif best_later is not None:
+                cand = best_later
+            if cand is not None and (cand[2] >= 2 or best_build is None or int(self.hs[2]) >= 10):
+                if hard or self.count >= p.crowd + CROWD_SLACK or may_fire(cand):
+                    return fire(cand, "fire", "board is crowded")
+
+        # -- big enough, or cannot realistically grow
+        if waiting:
+            pass
+        elif best_now is not None and best_now[2] >= 2:
+            if p.fire_score and best_now[1] >= p.fire_score and may_fire(best_now):
+                return fire(best_now, "fire", "chain is big enough for this style")
+            # what waiting is expected to bring: the chain the sampled futures still hold or manage
+            # to fire, discounted where its trigger depends on pairs that may not come
+            grow = badj if self.wts[11] > 0.0 else bpot
+            exp_pot = max((grow[m] for m in build), default=0.0)
+            need_count = 30 if self.n_fut > 0 else 42
+            if (not p.fire_score and self.count >= need_count and best_now[1] >= 1000
+                    and best_now[1] * p.grow_ratio >= exp_pot and may_fire(best_now)):
+                return fire(best_now, "fire", f"chain cannot grow much more (expected {int(exp_pot):,} pts)")
+        elif p.fire_score and best_now is not None and best_now[1] >= p.fire_score:
+            return fire(best_now, "fire", "pops what it can")
+
+        # -- harassment
+        if versus and p.harass > 0 and now:
+            for opt in sorted(now, key=lambda t: -t[1]):
+                m, s, c, _ = opt
+                g = s // tp
+                if c < 2 or c > 3 or g < 6:
+                    continue
+                keeps = self.r_pot[m, 0] >= 0.85 * max(1, self.cur_pot[0]) and self.cur_pot[0] > 0
+                if keeps and g > self.opp_counter and (self.noise[1] if p.noise > 0 else self.rng.random()) < p.harass:
+                    return fire(opt, "harass", f"quick {c}-chain sends {g} without spending the main chain")
+                break
+
+        # -- build
+        if best_build is None:
+            if best_now is not None:
+                return fire(best_now, "fire", "no safe building move")
+            m = max(safe, key=lambda mm: self.r_eval[mm])
+            return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name, note="no good move")
+        m = best_build
+        plan = [int(v) for v in vis.path[m] if v >= 0] or [m]
+        ch = int(round(float(bchain[m])))
+        need = self.r_pot[m, 2]
+        note = f"potential now {self.r_pot[m, 1]}-chain ({int(self.r_pot[m, 0]):,} pts"
+        note += f", {need} blob{'s' if need != 1 else ''} away)" if self.r_pot[m, 0] > 0 else ")"
+        if self.n_fut > 0:
+            note += f"; expects a {ch}-chain over {self.n_fut} sampled futures"
+        if self.x_ok and self.x_chain[m] >= 2:
+            total = o.colors * o.colors
+            note += (f"; after the visible pairs {int(round(self.x_outs[m] * total))} of {total} unseen pairs "
+                     f"fire the {int(self.x_chain[m])}-chain")
+        shapes = forms.detect(self.r_boards[m])
+        if shapes:
+            note += "; shape: " + ", ".join(shapes)
+        if waiting:
+            note += f"; {inc} incoming, extending the chain while theirs resolves"
+        elif inc > 0:
+            note += f"; {inc} incoming accepted"
+        return Decision(move=m, intent="build", chain=ch, score=int(bpot[m]), garbage=int(bpot[m]) // tp,
+                        plan=plan, value=float(bval[m]), note=note, work=work, source=self.ai.name,
+                        candidates=self._cands(bval, build))
+
+    def _cands(self, bval, build):
+        top = sorted(build, key=lambda m: -bval[m])[:5]
+        return [(int(m), float(bval[m]), f"col {int(MOVE_X[m]) + 1} rot {int(MOVE_ROT[m])}") for m in top]
+
+
+class SearchAI(Agent):
+    kind = "search"
+
+    def __init__(self, preset="normal", seed=None, weights=None):
+        if isinstance(preset, str):
+            preset = PRESETS.get(preset, PRESETS["normal"])
+        self.preset = preset
+        self.name = f"Search AI ({preset.label})"
+        self.think_ms = preset.think_ms
+        self.rng = np.random.default_rng(seed)
+        self.weights = sc.default_weights() if weights is None else np.asarray(weights, dtype=np.float64)
+
+    def start(self, obs, deep=False):
+        return SearchSession(self, obs, deep=deep)
+
+    def scaled(self, factor: float) -> "SearchAI":
+        """A cheaper (or more expensive) copy, used as a training opponent."""
+        p = self.preset
+        q = replace(p, width=max(4, int(p.width * factor)), futures=int(round(p.futures * factor)),
+                    think_ms=max(10, int(p.think_ms * factor)))
+        return SearchAI(q, seed=int(self.rng.integers(1 << 30)), weights=self.weights)
+
+
+def warmup():
+    core.warmup()
+    sc.warmup()

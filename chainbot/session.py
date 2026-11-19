@@ -1,0 +1,402 @@
+"""A running game without any GUI code: the match, human input, AI controllers, hints, undo,
+pause/step, untimed mode, the decision log and replay recording. The UI only draws it."""
+from __future__ import annotations
+
+import copy
+from collections import deque
+
+from .engine import Match, PH_FALL
+from .ai.search import SearchAI, PRESETS, find_trigger
+from .ai.controller import AIController, ThinkJob, Steer
+from .replay import Recorder
+from .paths import replays_dir
+from .settings import HUMAN, seats
+
+COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
+GO_FRAMES = 40                     # how long "GO!" stays up once play starts
+
+
+def make_agent(spec: str, store=None, device="auto"):
+    """'search:<preset>' or 'bot:<id>' -> agent. Unknown specs give the normal search AI."""
+    kind, _, arg = (spec or "").partition(":")
+    if kind == "bot" and store is not None and store.load_meta(arg) is not None:
+        return store.load_agent(arg, device=device)
+    return SearchAI(arg if kind == "search" and arg in PRESETS else "normal")
+
+
+def spec_label(spec: str, store=None) -> str:
+    kind, _, arg = (spec or "").partition(":")
+    if kind == "bot" and store is not None:
+        meta = store.load_meta(arg)
+        return meta["name"] if meta else "missing bot"
+    if kind == "search" and arg in PRESETS:
+        return f"Search AI ({PRESETS[arg].label})"
+    return "Search AI (Normal)"
+
+
+class HumanInput:
+    """Keyboard state -> per-frame inputs, with delayed auto-repeat for held left/right."""
+
+    def __init__(self, das_delay=9, das_repeat=2):
+        self.delay = das_delay
+        self.repeat = max(1, das_repeat)
+        self.held = set()
+        self.queue = []
+        self.das_dir = None
+        self.das_t = 0
+
+    def press(self, action):
+        if action in ("left", "right", "down"):
+            self.held.add(action)
+        if action != "down":
+            self.queue.append(action)
+
+    def release(self, action):
+        self.held.discard(action)
+
+    def reset(self):
+        self.held.clear()
+        self.queue.clear()
+        self.das_dir = None
+
+    def apply(self, inp) -> bool:
+        """Fill the frame's inputs. Returns True if the player steered manually this frame."""
+        inp.clear()
+        manual = bool(self.queue)
+        for a in self.queue:
+            setattr(inp, a, True)
+        self.queue.clear()
+        left, right = "left" in self.held, "right" in self.held
+        d = "left" if left and not right else ("right" if right and not left else None)
+        if d != self.das_dir:
+            self.das_dir = d
+            self.das_t = 0
+        elif d is not None:
+            self.das_t += 1
+            if self.das_t >= self.delay and (self.das_t - self.delay) % self.repeat == 0:
+                setattr(inp, d, True)
+                manual = True
+        inp.down = "down" in self.held
+        return manual
+
+
+class GameSession:
+    def __init__(self, settings, store=None, players=None, seed=None):
+        """players: the specs of the players in seat order ("human", "search:<preset>",
+        "bot:<id>"); by default the two seat choices of the settings, empty seats left out."""
+        self.s = settings
+        self.store = store
+        specs = list(players) if players else seats(settings["p1"], settings["p2"])
+        n = len(specs)
+        self.mode = "versus" if n == 2 else "solo"
+        rules = settings.rules()
+        timing = settings.timing()
+        self.match = Match(rules, timing, n_players=n, seed=settings.seed() if seed is None else seed,
+                           record_locks=True)
+        self.human = specs.index(HUMAN) if HUMAN in specs else None
+        self.untimed = bool(settings["untimed"]) and self.human is not None
+        self.specs = []
+        self.ctrl = []
+        self.names = []
+        self.win_hist = [[] for _ in range(n)]     # (frame, move number, win estimate) per neural decision
+        device = settings["device"]
+        for i, spec in enumerate(specs):
+            if i == self.human:
+                self.specs.append(HUMAN)
+                self.ctrl.append(None)
+                self.names.append("You")
+                self.match.players[i].gravity = not self.untimed
+            else:
+                agent = make_agent(spec, store, device)
+                self.specs.append(spec)
+                self.ctrl.append(AIController(agent, i, interval=timing.ai_input_interval))
+                self.names.append(agent.name)
+        # 3, 2, 1 before a human game starts, so the player can get their hands on the keys
+        self.countdown_total = COUNTDOWN_FRAMES if self.human is not None else 0
+        self.countdown = self.countdown_total
+        self.keys = HumanInput(settings["das_delay"], settings["das_repeat"])
+        self.auto = Steer(interval=2)             # plays the hint for the human
+        self.auto_pending = False
+        self.hint_agent = None
+        self.hint_job = None
+        self.undo_stack = deque(maxlen=60)
+        self.paused = False
+        self.stepping = False
+        self._step_sig = None
+        self.holding = False
+        self.log = deque(maxlen=400)
+        self.analysis = [None] * n
+        self.trigger = [None] * n
+        self.popups = [None] * n                  # (text, frame)
+        self.finished = False
+        self.result = ""
+        self.replay_path = None
+        self._user_game_recorded = False
+        info = []
+        for i in range(n):
+            if i == self.human:
+                info.append(dict(kind="human", name="You"))
+            else:
+                ag = self.ctrl[i].agent
+                info.append(dict(kind=ag.kind, name=ag.name, bot_id=getattr(ag, "bot_id", None)))
+        self.recorder = Recorder(self.match, info, mode=self.mode)
+
+    def bot_seat(self):
+        """Index of the first neural-bot player, preferring the human's opponent; None if there is none."""
+        seats_ = [i for i, c in enumerate(self.ctrl) if c is not None and getattr(c.agent, "bot_id", None)]
+        return seats_[0] if seats_ else None
+
+    def moves_by(self, idx) -> int:
+        return sum(1 for m in self.recorder.data["moves"] if m["p"] == idx)
+
+    # ------------------------------------------------------------------ controls
+    def press(self, action):
+        if self.human is not None and not self.paused:
+            self.keys.press(action)
+
+    def release(self, action):
+        self.keys.release(action)
+
+    def toggle_pause(self):
+        self.paused = not self.paused
+        self.stepping = False
+        self.keys.reset()
+
+    def step(self):
+        """While paused: run until the next phase change of any player."""
+        if not self.paused:
+            self.paused = True
+        self.stepping = True
+        self._step_sig = self._sig()
+
+    def _sig(self):
+        return tuple((p.phase, p.moves, p.chain) for p in self.match.players)
+
+    def countdown_text(self):
+        """('3' / '2' / '1' / 'GO!', progress 0..1 within that step) while it shows, else None."""
+        if self.countdown > 0:
+            left = self.countdown - 1
+            return str(left // 60 + 1), 1.0 - (left % 60 + 1) / 60.0
+        if self.countdown_total and self.match.frame < GO_FRAMES:
+            return "GO!", self.match.frame / GO_FRAMES
+        return None
+
+    def hint_decision(self):
+        return self.hint_job.decision if self.hint_job is not None else None
+
+    def _hint_source(self):
+        if self.hint_agent is None:
+            self.hint_agent = make_agent(self.s["hint_source"], self.store, self.s["device"])
+        return self.hint_agent
+
+    def start_hint(self):
+        if self.human is None:
+            return
+        p = self.match.players[self.human]
+        if p.phase != PH_FALL or p.piece is None:
+            return
+        if self.hint_job is not None:
+            self.hint_job.cancel()
+        self.hint_job = ThinkJob(self._hint_source(), self.match.observe(self.human),
+                                 budget_ms=float(self.s["hint_seconds"]) * 1000.0, deep=True)
+
+    def set_hints(self, on: bool):
+        self.s["hints"] = bool(on)
+        if on:
+            self.start_hint()
+        elif self.hint_job is not None and not self.auto_pending:
+            self.hint_job.cancel()
+            self.hint_job = None
+
+    def set_hint_source(self, spec):
+        self.s["hint_source"] = spec
+        self.hint_agent = None
+        if self.s["hints"]:
+            self.start_hint()
+
+    def play_hint(self):
+        """Let the AI's suggestion be played for the human with real inputs."""
+        if self.human is None or self.match.over:
+            return
+        if self.hint_job is None:
+            self.start_hint()
+        self.auto_pending = True
+
+    def undo(self):
+        """Go back to the start of the previous human turn (both boards are restored)."""
+        if not self.undo_stack:
+            return False
+        if len(self.undo_stack) >= 2:
+            self.undo_stack.pop()
+        self.match = copy.deepcopy(self.undo_stack[-1])
+        for c in self.ctrl:
+            if c is not None:
+                c.reset()
+        self.auto.clear()
+        self.auto_pending = False
+        self.keys.reset()
+        self.recorder.truncate(self.match.frame)
+        self.win_hist = [[h for h in hist if h[0] <= self.match.frame] for hist in self.win_hist]
+        self.finished = False
+        self.result = ""
+        self.popups = [None] * len(self.match.players)
+        self._log(-1, 1, "undo")
+        self._refresh_trigger()
+        if self.s["hints"]:
+            self.start_hint()
+        return True
+
+    # ------------------------------------------------------------------ frame loop
+    def update(self, frames: int):
+        if self.paused and not self.stepping:
+            return
+        for _ in range(max(0, frames)):
+            if not self.tick():
+                break
+            if self.stepping and self._sig() != self._step_sig:
+                self.stepping = False
+                break
+
+    def tick(self) -> bool:
+        m = self.match
+        if m.over:
+            return False
+        if self.countdown > 0:
+            self.countdown -= 1
+            self.keys.queue.clear()              # taps during the countdown don't carry into the game
+            return True
+        self.holding = False
+        for c in self.ctrl:
+            if c is None:
+                continue
+            # an AI still thinking when its piece is about to be hemmed in keeps the piece hovering;
+            # everything else (the human's side included) runs on, so the game never stutters
+            hold = c.wants_hold(m)
+            m.players[c.idx].gravity = not hold
+            self.holding = self.holding or hold
+            c.update(m)
+            if c.new_decision:
+                c.new_decision = False
+                self._on_decision(c.idx, c.decision)
+        h = self.human
+        if h is not None:
+            p = m.players[h]
+            manual = self.keys.apply(p.inp)
+            if self.auto_pending and self.hint_job is not None and self.hint_job.decision is not None \
+                    and p.phase == PH_FALL:
+                d = self.hint_job.decision
+                self.auto.set_target(d.x, d.rot)
+                self.auto_pending = False
+            if self.auto.target is not None:
+                if manual or p.phase != PH_FALL:
+                    self.auto.clear()
+                else:
+                    p.inp.clear()
+                    self.auto.update(p)
+            if self.untimed and p.phase == PH_FALL and not (p.inp.down or p.inp.hard):
+                m.idle_inputs(h)                 # the clock stands still while the human thinks
+                return True
+        m.tick()
+        self._events()
+        return True
+
+    # ------------------------------------------------------------------ bookkeeping
+    def _log(self, player, level, text):
+        self.log.append((self.match.frame, player, level, text))
+
+    def _on_decision(self, idx, d):
+        self.analysis[idx] = d
+        if d.win is not None:
+            self.win_hist[idx].append((self.match.frame, self.match.players[idx].moves, float(d.win)))
+        if d.intent in ("fire", "kill", "counter", "survive", "harass", "fallback"):
+            self._log(idx, 1, d.summary() + (f" - {d.note}" if d.note else ""))
+        else:
+            self._log(idx, 2, d.summary() + (f" - {d.note}" if d.note else ""))
+        if d.candidates:
+            self._log(idx, 3, "   candidates: " + ", ".join(f"{lab} ({val:,.2f})" if abs(val) < 10 else
+                                                             f"{lab} ({val:,.0f})" for _, val, lab in d.candidates))
+
+    def _refresh_trigger(self):
+        colors = self.match.rules.colors
+        for i, p in enumerate(self.match.players):
+            try:
+                self.trigger[i] = find_trigger(p.board, colors)
+            except Exception:
+                self.trigger[i] = None
+
+    def _events(self):
+        m = self.match
+        if not m.events:
+            return
+        events, m.events = m.events, []
+        human_spawn = False
+        for frame, idx, kind, data in events:
+            if kind == "lock":
+                x, rot, obs = data
+                c = self.ctrl[idx]
+                self.recorder.add(idx, obs, x, rot, c.decision if c is not None else None)
+            elif kind == "chain":
+                n, score = data
+                self.popups[idx] = (f"{n}-chain!" if n > 1 else "pop", frame)
+            elif kind == "chain_end":
+                n, score, sent = data
+                self._log(idx, 1, f"{n}-chain finished: {score:,} pts, {sent} garbage generated")
+            elif kind == "garbage":
+                self._log(idx, 1, f"{data} garbage falls")
+            elif kind == "all_clear":
+                self.popups[idx] = ("ALL CLEAR", frame)
+                self._log(idx, 1, "all clear")
+            elif kind == "spawn":
+                try:
+                    self.trigger[idx] = find_trigger(m.players[idx].board, m.rules.colors)
+                except Exception:
+                    self.trigger[idx] = None
+                if idx == self.human:
+                    human_spawn = True
+            elif kind == "over":
+                self._finish()
+        if human_spawn and not m.over:
+            self.undo_stack.append(copy.deepcopy(m))
+            self.auto.clear()
+            if self.s["hints"] or self.auto_pending:
+                self.start_hint()
+            else:
+                self.hint_job = None
+
+    def _finish(self):
+        m = self.match
+        self.finished = True
+        if len(m.players) == 1:
+            p = m.players[0]
+            self.result = f"Game over - {p.score:,} pts, best chain {p.max_chain}"
+        elif m.winner == -1:
+            self.result = "Draw"
+        elif self.human is not None:
+            self.result = "You win!" if m.winner == self.human else "You lose"
+        else:
+            self.result = f"{self.names[m.winner]} wins"
+        self._log(-1, 1, self.result)
+        self.recorder.finish(m)
+        if self.s["save_replays"]:
+            try:
+                if self.replay_path is None:
+                    self.replay_path = self.recorder.save(replays_dir())
+                else:
+                    from .replay import save_replay
+                    save_replay(self.recorder.data, self.replay_path)
+            except OSError as e:
+                self._log(-1, 1, f"could not save replay: {e}")
+        if (self.human is not None and len(m.players) == 2 and m.winner in (0, 1)
+                and not self._user_game_recorded and self.store is not None):
+            ag = self.ctrl[1 - self.human].agent
+            bot_id = getattr(ag, "bot_id", None)
+            if bot_id:
+                self._user_game_recorded = True
+                self.store.record_user_game(bot_id, bot_won=m.winner != self.human)
+
+    def close(self):
+        for c in self.ctrl:
+            if c is not None:
+                c.reset()
+        if self.hint_job is not None:
+            self.hint_job.cancel()

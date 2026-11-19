@@ -1,0 +1,272 @@
+# ChainBot
+
+A desktop trainer for 6x12 four-colour chain-battle puzzle play: a rules-exact simulator, a search AI
+with strength presets, trainable neural-network bots, and tools that show you what the AI would do.
+
+The rule set is the classic competitive one: pairs spawn in the third column, 4+ connected blobs pop,
+chains score by chain power + colour bonus + group bonus, score converts to garbage at 70 points each,
+garbage can be offset, margin time, all-clear bonus, shared seeded pair sequence. Garbage follows Tsu
+rules by default: what is due falls after your next placement, once that placement's chain has
+offset what it can. Settings > "Fever garbage rule" switches to Fever rules, where garbage is held
+back as long as every placement pops something. The search AI and the neural bots' lookahead follow
+whichever rule is set. Presentation and naming are the app's own.
+
+## Run
+
+```
+run.bat                                   (or)   .venv\Scripts\python run.py
+.venv\Scripts\python -m pytest tests      automated tests
+```
+
+First start compiles the rules and search kernels (a few seconds, cached afterwards in
+`.numba_cache/`, and rebuilt whenever the kernel sources change).
+Everything the app writes lives in `data/` (settings, replays, bots).
+
+To set up on another machine: Python 3.11+, `pip install -r requirements.txt`, and for an NVIDIA GPU
+install the CUDA build of PyTorch as noted in that file.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| Left / Right (A / D) | move |
+| Down (S) | soft drop |
+| Up or X / Z | rotate clockwise / counter-clockwise |
+| Space | instant drop (off by default, Settings) |
+| Enter or Tab | play the suggested move |
+| H / G / T | hints / plan preview / chain-trigger view |
+| P or Esc, N | pause, step to the next phase |
+| Backspace or U | undo (back to the start of your previous turn) |
+| - / + | game speed |
+| M | untimed mode (the game waits for you) |
+| L | decision-log detail |
+| F2 or R, F1 | new game, help |
+
+## What is in the app
+
+**Play tab.** Human vs AI, AI vs AI, Solo (human), Solo (AI); optional score battle (Settings). Any
+search preset or neural bot can be either player and the hint source. The side panel shows each AI's
+plan (build / fire / counter / kill / survive / harass, chain size, expected garbage, and for neural
+bots the policy confidence and win estimate) and a decision log with four detail levels.
+
+**Hints.** The suggestion is drawn as dashed ghost blobs, numbered 1-2-3 when plan preview is on. It
+is an anytime search: it keeps improving for a few seconds while you wait. Enter plays it, through
+the same inputs you would press.
+
+**Chain trigger view.** Outlines the group that would start the biggest chain, marks where the
+missing blobs go, and says how many of the equally likely next pairs would fire it (for example
+"7/16 pairs").
+
+**Bots & Training tab.** Create, rename, delete, import and export bots. Start, pause, resume and
+stop training; it runs in a separate process on the GPU, so the game stays playable. While it trains,
+live tiles show run progress, elapsed time and time left, games/s, training steps/s, the current round
+and the next test, replay-memory fill, and how long ago the trainer last reported (flagged when it goes
+quiet). The page also shows the training pipeline step, a strength rating, win rates against search
+presets, against the previous version and against you, the practice score against each opponent, the
+version list with rollback and reset, and learning curves (raw and smoothed, with version marks and
+trend arrows): rating, ladder, win rates, test score, chain size, game length, policy and value loss,
+value sign accuracy, policy entropy, gradient norm and games/s. Every section's "?" button explains
+it in full; hovering a control gives a short tip.
+
+**Replays tab.** Every game is recorded (each placement with the position the player saw). Step
+through games move by move; AI moves carry their analysis. Your recorded moves are the training data
+for "learn from my games".
+
+## Search AI
+
+`chainbot/ai/search_core.py` (compiled) and `chainbot/ai/search.py` (decisions).
+
+`chainbot/ai/forms.py` holds the chain forms it knows by name.
+
+- Simulates every placement with the real rules kernel: chains, scoring, garbage, offsetting.
+- Searches the three visible pairs exactly, then beam-searches several randomly sampled futures and
+  averages them, so it prefers moves that work across many pair sequences.
+- Evaluation is led by chain potential (the biggest chain one or two more blobs would trigger), plus
+  shape, spawn-column safety and garbage. Potential above 3,000 points counts logarithmically, so a
+  bigger chain never justifies a tower on the spawn column.
+- Presets: Beginner, Easy, Normal, Hard, Strong, Aggressive, Chain builder, Maximum. Thinking time
+  per move is capped by the preset; a failed search falls back to a safe legal move.
+- Pieces are steered with real inputs planned against the actual movement rules (wall kicks, floor
+  kicks, quick turns).
+
+**Pairs nobody can see yet.** The queue shows three pairs; everything after is random, and the AI
+treats it as random in three places:
+
+1. *In the evaluation.* The potential is tracked per trigger colour. The fewer cells are left before
+   the board fills, the more a chain is worth only what the blobs still to come can start: with k
+   blobs to come, a chain one colour starts keeps 1 - (3/4)^k of its value, a chain two colours
+   start keeps 1 - (1/2)^k, and so on. With room to spare nothing is discounted; on a full board a
+   chain waiting for one colour is worth much less than one several colours can fire.
+2. *In the sampled futures.* The first unseen pair is stratified across the futures, and a future
+   counts the chain it actually manages to fire. A chain whose colour does not turn up fires in
+   fewer futures, which is what decides whether to keep building or fire now.
+3. *Exactly, one pair ahead.* After each first move's best line through the visible pairs, every
+   pair type is tried in every placement. The analysis panel reports it ("5 of 16 unseen pairs fire
+   the 9-chain"), and the chain trigger view shows the same count for your own board.
+
+**Forms.** Three forms are defined as templates and checked against the rules kernel by the tests:
+GTR (the folded tail in a bottom corner), stairs, and sandwich. The evaluation rewards progress
+towards a GTR in either corner. Stairs and sandwiches get no bonus because the search builds them
+unprompted; a bonus for them made its chains smaller. The analysis panel names the forms on the
+board.
+
+**When to fire.** A chain takes about 1.8 moves per link to resolve, and the opponent keeps building
+until the garbage lands. So before firing first, the AI searches the opponent's board with the pairs
+they can see plus sampled unseen ones, for as many moves as its chain would take, and fires only if
+their best answer still leaves them buried or 30 garbage behind. Under attack it keeps extending
+only while the sampled futures promise a bigger chain before the garbage lands than it can fire now.
+A full board or a blocked spawn column overrides both.
+
+Measured on this machine (headless, alternating sides, each pair sequence played from both sides):
+
+| Match | Result |
+|---|---|
+| Strong, new against the previous version at the same search budget | 95-5 |
+| Easy against Beginner | 99-1 |
+| Normal against Easy | 72-28 |
+| Hard against Normal | 77-23 |
+| Strong against Hard | 58-22 |
+| Maximum against Strong | 23-17 |
+| Chain builder against Strong | 27-33 |
+| Aggressive against Strong | 17-43 |
+
+First main chain in solo play, 112 games: the previous Strong fired a 7.4-chain (32,200 points) on
+average; Strong now fires a 9.5-chain (51,400) and Chain builder a 10.0-chain (59,100). A GTR is on
+the board when the chain fires in 79% of Strong's games (1% before), stairs in 75%, a sandwich in 99%.
+
+What the measurements did not show: in mirror matches, switching off the evaluation discount, the
+exact one-pair analysis or the GTR bonus each changed the win rate by less than the noise of 300
+games (about 3 points). The large gains came from the fire timing and from the spawn-column and
+score-scale fix. The unseen-pair terms show up in solo building instead: without counting the chain
+a sampled future manages to fire, the first main chain was 16% smaller, and without the evaluation
+discount 3% smaller.
+
+## Neural bots
+
+`chainbot/nn/`: `features.py`, `model.py`, `agent.py`, `train.py`, `store.py`, `manager.py`.
+
+- **Network:** residual CNN over both boards, three sizes. Input is only what a player can see.
+  Every legal placement is simulated with the real rules and the network scores the resulting
+  position with a preference (the policy is a softmax over these) and a value (expected result).
+  Judging resulting boards generalised far better than picking a column from the raw position: on
+  held-out search-AI moves, 37% agreement against 12%.
+- **Feature sets** (`arch.feat`): 1 sees the boards and game state and looks a move or two ahead
+  itself. 2 adds *search facts* (`facts.py`): an exact search (width 16, depth 6, 3 sampled futures)
+  reports per move the chain it fires, the chain it can fire within the visible pairs, the chain it
+  can grow to, what the opponent can answer while the chain resolves and the kill and counter
+  margins. 3, the default for new bots, lets the incoming garbage fall on the boards that search
+  looks at when it is due, and adds four survival facts: how soon the garbage lands, the room it
+  leaves in the spawn column, the share of futures in which the move survives it, and whether a
+  chain fired in time cancels it. Without them bots waited on a chain "ready in two moves" while the
+  garbage landed first and buried it. Resetting a bot upgrades it to the newest feature set.
+- **Play:** feature set 1: *fast* looks one move ahead, *balanced* two moves for the best few
+  candidates, *strong* two moves for every candidate. With facts the modes average the facts over
+  2, 3 or 6 sampled futures. Hints use the deepest setting, so they improve while you wait.
+- **Training pipeline** (stages can be combined, repeated or skipped):
+  1. *Learn from you* - imitation of your recorded moves; new games are picked up while training.
+  2. *Bootstrap from the search AI* - imitation of 900 games of the teacher against a mix of
+     opponents including harassers (feature set 1: Hard; with facts: the planner, Strong's judgement
+     on the fact search itself).
+  3. *Self-play* - against itself, earlier versions, harassers and search presets. Values learn from
+     lambda-returns of the game results; until its rating reaches 1300 the teacher also labels a
+     fifth of the positions the bot reaches.
+- **Hardware:** the searches release the GIL, so training runs them on every hardware thread (16.8
+  positions/s on one thread, 137 on all 16 of a Ryzen 5800X) at below-normal priority, so the game
+  stays smooth. Training is CPU-bound; the GPU is busy only during the learning steps.
+- **Versioning:** a candidate becomes a new version only if it beats the current best in a gating
+  match. Rollback, reset, export and import are on the training screen.
+- **Persistence:** candidate weights, optimiser and replay buffer are checkpointed; training that was
+  running when the app closed resumes on the next start.
+- If PyTorch or a checkpoint is unavailable, the bot is replaced by a search-AI stand-in and the
+  player label says so.
+
+Measured on this machine (RTX 4070 Ti SUPER, medium network, no user games), against the current
+search presets: bootstrap and imitation take about 7 minutes and 1,280 self-play games about 8
+more; that version won 16/16 against Beginner, 8/16 against Easy and 5/16 against Normal. Another
+5,000 self-play games (about 35 minutes, ~4.5 games/s) promoted twelve further versions, with the
+rating moving between 940 and 1,090; the last won 15/16 against Beginner, 11/16 against Easy, 8/16
+against Normal and 2/16 against Hard (Normal and Hard at half their thinking budget, which is how
+the trainer runs them). Ratings come from 16 games per preset, so they are noisy.
+
+Those numbers are for feature set 1. With facts, under the current timing and Tsu garbage (128
+games each, sides swapped on the same pieces, full-strength presets):
+
+| Bot | Rush | Rush 3 | Aggressive | Strong |
+|---|---|---|---|---|
+| Survival Bot (feature set 3, imitation stage) | 92-95% | 87% | 51% | 42% |
+| Fact Bot (feature set 2) | 88-91% | 81% | 53% | 43% |
+| Planner (its teacher, a search AI) | 92-94% | 92% | 39% | 39% |
+
+A fact bot ends up about as strong as its teacher. A bigger network (96 x 10) was no better (43%
+against Strong), and neither were deeper or wider planners (36-45%). Copying the Maximum preset,
+which does beat Strong (62%), made a much weaker bot (24%): the network cannot see the deep search
+behind Maximum's choices, only the facts of its own, smaller search. Beating Strong consistently
+needs a stronger fact search and teacher together, or much longer self-play.
+
+Headless training without the app: `.venv\Scripts\python -m tools.train_cli --new "Night bot" --games 20000`.
+
+## Headless tools
+
+```
+.venv\Scripts\python -m tools.benchmark --a search:strong --b search:normal --games 20
+.venv\Scripts\python -m tools.benchmark --solo search:builder --games 5
+.venv\Scripts\python -m tools.benchmark --a bot:<id> --b search:easy --games 30
+.venv\Scripts\python -m tools.benchmark --ladder
+.venv\Scripts\python -m tools.benchmark --first-chain search:strong --games 64
+```
+
+`--first-chain` plays solo games in parallel up to the first main chain and reports its size and the
+forms on the board. It is a much sharper measure of building than win rate: the evaluation change
+that made the first chain about 45% bigger did not move the mirror-match result at all until the
+fire timing was fixed.
+
+## Console link (separate program)
+
+`switchlink/` connects these AIs to the real game on a console: it reads the screen through a
+capture card or camera and presses buttons through an emulated controller. It is started with
+`run_switch.bat`, has its own window, and nothing in `chainbot/` depends on it. It is tested
+against a simulated console only; the hardware side is still to be done. See
+[switchlink/README.md](switchlink/README.md) for setting it up and
+[switchlink/HANDOFF.md](switchlink/HANDOFF.md) for the state of the work.
+
+## Code map
+
+| Path | Purpose |
+|---|---|
+| `chainbot/rules.py` | constants, scoring tables, rule and timing settings, pair sequence |
+| `chainbot/core.py` | rules kernel (placement, pops, scoring, gravity, garbage), compiled with numba |
+| `chainbot/engine.py` | piece movement, turn state machine, match; real-time and headless driving |
+| `chainbot/session.py` | a running game without GUI: input, AI control, hints, undo, pause, recording |
+| `chainbot/ai/` | search AI, input controller, agent interface |
+| `chainbot/nn/` | neural bots and training |
+| `chainbot/ui/` | PySide6 screens |
+| `tests/` | rules, engine, AI, neural and session tests |
+
+There is one rules implementation. The frame-by-frame engine, the headless simulator used for
+self-play and benchmarks, the search AI and the neural bots all call `core.py`; the tests also compare
+the compiled kernel against its plain-Python form and the headless simulator against the frame engine.
+
+## Known limits
+
+- AIs only consider placements whose path is certainly clear (every column on the way leaves the top
+  visible row free). A human can still climb into the hidden 13th row with kicks; the AIs do not.
+- Timing was measured frame by frame on Puyo Puyo Tetris 2 (Switch) versus footage (a 30 fps
+  replay, the in-game clock confirming 1x playback; 48 chain links and about 120 placements). In
+  frames at 60 fps: soft drop 2 per row; 24 from a pair (or its split blob) landing to a pop
+  starting; a 47-frame pop (blinking, lit, burst); the blobs above then fall at a constant 2 frames
+  per row and rest 31 frames before the next link pops, so a link takes 78 + 2 x rows (82 for a
+  2-row fall, against 0.8 s before); 4 frames from the last landing to the next pair. Split blobs
+  and garbage matched Puyo Puyo Tsu's free-fall and garbage-fall tables (Puyo Nexus wiki, "Puyo
+  Puyo Tsu/Frame Data Tables") and use them unchanged. Not measurable from the footage (the player
+  always soft-dropped), so still Tsu's: the natural fall of one row every 16 frames and the 32-frame
+  lock delay, and the 8-frame delay then 2-frame repeat for held left/right. The 31-frame pause is
+  also applied after a pop with nothing above it, which the footage did not show cleanly.
+  `Timing.tsu()` in `chainbot/rules.py` gives the original Tsu pace; `Timing.use_tables` switches
+  to simple formulas.
+- The AIs judge time from the match's own pace: observations carry `link_frames` and `move_frames`
+  (`Timing.move_frames()`), so the moves an opponent gets while a chain resolves or before garbage
+  lands follow whatever timing is set. With the measured 82-frame links a 7-chain gives the opponent
+  about 12 placements, so the opponent's answer is searched up to 12 moves ahead. Strong and Hard
+  played even against their previous selves (48%, 51% over 128 games). The search-preset table
+  above was measured with the earlier, faster timing.
+- The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).

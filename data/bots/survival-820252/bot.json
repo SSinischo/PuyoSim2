@@ -1,0 +1,98 @@
+{
+ "id": "survival-820252",
+ "name": "Survival Bot",
+ "created": 1795057787.4613206,
+ "arch": {
+  "channels": 64,
+  "blocks": 6,
+  "feat": 3
+ },
+ "settings": {
+  "budget_games": 2500,
+  "user_mix": 0.3,
+  "keep_opening": false,
+  "play_mode": "balanced",
+  "learn_user": false,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true
+ },
+ "best": 2,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795057787.4740174,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795059362.834801,
+   "games": 0,
+   "steps": 3005,
+   "rating": 1299.9291290537867,
+   "note": "beat v1 100% over 64 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "beginner": {
+     "w": 29.0,
+     "n": 32
+    },
+    "easy": {
+     "w": 30.0,
+     "n": 32
+    },
+    "normal": {
+     "w": 27.0,
+     "n": 32
+    },
+    "hard": {
+     "w": 22.0,
+     "n": 32
+    },
+    "strong": {
+     "w": 16.0,
+     "n": 32
+    }
+   },
+   "eval_wr": 1.0
+  }
+ ],
+ "games": 1088,
+ "steps": 4885,
+ "rating": 1299.9291290537867,
+ "ladder": 1511.5014403811315,
+ "presets": {
+  "beginner": {
+   "w": 29.0,
+   "n": 32
+  },
+  "easy": {
+   "w": 30.0,
+   "n": 32
+  },
+  "normal": {
+   "w": 27.0,
+   "n": 32
+  },
+  "hard": {
+   "w": 22.0,
+   "n": 32
+  },
+  "strong": {
+   "w": 16.0,
+   "n": 32
+  }
+ },
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795062044.7353146,
+ "vs_prev": {
+  "wr": 1.0,
+  "games": 64
+ }
+}
