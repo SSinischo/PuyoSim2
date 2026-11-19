@@ -141,6 +141,54 @@ score-scale fix. The unseen-pair terms show up in solo building instead: without
 a sampled future manages to fire, the first main chain was 16% smaller, and without the evaluation
 discount 3% smaller.
 
+## AI personalities
+
+The **AI Personalities** page (`chainbot/ai/personality.py`, `chainbot/ui/personalities.py`) makes search AIs
+with your own settings. A personality starts from a built-in level and overrides any of:
+
+- **Thinking:** search width, depth, sampled futures, time limit, visible pairs used.
+- **Mistakes:** judgement noise, blunder chance.
+- **When to fire:** a fixed "fire at" score or patience (how much bigger the expected chain must be to keep
+  building), the crowded-field limit, whether it checks the opponent's answer first, and whether it goes for
+  kills.
+- **Attack:** harassment eagerness, smallest harassment and longest harassment chain, an early-crush window
+  (tsubushi: quick chains before the opponent has one to answer with) and its size, and follow-up attacks
+  (oiuchi: the garbage already on its way to the opponent counts towards a kill, and a buried opponent is kept
+  down with small chains).
+- **All clear:** an all-clear bonus (the value of a line that empties the field, plus half of it for a small
+  field one trigger would clear, so it shapes its opening for one) and how much it respects the opponent's
+  all-clear bonus.
+- **Defence:** counter attacks, absorbing attacks up to a number of rows while the spawn column stays low, and
+  letting incoming garbage fall on the searched boards.
+- **Building style:** chain length value, link efficiency (long thin chains or powered 5-6 blob links), GTR
+  and stairs/sandwich preference, flatness (low values allow tall, vertical builds), deep wells, tall columns,
+  edges higher than the centre, and garbage on the field.
+
+Seven ready-made personalities are included (All-Clear Hunter, Crusher, Counter Fighter, Tower Builder, Power
+Chainer, GTR Purist, Marathon Builder); duplicate one to change it. Personalities are saved in
+`data/personalities.json` and appear as players and hint sources on the Play page. The tactics follow player
+guides: Puyo Nexus (*Basics of Observation, Harassment, and Strategy*; *Garbage Management: Digging and
+Counters*; *Special Maneuvers and Mechanics*) and Puyo Camp (*An Introduction to Competitive Puyo*). The
+built-in levels keep every new tactic off, so they play exactly as before.
+
+Measured against Strong (64 games each, sides swapped on the same pieces):
+
+| Personality | Result | Notes |
+|---|---|---|
+| Marathon Builder | 62.5% | about 0.9 s per move |
+| All-Clear Hunter | 52% | 0.30 all clears per game (Strong 0.02; with the bonus but no reach term, 0.20) |
+| Counter Fighter | 52% | |
+| GTR Purist | 50% | |
+| Crusher | 47% | 94% against Normal |
+| Tower Builder | 44% | |
+| Power Chainer | 42% | 6.1 blobs per link, against Strong's 5.5 |
+
+Strong with only follow-up, all-clear caution or absorbing switched on played Strong to exactly 50% and
+Aggressive to the same result as plain Strong (55%): between search AIs these tactics change the style
+much more than the strength. Early crush, without a check of what the opponent builds while the crush
+chain resolves, dropped to 11-17% against Strong, so it now fires only when the attack takes at least half
+the opponent's remaining room after their best answer.
+
 ## Neural bots
 
 `chainbot/nn/`: `features.py`, `model.py`, `agent.py`, `train.py`, `store.py`, `manager.py`.

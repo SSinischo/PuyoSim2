@@ -45,7 +45,7 @@ def default_weights() -> np.ndarray:
     w[22] = 1.0    # decision layer: safety factor on the opponent's expected answer
     w[23] = 1.0    # decision layer: under attack, wait only while the sampled futures promise more
     w[24] = 0.0    # per blob the potential chain pops beyond four per link (fat links, double pops)
-    w[25] = 0.0    # reserved
+    w[25] = 0.0    # value of a line that clears the whole field (all clear), in points; 0 = not sought
     return w
 
 
@@ -257,6 +257,41 @@ def form_score(b, out):
 
 
 @njit(**JIT)
+def all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info):
+    """1.0 if one blob of some colour dropped in some column would set off pops that clear the
+    whole field, 0.6 if two blobs would, 0 otherwise (an all clear within reach)."""
+    best = 0.0
+    for x in range(W):
+        h = hs[x]
+        if h >= VIS - 1:
+            continue
+        for c in range(1, ncolors + 1):
+            for k in range(1, 3):
+                for j in range(k):
+                    b[x, h + j] = c
+                n = group_size_at(b, x, h, grp)
+                if n >= 4:
+                    for xx in range(W):
+                        for yy in range(H):
+                            wb[xx, yy] = b[xx, yy]
+                    resolve(wb, mark, fall, info, 0)
+                    empty = True
+                    for xx in range(W):
+                        if wb[xx, 0] != 0:
+                            empty = False
+                            break
+                    if empty:
+                        v = 1.0 if k == 1 else 0.6
+                        if v > best:
+                            best = v
+                for j in range(k):
+                    b[x, h + j] = 0
+                if n >= 4:
+                    break
+    return best
+
+
+@njit(**JIT)
 def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
     """Static value of a settled board, in score points.
 
@@ -296,6 +331,13 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
     if wts[17] > 0.0 and main > wts[17]:
         main = wts[17] * (1.0 + np.log(main / wts[17]))
     v = wts[0] * main + wts[2] * pot[1] - wts[24] * waste
+    if wts[25] > 0.0:
+        # a small field that one trigger would clear completely: an all clear within reach
+        blobs = 0
+        for x in range(W):
+            blobs += hs[x]
+        if 0 < blobs <= 24:
+            v += 0.5 * wts[25] * all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info)
     if wts[12] > 0.0:
         ll = latent_links(b, hs)
         pot[6] = int(ll * 100)
@@ -430,6 +472,9 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     nxt_first = np.zeros(width, dtype=np.int8)
     cur_acc = np.zeros(width, dtype=np.int32)
     nxt_acc = np.zeros(width, dtype=np.int32)
+    cur_acb = np.zeros(width)                  # all-clear value collected along the line (wts[25])
+    nxt_acb = np.zeros(width)
+    cand_acb = np.empty(ncand_max)
     cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
     nxt_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
     cand = np.empty((ncand_max, W, H), dtype=np.int8)
@@ -503,8 +548,14 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     continue
                 if cb[2, 11] != 0:
                     continue
+                cleared = False
                 if info[0] > 0:
                     get_heights(cb, hs)
+                    if wts[25] > 0.0:
+                        cleared = True
+                        for x in range(W):
+                            if hs[x] != 0:
+                                cleared = False
                 acc = cur_acc[i] + s
                 dead = False
                 if gdrop[d] > 0:
@@ -518,6 +569,10 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     pot[5] = 0
                 else:
                     cand_val[n_cand] = evaluate(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot) + wts[10] * acc
+                acb = cur_acb[i] + (wts[25] if cleared else 0.0)
+                if not dead:
+                    cand_val[n_cand] += acb
+                cand_acb[n_cand] = acb
                 cand_par[n_cand] = i
                 cand_move[n_cand] = m
                 cand_acc[n_cand] = acc
@@ -565,6 +620,7 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     nxt[n_new, x, y] = cand[ci, x, y]
             nxt_first[n_new] = first
             nxt_acc[n_new] = cand_acc[ci]
+            nxt_acb[n_new] = cand_acb[ci]
             for k in range(d):
                 nxt_path[n_new, k] = cur_path[par, k]
             nxt_path[n_new, d] = m
@@ -572,6 +628,7 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
         cur, nxt = nxt, cur
         cur_first, nxt_first = nxt_first, cur_first
         cur_acc, nxt_acc = nxt_acc, cur_acc
+        cur_acb, nxt_acb = nxt_acb, cur_acb
         cur_path, nxt_path = nxt_path, cur_path
         n_cur = n_new
     return expanded

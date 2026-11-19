@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QPu
                                QLabel, QPlainTextEdit, QGridLayout, QSizePolicy, QTextEdit, QFrame, QScrollArea)
 
 from ..ai.search import PRESETS, PRESET_ORDER
+from ..ai import personality
 from ..engine import PH_FALL
 from ..rules import H, VIS
 from ..session import GameSession
@@ -51,6 +52,7 @@ move, and the AI's own note on why.</p>
 def player_choices(store):
     """[(spec, label)] for every AI that can be chosen as a player or hint source."""
     out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER]
+    out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()]
     if store is not None:
         for meta in store.list():
             out.append((f"bot:{meta['id']}", f"Bot - {meta['name']} (v{meta['best']})"))

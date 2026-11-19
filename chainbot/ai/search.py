@@ -59,6 +59,15 @@ class Preset:
     resp_width: int = 20      # beam width when estimating the opponent's answer
     resp_samples: int = 3     # sampled futures for that estimate
     garbage_sim: bool = False  # drop the incoming garbage onto the searched boards when it is due
+    # tactics from player guides (all off in the built-in presets unless measured to help)
+    all_clear_value: float = 0.0  # points a line that clears the whole field is worth to it (0 = not sought)
+    absorb_rows: int = 0      # take incoming garbage up to this many rows instead of countering, while safe
+    followup: bool = False    # follow-up attacks: count the garbage already on its way to the opponent
+    crush_moves: int = 0      # early crush: in its first N moves, fire a chain the opponent cannot answer
+    crush_garbage: int = 12   # ... if it sends at least this much garbage
+    ac_caution: float = 0.0   # 0-1: treat the opponent's all-clear bonus as a threat to stay fire-ready for
+    harass_min: int = 6       # smallest harassment worth sending (garbage)
+    harass_max_chain: int = 3  # longest chain it fires as harassment
 
     def to_dict(self):
         return asdict(self)
@@ -399,6 +408,9 @@ class SearchSession(Session):
         threat = self.opp_pot[0] if versus else 0
         if inc > 0 and versus:
             threat = max(threat, inc * tp)
+        if versus and o.opp_all_clear and p.ac_caution > 0:
+            # their next chain, however small, carries the all-clear bonus (30 garbage)
+            threat = max(threat, self.opp_pot[0] + p.ac_caution * ALL_CLEAR_POINTS)
         if threat >= 1500 and build:
             for m in build:
                 ready = self.r_pot[m, 0] * (1.0 if self.r_pot[m, 2] <= 1 else 0.7)
@@ -422,7 +434,9 @@ class SearchSession(Session):
             lethal = int(self.hs[2]) + rows >= 12 or inc >= 30
             heavy = inc >= 12
             turns = max(1, self.deadline)
-            if lethal or heavy or inc >= 6:
+            # absorbing: a small attack on a low field is cheaper to take than to answer with chain
+            absorb = not lethal and rows <= p.absorb_rows and int(self.hs[2]) + rows <= 9
+            if (lethal or heavy or inc >= 6) and not absorb:
                 opts = list(now) + [t for t in later if t[3] < turns]
                 full = [t for t in opts if t[1] // tp >= inc]
                 if full:
@@ -472,26 +486,50 @@ class SearchSession(Session):
                     return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name,
                                     note=f"{inc} incoming and no chain available; keeping the spawn column low")
 
-        # -- kill
+        # -- kill (with follow-up: the garbage already on its way to them counts too)
+        pend = int(o.opp_pending) if (versus and p.followup) else 0
         if versus and p.kill and now:
             for opt in sorted(now, key=lambda t: -t[1]):
                 net = opt[1] // tp - inc
                 if net <= 0:
                     break
+                tail = f" on top of the {pend} already coming" if pend else ""
                 if self.wts[21] > 0.0:
                     # the opponent keeps building while this chain resolves: it only kills if it
                     # still buries them after the best chain they can put together in that time
                     turns = resolve_turns(o, opt[2])
                     resp = self._opp_response(turns) // tp
-                    if net - resp >= self.opp_need:
-                        return fire(opt, "kill", f"{net} garbage; in the {turns} moves it takes to resolve, "
+                    if net + pend - resp >= self.opp_need:
+                        return fire(opt, "kill", f"{net} garbage{tail}; in the {turns} moves it takes to resolve, "
                                                  f"their best answer is about {resp}")
                     break
-                if net - self.opp_counter >= self.opp_need:
-                    return fire(opt, "kill", f"{net} garbage buries the opponent (they can cancel about {self.opp_counter})")
+                if net + pend - self.opp_counter >= self.opp_need:
+                    return fire(opt, "kill", f"{net} garbage{tail} buries the opponent (they can cancel about "
+                                             f"{self.opp_counter})")
                 answer = max(self.opp_counter, self.opp_pot[0] // tp)
-                if net >= 18 and net - answer >= self.opp_need:
-                    return fire(opt, "kill", f"{net} garbage; even their best chain ({answer}) leaves them buried")
+                if net >= 18 and net + pend - answer >= self.opp_need:
+                    return fire(opt, "kill", f"{net} garbage{tail}; even their best chain ({answer}) leaves them buried")
+                break
+
+        # -- all clear: a chain that empties the field (single pops are building moves and the
+        # search already values them)
+        if p.all_clear_value > 0 and now and not (inc > 0 and int(self.hs[2]) + min(5, -(-inc // 6)) >= 12):
+            acs = [t for t in now if self.r_flags[t[0]] & 2 and t[2] >= 2]
+            if acs:
+                return fire(max(acs, key=lambda t: t[1]), "fire", "clears the whole field (all clear)")
+
+        # -- early crush: hit before the opponent has a chain to answer with
+        if versus and p.crush_moves > 0 and o.move_no < p.crush_moves and now:
+            their = max(self.opp_counter, self.opp_pot[0] // tp)
+            for opt in sorted(now, key=lambda t: -t[1]):
+                g = opt[1] // tp - inc
+                # guides: a rush only pays if it disables them - it has to take at least half the room
+                # left in their spawn column after the best answer they can build while it resolves
+                if opt[2] >= 2 and g >= p.crush_garbage and g - their >= 0.5 * self.opp_need:
+                    their = max(their, self._opp_response(resolve_turns(o, opt[2])) // tp)
+                if opt[2] >= 2 and g >= p.crush_garbage and g - their >= 0.5 * self.opp_need:
+                    return fire(opt, "harass", f"early crush: {opt[2]}-chain sends {g} before they can answer "
+                                               f"(their best about {their})")
                 break
 
         # -- firing first: the opponent answers with whatever they can build while the chain resolves,
@@ -535,16 +573,20 @@ class SearchSession(Session):
         elif p.fire_score and best_now is not None and best_now[1] >= p.fire_score:
             return fire(best_now, "fire", "pops what it can")
 
-        # -- harassment
-        if versus and p.harass > 0 and now:
+        # -- harassment; with follow-up, an opponent already buried under incoming garbage is kept down
+        pressing = pend >= 12 and self.opp_need - pend <= 30
+        if versus and (p.harass > 0 or pressing) and now:
             for opt in sorted(now, key=lambda t: -t[1]):
                 m, s, c, _ = opt
                 g = s // tp
-                if c < 2 or c > 3 or g < 6:
+                if c < 2 or c > p.harass_max_chain or g < p.harass_min:
                     continue
                 keeps = self.r_pot[m, 0] >= 0.85 * max(1, self.cur_pot[0]) and self.cur_pot[0] > 0
-                if keeps and g > self.opp_counter and (self.noise[1] if p.noise > 0 else self.rng.random()) < p.harass:
-                    return fire(opt, "harass", f"quick {c}-chain sends {g} without spending the main chain")
+                roll = self.noise[1] if p.noise > 0 else self.rng.random()
+                if keeps and g > self.opp_counter and (pressing or roll < p.harass):
+                    why = (f"follow-up: {c}-chain adds {g} to the {pend} already falling on them" if pressing
+                           else f"quick {c}-chain sends {g} without spending the main chain")
+                    return fire(opt, "harass", why)
                 break
 
         # -- build
@@ -591,7 +633,9 @@ class SearchAI(Agent):
         self.name = f"Search AI ({preset.label})"
         self.think_ms = preset.think_ms
         self.rng = np.random.default_rng(seed)
-        self.weights = sc.default_weights() if weights is None else np.asarray(weights, dtype=np.float64)
+        self.weights = sc.default_weights() if weights is None else np.array(weights, dtype=np.float64)
+        if preset.all_clear_value > 0:
+            self.weights[25] = float(preset.all_clear_value)
 
     def start(self, obs, deep=False):
         return SearchSession(self, obs, deep=deep)

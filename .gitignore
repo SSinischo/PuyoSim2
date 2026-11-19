@@ -10,6 +10,7 @@ backups/
 data/*
 !data/bots/
 !data/replays/
+!data/personalities.json
 data/bots/*/*
 !data/bots/*/bot.json
 !data/bots/*/metrics.jsonl

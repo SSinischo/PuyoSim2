@@ -19,6 +19,7 @@ from .play import PlayPage
 from .controls import ControlsDialog
 from .bots import BotsPage
 from .replays import ReplaysPage
+from .personalities import PersonalitiesPage
 from .widgets import Section
 
 
@@ -190,7 +191,9 @@ class MainWindow(QMainWindow):
         self.play = PlayPage(self)
         self.bots = BotsPage(self)
         self.replays = ReplaysPage(self)
+        self.personalities = PersonalitiesPage(self)
         self.tabs.addTab(self.play, "Play")
+        self.tabs.addTab(self.personalities, "AI Personalities")
         self.tabs.addTab(self.bots, "Bots && Training")
         self.tabs.addTab(self.replays, "Replays")
         corner = QWidget()

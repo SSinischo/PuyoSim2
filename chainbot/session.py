@@ -7,6 +7,7 @@ from collections import deque
 
 from .engine import Match, PH_FALL
 from .ai.search import SearchAI, PRESETS, find_trigger
+from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
 from .replay import Recorder
 from .paths import replays_dir
@@ -17,10 +18,15 @@ GO_FRAMES = 40                     # how long "GO!" stays up once play starts
 
 
 def make_agent(spec: str, store=None, device="auto"):
-    """'search:<preset>' or 'bot:<id>' -> agent. Unknown specs give the normal search AI."""
+    """'search:<preset>', 'custom:<personality id>' or 'bot:<id>' -> agent. Unknown specs give the
+    normal search AI."""
     kind, _, arg = (spec or "").partition(":")
     if kind == "bot" and store is not None and store.load_meta(arg) is not None:
         return store.load_agent(arg, device=device)
+    if kind == "custom":
+        p = personality.find(arg)
+        if p is not None:
+            return p.agent()
     return SearchAI(arg if kind == "search" and arg in PRESETS else "normal")
 
 
@@ -29,6 +35,9 @@ def spec_label(spec: str, store=None) -> str:
     if kind == "bot" and store is not None:
         meta = store.load_meta(arg)
         return meta["name"] if meta else "missing bot"
+    if kind == "custom":
+        p = personality.find(arg)
+        return f"Custom AI ({p.name})" if p else "missing personality"
     if kind == "search" and arg in PRESETS:
         return f"Search AI ({PRESETS[arg].label})"
     return "Search AI (Normal)"
