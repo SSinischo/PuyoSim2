@@ -1,21 +1,27 @@
-# Tetris work: state on 2026-11-19 (paused at the user's request)
+# Tetris work: state and next steps
 
 Done and committed: Tetris game (rules, kernel, engine, cross-play with Puyo, measured PPT2 timing), Tetris search AI
 with levels and styles, real-input steering, UI (fields, hold/next, gauge, hints, replays), settings tab, Tetris
 personalities, Puyo "Against Tetris" vertical defence (on from Normal up), Puyo bots practise against Tetris,
 Tetris neural bots with search facts (feature set 2), README section "Tetris (falling blocks)".
 
-Bots in data/bots (bot.json, metrics and versions are tracked by git; buffers are not):
-- tetris-allrounder-b3e30c: v2, rating 1411, 576/1500 self-play games, interrupted (Resume on the Bots page or
-  `.venv\Scripts\python -m tools.train_cli --bot tetris-allrounder-b3e30c`)
-- t-spin-bot-94ff9b: v3, rating 1411, 400 games, finished
-- combo-bot-397f6d: stopped during imitation (expert.npz kept locally): resume with
-  `.venv\Scripts\python -m tools.train_cli --bot combo-bot-397f6d --games 400`
+Second round (from the user's testing):
+- Time costs: placements a hard drop cannot reach cost time; a T that clears nothing is wasted even when it twists
+  (no more line-less mini T-spins). New Strong vs previous Strong: 62%. A flat value per line sent (attack=40)
+  did not help (50%).
+- 4-wide rebuilt: build target 15 rows, clutter penalty from the well's floor (above garbage). 100% / 98% vs
+  Easy / Normal, 48% vs the previous 4-wide, 16% vs Strong (garbage during the build is its weakness).
+- T-spin specialist: open-column triple-structure credit + precise complete-triple detector + bigger triple and
+  back-to-back values: 53% vs the previous T-spin style, 88% vs Puyo Strong (67% before), 42% vs new Strong.
+  Crediting covered/precise triple structures while building gave 1.2-1.5 triples a game but lost tempo (34-42%).
 
-Still to do:
-1. Finish Combo Bot; benchmark the three bots (`tools.benchmark --a bot:<id> --b tsearch:strong --games 64`,
-   and `--b search:strong`) and put the numbers in the README bot paragraph.
-2. Fine-tuning ideas: lower the promotion gate or play more test games (tests sit at 52-54%); give self-play more
-   Puyo opponents; the 4-wide and Tetris-stacker styles are weaker than Strong (27%, 33%).
-3. Not done: an opening book (the fumen codes found on four.lol were continuation boards, not opener bases);
-   Tetris in the console link (switchlink reads Puyo only).
+Bots in data/bots: tetris-allrounder-b3e30c (teacher Strong), t-spin-bot-94ff9b (teacher T-spin, reset and
+retrained on the new teacher), combo-bot-397f6d (teacher 4-wide, reset and retrained). Training resumes from the Bots
+page or `.venv\Scripts\python -m tools.train_cli --bot <id> --games N`.
+
+Still to do / ideas:
+1. Benchmark the bots (`tools.benchmark --a bot:<id> --b tsearch:strong --games 64`, `--b search:strong`) after
+   training, and record the numbers in the README.
+2. 4-wide against garbage: start the combo early when an attack is coming; hold a residual-friendly piece.
+3. Self-play promotions are slow (tests at 52-54% against a 55% gate): more test games or a lower gate.
+4. Not done: an opening book (the fumen codes on four.lol were continuation boards); Tetris in switchlink.

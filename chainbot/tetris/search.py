@@ -26,13 +26,15 @@ WEIGHT_NAMES = [
 assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
-# Tetris; jeopardy here is quadratic in (height + incoming garbage - 10) instead of time-scaled.
+# Tetris; jeopardy here is quadratic in (height + incoming garbage - 10) instead of time-scaled. Then tuned
+# by simulation (tools/tune_tetris.py, 211 generations, 5 accepted): the tuned set beat Cold Clear's 57.0%
+# over 256 paired games at the fact search's width and 55.5% over 128 at Strong's.
 DEFAULT_WEIGHTS = dict(
-    height=-39, top_half=-150, top_quarter=-511, bumpiness=-24, bumpiness_sq=-7, row_transitions=-5,
-    cavity=-173, cavity_sq=-3, overhang=-34, overhang_sq=-1, covered=-17, covered_sq=-1, well_depth=57,
-    max_well_depth=17, back_to_back=52, tslot1=148, tslot2=192, tslot3=407, jeopardy=-15,
-    clear1=-143, clear2=-100, clear3=-58, clear4=390, tspin1=121, tspin2=410, tspin3=602, mini1=-158,
-    mini2=-93, perfect_clear=999, b2b_clear=104, combo_garbage=150, wasted_t=-152, attack=0,
+    height=-57, top_half=-102, top_quarter=-511, bumpiness=-19, bumpiness_sq=-7, row_transitions=-5,
+    cavity=-173, cavity_sq=-3, overhang=-36, overhang_sq=-1, covered=-17, covered_sq=-1, well_depth=55,
+    max_well_depth=17, back_to_back=52, tslot1=148, tslot2=228, tslot3=407, jeopardy=-16,
+    clear1=-143, clear2=-100, clear3=-49, clear4=390, tspin1=70, tspin2=410, tspin3=602, mini1=-143,
+    mini2=-35, perfect_clear=999, b2b_clear=157, combo_garbage=150, wasted_t=-152, attack=0,
     wide_well=0, wide_col=3, wide_width=0, death=-1e7, garbage_cancel=40,
     well_col0=20, well_col1=23, well_col2=20, well_col3=50, well_col4=59, well_col5=21, well_col6=59,
     well_col7=10, well_col8=-10, well_col9=24,
@@ -121,11 +123,15 @@ PRESETS = {p.key: p for p in [
             think_ms=300, delay=16, style="aggressive"),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
             width=96, depth=6, think_ms=300, delay=16, style="defensive"),
+    TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
+            "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
+            "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
+            noise=35.0, blunder=0.01, delay=8),
     TPreset("max", "Maximum", "Widest search plus sampled pieces beyond the queue (7-bag aware); slow.",
             width=160, depth=6, futures=4, extend=2, think_ms=900, delay=10),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
-                "defensive", "max"]
+                "defensive", "max", "replay"]
 
 INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
 
