@@ -207,6 +207,34 @@ def hole_guess(board) -> int:
     return 0
 
 
+def run_beam(o, pieces, depth, width, w, params=None, use_hold=True, noise=0.0, seed=0):
+    """One beam search from an observation: (first moves, their values, the best line, depth reached).
+    The first moves come in move-generation order (current piece, then the hold swap)."""
+    params = tc.attack_params(o.rules) if params is None else params
+    arr = np.array(pieces, dtype=np.int32)
+    nmax = 2 * tc.MAX_PLACEMENTS
+    fx = np.zeros(nmax, np.int32)
+    fy = np.zeros(nmax, np.int32)
+    fr = np.zeros(nmax, np.int32)
+    fs = np.zeros(nmax, np.int32)
+    fh = np.zeros(nmax, np.int32)
+    fv = np.zeros(nmax, np.float64)
+    fn = np.zeros(1, np.int32)
+    plan = np.full((16, 5), -1, np.int32)
+    res = np.zeros(4, np.int32)
+    hold_ok = bool(use_hold and o.rules.hold)
+    incoming = int(o.pending) if not o.solo else 0
+    sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
+                   bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), params,
+                   w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(noise),
+                   int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res)
+    n = int(fn[0])
+    moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
+    pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])
+          for d in range(16) if plan[d, 0] >= 0]
+    return moves, fv[:n].copy(), pl, int(res[1])
+
+
 class TSearchSession(Session):
     def __init__(self, ai, o, deep=False):
         self.ai = ai
@@ -229,28 +257,9 @@ class TSearchSession(Session):
 
     def _run(self, pieces, depth, width, seed):
         o = self.o
-        arr = np.array(pieces, dtype=np.int32)
-        nmax = 2 * tc.MAX_PLACEMENTS
-        fx = np.zeros(nmax, np.int32)
-        fy = np.zeros(nmax, np.int32)
-        fr = np.zeros(nmax, np.int32)
-        fs = np.zeros(nmax, np.int32)
-        fh = np.zeros(nmax, np.int32)
-        fv = np.zeros(nmax, np.float64)
-        fn = np.zeros(1, np.int32)
-        plan = np.full((16, 5), -1, np.int32)
-        res = np.zeros(4, np.int32)
-        hold_ok = bool(self.p.use_hold and o.rules.hold)
-        incoming = int(o.pending) if not o.solo else 0
-        sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
-                       bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), self.params,
-                       self.ai.w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(self.p.noise),
-                       int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res)
-        n = int(fn[0])
-        moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
-        pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])
-              for d in range(16) if plan[d, 0] >= 0]
-        return moves, fv[:n].copy(), pl, int(res[1])
+        return run_beam(o, pieces, depth, width, self.ai.w, self.params, bool(self.p.use_hold), float(self.p.noise),
+                        seed)
+
 
     def _sample_extension(self):
         o = self.o

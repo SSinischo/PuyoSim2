@@ -115,6 +115,8 @@ class BotStore:
             arch_d = dict(tnn.ARCHS[arch]) if isinstance(arch, str) else dict(arch)
             arch_d["game"] = "tetris"
             settings = {**TETRIS_DEFAULTS, **(settings or {})}
+            arch_d.setdefault("feat", tnn.FEAT)
+            arch_d.setdefault("fact_preset", settings.get("teacher", "strong"))
         else:
             arch_d = dict(ARCHS[arch]) if isinstance(arch, str) else dict(arch)
             arch_d.setdefault("feat", FEAT)

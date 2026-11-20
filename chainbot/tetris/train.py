@@ -50,9 +50,13 @@ BOOT_MIX = (("tsearch:strong", 0.25), ("tsearch:hard", 0.15), ("tsearch:normal",
 PUYO_OPPS = ("search:strong", "search:hard", "search:aggressive", "search:normal")
 TETRIS_OPPS = ("tsearch:hard", "tsearch:strong", "tsearch:normal", "tsearch:aggressive")
 
-FIELDS = (("rows", np.int16, (tnn.MAXC, tnn.ROWS)), ("vec", np.float16, (tnn.MAXC, tnn.VEC)),
-          ("mask", np.bool_, (tnn.MAXC,)), ("pi", np.float32, (tnn.MAXC,)), ("chosen", np.int16, ()),
-          ("z", np.float32, ()), ("wv", np.float32, ()), ("wp", np.float32, ()))
+def fields(vec):
+    return (("rows", np.int16, (tnn.MAXC, tnn.ROWS)), ("vec", np.float16, (tnn.MAXC, vec)),
+            ("mask", np.bool_, (tnn.MAXC,)), ("pi", np.float32, (tnn.MAXC,)), ("chosen", np.int16, ()),
+            ("z", np.float32, ()), ("wv", np.float32, ()), ("wp", np.float32, ()))
+
+
+FIELDS = fields(tnn.VEC)
 
 
 class Stop(Exception):
@@ -60,16 +64,17 @@ class Stop(Exception):
 
 
 class Buffer:
-    def __init__(self, cap):
+    def __init__(self, cap, vec=tnn.VEC):
         self.cap = int(cap)
         self.n = 0
         self.pos = 0
-        self.a = {k: np.zeros((self.cap,) + shp, dt) for k, dt, shp in FIELDS}
+        self.fields = fields(vec)
+        self.a = {k: np.zeros((self.cap,) + shp, dt) for k, dt, shp in self.fields}
 
     def add(self, rows):
         for r in rows:
             i = self.pos
-            for k, _, _ in FIELDS:
+            for k, _, _ in self.fields:
                 self.a[k][i] = r[k]
             self.pos = (self.pos + 1) % self.cap
             self.n = min(self.cap, self.n + 1)
@@ -89,7 +94,9 @@ class Buffer:
         try:
             with np.load(path) as d:
                 n = len(d["z"])
-                rows = [{k: d[k][i] for k, _, _ in FIELDS} for i in range(n)]
+                if d["vec"].shape[-1] != self.a["vec"].shape[-1]:
+                    return                    # saved for another feature set
+                rows = [{k: d[k][i] for k, _, _ in self.fields} for i in range(n)]
             self.add(rows)
         except Exception:
             pass
@@ -128,10 +135,13 @@ class TTrainer:
         self.dir = self.store.path(bot_id)
         self.pool = ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 4))
         self.net = tnn.make_net(self.meta["arch"]).to(self.device)
+        self.feat = int(self.meta["arch"].get("feat", 1))
+        self.vec = tnn.vec_size(self.feat)
+        self.fact_key = self.meta["arch"].get("fact_preset", "strong")
         self.opt = torch.optim.AdamW(self.net.parameters(), lr=self.o["lr"], weight_decay=self.o["weight_decay"])
-        self.buf = Buffer(self.o["buffer"])
-        self.expert = Buffer(self.o["buffer"])
-        self.user = Buffer(20_000)
+        self.buf = Buffer(self.o["buffer"], self.vec)
+        self.expert = Buffer(self.o["buffer"], self.vec)
+        self.user = Buffer(20_000, self.vec)
         self.c = dict(games=int(self.meta.get("games", 0)), steps=int(self.meta.get("steps", 0)), cycle=0,
                       run_games=0, budget=int(self.set["budget_games"]), pretrained_on=0)
         self.last = dict(loss_p=0.0, loss_v=0.0, eval_wr=None, eval_n=0, sp_win=None, harass_win=None, chain=0.0,
@@ -214,6 +224,16 @@ class TTrainer:
             return TetrisSearchAI(arg, seed=int(self.rng.integers(1 << 30))), "tetris"
         return SearchAI(arg, seed=int(self.rng.integers(1 << 30))), "puyo"
 
+    def _teacher_agent(self, seed=None):
+        """The teacher: for bots with search facts, the fact search itself (so its choice is the fact the
+        network sees); otherwise the Tetris AI of the bot's teacher setting."""
+        if self.feat >= 2:
+            ag = TetrisSearchAI(tnn.fact_preset(self.fact_key), seed=seed)
+            ag.delay_frames = 16
+            return ag
+        tkey = self.set.get("teacher", "strong")
+        return TetrisSearchAI(tkey if tkey in TPRESETS else "strong", seed=seed)
+
     def _bot(self, net, temperature):
         ag = tnn.TNeuralAgent(net, self.device, temperature=temperature, seed=int(self.rng.integers(1 << 30)))
         ag.lock = self.net_lock
@@ -237,7 +257,7 @@ class TTrainer:
             d = agent.decide(o)
             if i in learners and kind == "tetris":
                 own = isinstance(agent, tnn.TNeuralAgent) and agent._last is not None and agent._last[0] is o
-                c = agent._last[3] if own else tnn.candidates(o)
+                c = agent._last[3] if own else tnn.candidates(o, feat=self.feat, fact_key=self.fact_key)
                 if c is not None:
                     if isinstance(agent, tnn.TNeuralAgent):
                         pi = None
@@ -248,16 +268,20 @@ class TTrainer:
                             pi = np.full(len(c.moves), 1.0 / len(c.moves), np.float32)
                         wp = 0.5
                         if teacher_frac > 0 and self.rng.random() < teacher_frac:
-                            if teacher is None:
-                                teacher = TetrisSearchAI(tkey if tkey in TPRESETS else "strong")
-                            k = _index_of(c, teacher.decide(o).move)
+                            if c.choice is not None:
+                                k = _index_of(c, c.choice)        # the fact search is the teacher
+                            else:
+                                if teacher is None:
+                                    teacher = self._teacher_agent()
+                                k = _index_of(c, teacher.decide(o).move)
                             if k >= 0:
                                 pi = np.zeros(len(c.moves), np.float32)
                                 pi[k] = 1.0
                                 wp = 1.0
                         k = _index_of(c, d.move)
                     else:
-                        k = _index_of(c, d.move)
+                        # with search facts the target is the fact search's choice (what the teacher decides from)
+                        k = _index_of(c, c.choice if (self.feat >= 2 and c.choice is not None) else d.move)
                         pi = np.zeros(len(c.moves), np.float32)
                         if k >= 0:
                             pi[k] = 1.0
@@ -303,7 +327,7 @@ class TTrainer:
             b = {key: np.concatenate([p[key] for p in parts]) for key in parts[0]}
             B = len(b["z"])
             rows = torch.from_numpy(b["rows"].reshape(B * tnn.MAXC, tnn.ROWS)).to(self.device)
-            vec = torch.from_numpy(b["vec"].reshape(B * tnn.MAXC, tnn.VEC).astype(np.float32)).to(self.device)
+            vec = torch.from_numpy(b["vec"].reshape(B * tnn.MAXC, self.vec).astype(np.float32)).to(self.device)
             mask = torch.from_numpy(b["mask"]).to(self.device)
             v, pf = self.net(rows, vec)
             v = v.view(B, tnn.MAXC)
@@ -353,7 +377,7 @@ class TTrainer:
             except Exception:
                 continue
             for o, mv, z, mn in tetris_samples(d, kinds=("human",)):
-                c = tnn.candidates(o)
+                c = tnn.candidates(o, feat=self.feat, fact_key=self.fact_key)
                 if c is None:
                     continue
                 k = _index_of(c, mv)
@@ -378,7 +402,7 @@ class TTrainer:
         t0 = time.time()
 
         def one(g):
-            teacher = TetrisSearchAI(tkey if tkey in TPRESETS else "strong", seed=g)
+            teacher = self._teacher_agent(seed=g)
             opp = self._agent(specs[int(np.random.default_rng(g).choice(len(specs), p=shares))])
             players = [(teacher, "tetris"), opp] if g % 2 == 0 else [opp, (teacher, "tetris")]
             learner = 0 if g % 2 == 0 else 1

@@ -354,7 +354,8 @@ def test_tetris_bot_create_play_and_train(tmp_path):
     d = ag.decide(o)
     assert d.move in legal_moves(o) and d.win is not None
     tr = TTrainer(tmp_path, meta["id"], dict(bootstrap_games=2, pretrain_max_steps=10, games_per_cycle=2,
-                                            eval_every=1, eval_games=2, preset_games=2, reuse=0.1, device="cpu"),
+                                            eval_every=1, eval_games=2, preset_games=2, reuse=0.1, device="cpu",
+                                            max_frames=60 * 40),
                   threading.Event(), threading.Event())
     tr.run()
     prog = store.read_progress(meta["id"])

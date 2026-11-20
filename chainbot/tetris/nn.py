@@ -16,12 +16,31 @@ from . import core as tc
 from . import search_core as sc
 from .engine import TMove, legal_moves, held_piece, describe_clear
 from .rules import W, H, T, TS_NONE, TS_MINI, TS_FULL
-from .search import TDecision, weight_vector, move_label, fallback_tdecision
+from .search import TDecision, weight_vector, move_label, fallback_tdecision, run_beam, PRESETS as TPRESETS
 
 ROWS = 24                 # board rows given to the network
 QSLOTS = 6                # hold after the move + 5 next
-NS = 26                   # scalar features per candidate
+NS = 26                   # scalar features per candidate (feature set 1)
 VEC = QSLOTS * 8 + NS
+# Feature set 2 (the default for new bots) adds search facts: a beam search over the known pieces with the
+# teacher's weights reports, for every placement, the value of the best line through it, whether it is the
+# search's choice, its rank and the value itself. The teacher decides from that same search, so what it
+# teaches is learnable; the network's win estimate is what can take it beyond its teacher.
+FEAT = 2
+NS_BY_FEAT = {1: 26, 2: 30}
+FACT_WIDTH = 48
+
+
+def vec_size(feat=1) -> int:
+    return QSLOTS * 8 + NS_BY_FEAT.get(int(feat), NS)
+
+
+def fact_preset(key):
+    """The search the facts (and the teacher of a feature-set-2 bot) come from: a teacher preset at the
+    fact width, without sampled futures or noise."""
+    from dataclasses import replace
+    p = TPRESETS.get(key or "strong", TPRESETS["strong"])
+    return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6)
 MAXC = 80                 # candidates per position (padded); boards are stored as ROWS int16 bit rows
 C_V = 4.0                 # weight of the value against the preference when choosing
 EVAL_W = weight_vector()  # Cold Clear weights for the "position value" fact
@@ -35,7 +54,7 @@ ARCHS = {
 
 class Cand:
     """Feature arrays of every candidate placement of one position."""
-    __slots__ = ("moves", "boards", "vec", "lines", "spin", "attack", "pc", "dead")
+    __slots__ = ("moves", "boards", "vec", "lines", "spin", "attack", "pc", "dead", "choice")
 
 
 def _queue_after(o, mv):
@@ -52,7 +71,34 @@ def _queue_after(o, mv):
     return hold_after, q
 
 
-def candidates(o, mg=None, params=None) -> Cand | None:
+def search_facts(o, moves, preset_key="strong", params=None):
+    """[n, 4] facts for the given placements from one beam search (see FEAT), plus the search's choice."""
+    p = fact_preset(preset_key)
+    w = weight_vector(p.weights, p.style)
+    first, vals, _, _ = run_beam(o, [int(o.piece)] + [int(q) for q in o.queue], p.depth, p.width, w, params,
+                                 p.use_hold, 0.0, 0)
+    val = {m: float(v) for m, v in zip(first, vals)}
+    twin = {(m.hold, m.x, m.y, m.rot): float(v) for m, v in zip(first, vals)}
+    out = np.zeros((len(moves), 4), np.float32)
+    if not first:
+        return out, None
+    best_i = int(np.argmax(vals))
+    best_v = float(vals[best_i])
+    order = np.argsort(-vals)
+    rank = {first[int(k)]: r for r, k in enumerate(order)}
+    for i, m in enumerate(moves):
+        v = val.get(m, twin.get((m.hold, m.x, m.y, m.rot)))
+        if v is None:
+            out[i] = (-1.0, 0.0, 1.0, -1.0)
+            continue
+        out[i, 0] = np.tanh((v - best_v) / 400.0)
+        out[i, 1] = 1.0 if m == first[best_i] else 0.0
+        out[i, 2] = rank.get(m, len(first)) / max(1, len(first) - 1)
+        out[i, 3] = np.tanh(v / 4000.0)
+    return out, first[best_i]
+
+
+def candidates(o, mg=None, params=None, feat=1, fact_key="strong") -> Cand | None:
     mg = mg or tc.MoveGen()
     moves = legal_moves(o, mg)
     if not moves:
@@ -61,7 +107,7 @@ def candidates(o, mg=None, params=None) -> Cand | None:
     n = len(moves)
     params = tc.attack_params(o.rules) if params is None else params
     boards = np.zeros((n, ROWS), dtype=np.int16)
-    vec = np.zeros((n, VEC), dtype=np.float32)
+    vec = np.zeros((n, vec_size(feat)), dtype=np.float32)
     lines_a = np.zeros(n, np.int32)
     spin_a = np.zeros(n, np.int32)
     att_a = np.zeros(n, np.int32)
@@ -139,6 +185,10 @@ def candidates(o, mg=None, params=None) -> Cand | None:
         s[25] = float(getattr(o, "attack_mult", 1.0) or 1.0) - 1.0
         lines_a[i], spin_a[i], att_a[i], pc_a[i] = lines, mv.spin, att, pc
     c = Cand()
+    c.choice = None
+    if int(feat) >= 2:
+        fx, c.choice = search_facts(o, moves, fact_key, params)
+        vec[:, QSLOTS * 8 + NS:QSLOTS * 8 + NS + 4] = fx
     c.moves, c.boards, c.vec, c.lines, c.spin, c.attack, c.pc, c.dead = moves, boards, vec, lines_a, spin_a, att_a, \
         pc_a, dead
     return c
@@ -148,7 +198,7 @@ def pad(c: Cand):
     """Fixed-size arrays (MAXC candidates) for the replay buffer: boards, vec, mask."""
     n = len(c.moves)
     b = np.zeros((MAXC, ROWS), np.int16)
-    v = np.zeros((MAXC, VEC), np.float16)
+    v = np.zeros((MAXC, c.vec.shape[1]), np.float16)
     m = np.zeros(MAXC, np.bool_)
     b[:n] = c.boards
     v[:n] = c.vec
@@ -167,12 +217,17 @@ def make_net(arch):
         arch = ARCHS.get(arch, ARCHS["medium"])
     ch = int(arch["channels"])
     nb = int(arch["blocks"])
+    feat = int(arch.get("feat", 1))
+    fkey = arch.get("fact_preset", "strong")
+    VEC = vec_size(feat)
 
     class TNet(nn.Module):
         def __init__(self):
             super().__init__()
             self.game = "tetris"
-            self.arch = dict(channels=ch, blocks=nb, game="tetris")
+            self.feat = feat
+            self.fact_preset = fkey
+            self.arch = dict(channels=ch, blocks=nb, game="tetris", feat=feat, fact_preset=fkey)
             self.stem = nn.Conv2d(1, ch, 3, padding=1, bias=False)
             self.stem_bn = nn.BatchNorm2d(ch)
             self.vec = nn.Sequential(nn.Linear(VEC, ch), nn.ReLU(), nn.Linear(ch, ch), nn.ReLU())
@@ -227,7 +282,7 @@ class TNeuralSession(Session):
 
     def step(self):
         a, o = self.a, self.o
-        c = candidates(o, a.mg)
+        c = candidates(o, a.mg, feat=a.feat, fact_key=a.fact_key)
         if c is None:
             self._best = fallback_tdecision(o, "no legal move")
             return False
@@ -301,7 +356,8 @@ class TNeuralAgent(Agent):
         self.c_v = C_V
         self.mg = tc.MoveGen()
         self.lock = threading.Lock()
-        self.feat = 0
+        self.feat = int(getattr(net, "feat", 1))
+        self.fact_key = getattr(net, "fact_preset", "strong")
         self.mode = "fast"
         self._last = None            # (obs, preferences, values, candidates) of the last decision
         net.eval()
