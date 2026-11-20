@@ -95,6 +95,8 @@ class TPreset:
                               # 19% / 69% / 88% against Tetris Strong at ~1.9 / 1.4 / 1.1 pieces/s)
     style: str = "standard"
     weights: dict = field(default_factory=dict)
+    variety: float = 0.005    # picks at random among placements within this share of the best value, so two
+                              # equal AIs do not play the same game move for move
 
     def to_dict(self):
         return asdict(self)
@@ -333,9 +335,20 @@ class TSearchSession(Session):
         order = list(np.argsort(-vals))
         j = int(order[0])
         note = ""
-        if p.blunder > 0 and self.ai.rng.random() < p.blunder:
-            j = int(self.ai.rng.integers(len(self.first)))
-            note = "slipped (random placement)"
+        if p.variety > 0 and len(order) > 1:
+            best = float(vals[j])
+            tol = abs(best) * p.variety + 1e-9
+            near = [int(k) for k in order if float(vals[k]) >= best - tol]
+            if len(near) > 1:
+                j = near[int(self.ai.rng.integers(len(near)))]
+        hs0 = np.zeros(W, np.int32)
+        tc.heights(np.ascontiguousarray(o.board, dtype=np.uint16), hs0)
+        if p.blunder > 0 and int(hs0.max()) < 10 and self.ai.rng.random() < p.blunder:
+            # a slip is a plausible second choice, never a placement that loses
+            ok = [int(k) for k in order[:6] if float(vals[k]) > -1e6]
+            if ok:
+                j = ok[int(self.ai.rng.integers(len(ok)))]
+                note = "slipped (a worse placement)"
         mv = self.first[j]
         b, lines, spin, att, pc, b2b, combo = simulate(o, mv, self.params)
         intent = "build"

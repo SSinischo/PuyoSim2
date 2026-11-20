@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
 from . import search_core as sc
+from .forms import OPENERS, OPENER_NAMES
 from .search import PRESETS, PRESET_ORDER, Preset, SearchAI  # noqa: F401  (PRESET_ORDER: the page's base levels)
 
 SPEC = "custom"                 # player spec prefix ("custom:<id>")
@@ -35,6 +36,7 @@ class Param:
     step: float = 1.0
     tip: str = ""
     suffix: str = ""
+    options: tuple = ()     # kind "choice": ((value, label), ...)
 
     @property
     def weight(self) -> int | None:
@@ -114,6 +116,15 @@ PARAMS = [
           tip="Against a Tetris player (faster, many small attacks): build towers up the sides with the "
               "edges higher than the centre, keep the spawn column well clear and see the garbage landing. "
               "Building-style values you changed yourself are kept."),
+    # -- openers (Puyo Nexus forms, see forms.OPENERS)
+    Param("opener", "Opener", "Building style", "choice",
+          tip="A named form it builds in the opening: GTR family, Yayoi, Meri, Fron, LLR, L-shaped base and "
+              "more (boards from the Puyo Nexus wiki). 'Random' picks one of them every game.",
+          options=(("", "None"), ("random", "Random from the repertoire"))
+          + tuple((n, f"{n} - {about}") for n, _, about in OPENERS)),
+    Param("opener_value", "Opener strength", "Building style", "float", 0, 600, 10,
+          "How much each right cell of the opener is worth while the field is young (it fades out by "
+          "36 blobs)."),
     # -- building style: evaluation weights
     Param("w2", "Chain length value", "Building style", "float", 0, 600, 10,
           "Points per link of its potential chain: higher favours longer chains over bigger single links."),
@@ -185,6 +196,9 @@ class Personality:
             prm = PARAM_BY_KEY.get(k)
             if prm is None or prm.weight is not None:
                 continue
+            if k == "opener":
+                kw["openers"] = tuple(OPENER_NAMES) if v == "random" else ((v,) if v in OPENER_NAMES else ())
+                continue
             kw[k] = bool(v) if prm.kind == "bool" else (int(round(v)) if prm.kind == "int" else float(v))
         return replace(p, key=f"custom:{self.id}", label=self.name, about=self.about or p.about, **kw)
 
@@ -215,7 +229,11 @@ def default_value(base, key):
     prm = PARAM_BY_KEY[key]
     if prm.weight is not None:
         return float(sc.default_weights()[prm.weight])
-    return getattr(PRESETS.get(base, PRESETS["strong"]), key)
+    p = PRESETS.get(base, PRESETS["strong"])
+    if key == "opener":
+        ops = tuple(p.openers or ())
+        return "" if not ops else ("random" if len(ops) > 1 else ops[0])
+    return getattr(p, key)
 
 
 # Ready-made personalities (read-only; duplicate one to change it). Measured results are in the README.
@@ -245,6 +263,18 @@ BUILTINS = [
                 "Made for Tetris opponents: builds vertically up the sides, keeps the spawn column clear and "
                 "watches the rapid small attacks land, then answers with its chain.",
                 dict(tetris_defence=True, garbage_sim=True), builtin=True),
+    Personality("builtin-misuken", "Misuken GTR", "strong",
+                "Opens with the Misuken GTR (a GTR with two trigger points), from the Puyo Nexus forms.",
+                dict(opener="Misuken GTR"), builtin=True),
+    Personality("builtin-fron", "Fron Stacker", "strong",
+                "Opens with Fron Style (a reversible transition, LLR in reverse).",
+                dict(opener="Fron"), builtin=True),
+    Personality("builtin-kamaitachi", "Kamaitachi", "strong",
+                "Opens with Kamaitachi, a base that doubles as a Hellfire.",
+                dict(opener="Kamaitachi"), builtin=True),
+    Personality("builtin-flat", "Flat Stacker", "strong",
+                "Flat Stacking in the bottom three rows, then builds up.",
+                dict(opener="Flat stacking"), builtin=True),
     Personality("builtin-marathon", "Marathon Builder", "builder",
                 "Very patient: grows the longest chain it can before firing.",
                 dict(width=64, depth=9, futures=8, crowd=70, grow_ratio=1.02, think_ms=600, w2=220),

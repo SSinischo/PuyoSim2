@@ -134,24 +134,29 @@ class GameView(QWidget):
         m = s.match
         n = len(m.players)
         w, h = self.width(), self.height()
-        units_w = 20.0 if n == 2 else 12.6
+        units_w = 23.0 if n == 2 else 14.0
         # vertical budget in cells: 2.6 header, 13 field (hidden row + 12), 0.7 trigger line, 1.0 result
         cell = max(12.0, min(w / units_w, h / 17.7))
         top = (h - 17.3 * cell) / 2 + 2.6 * cell          # y of the hidden-row strip
         field_w = 6 * cell
+        # every field has HOLD to its upper left and NEXT to its upper right, whichever side it is on
+        has_t = any(pl.kind == "tetris" for pl in m.players)
+        lead = 2.4 * cell if has_t else 0.3 * cell
+        trail = 2.8 * cell
+        span = lead + field_w + trail
         if n == 2:
-            total = 18.0 * cell
+            total = 2 * span + 0.4 * cell
             left = (w - total) / 2
-            xs = [left, left + total - field_w]
-            next_x = [left + field_w + 0.7 * cell, left + total - field_w - 1.7 * cell]
+            xs = [left + lead, left + span + 0.4 * cell + lead]
+            next_x = [x + field_w + 0.9 * cell for x in xs]
             # the clock and rule lines sit centred between the two NEXT columns, below them
             info = QRectF(w / 2 - 2.2 * cell, 0, 4.4 * cell, 0)
             info_align = Qt.AlignHCenter
         else:
-            total = 10.6 * cell                               # field, NEXT column and a side column
+            total = span + 2.0 * cell                         # HOLD column, field, NEXT column and a side column
             left = (w - total) / 2
-            xs = [left]
-            next_x = [left + field_w + 0.9 * cell]
+            xs = [left + lead]
+            next_x = [xs[0] + field_w + 0.9 * cell]
             info = QRectF(next_x[0] - 0.2 * cell, 0, left + total - (next_x[0] - 0.2 * cell), 0)
             info_align = Qt.AlignLeft
         st = self.page.settings
@@ -208,7 +213,7 @@ class GameView(QWidget):
             # next pairs. pair_idx moves on as soon as a piece locks, but the queue only advances
             # once the following piece is actually in play (being steered in the field).
             k0 = pl.pair_idx + (1 if pl.phase == PH_FALL and pl.piece is not None else 0)
-            draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=-1 if i == 1 else 1)
+            draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=1)
             del fp
         cd = s.countdown_text()
         if cd is not None:
@@ -247,7 +252,7 @@ class GameView(QWidget):
         if s.paused:
             lines.append("PAUSED")
         # below the NEXT columns; a falling-block player's HOLD box sits where Puyo's column ends
-        y = top + (9.7 if "tetris" in kinds and n == 2 else 7.2) * cell
+        y = top + (8.8 if "tetris" in kinds else 7.2) * cell
         for k, text in enumerate(lines):
             p.setPen(theme.INK if k == 0 else (theme.WARN if text in ("PAUSED",) else theme.INK2))
             p.setFont(font(cell * (0.6 if k == 0 else 0.32), k == 0 or text == "PAUSED"))
@@ -304,7 +309,7 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
     p.setFont(font(cell * 0.3))
     p.drawText(QRectF(x0, top + (H + 0.15) * cell, field_w, cell * 0.6), Qt.AlignLeft | Qt.AlignVCenter,
                p.fontMetrics().elidedText(tetris_stats_line(pl), Qt.ElideRight, int(field_w)))
-    draw_tetris_side(p, nx - (0.25 * cell if i == 1 and n == 2 else 0.0), top, cell, pl, toward=-1 if i == 1 else 1)
+    draw_tetris_side(p, nx, x0 - 2.35 * cell, top, cell, pl)
     opp = m.opponent(pl)
     if opp is not None and opp.kind == "puyo" and pl.gauge > 0:
         gx = x0 + field_w + 0.1 * cell if i == 0 else x0 - 0.26 * cell

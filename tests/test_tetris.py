@@ -420,3 +420,40 @@ def test_time_cost_and_wasted_t():
                      "XX.XXXXXXX"])
     tc.heights(b4, hs)
     assert sc.tslots(b4, hs)[2] == 3
+
+
+def test_hold_and_rotate_pressed_during_a_clear_are_kept():
+    m = Match(kinds=["tetris"], seed=1)
+    p = m.players[0]
+    assert m.advance() == 0
+    first, nxt = p.piece.type, m.piece(p.piece_idx)
+    p.board[0] = 0x3FF & ~(0b1111 << 3)          # a line an I or anything flat can clear is not needed:
+    p.inp.clear()
+    p.inp.hard = True                            # lock the first piece; during the entry delay press hold + cw
+    m.tick()
+    assert p.piece is None
+    p.inp.hold = True
+    p.inp.cw = True
+    m.tick()
+    for _ in range(60):
+        if p.piece is not None:
+            break
+        m.tick()
+    assert p.hold_piece == nxt                   # the new piece went straight to hold
+    assert p.piece.rot == 1                      # and the piece that came out is already turned
+
+
+def test_equal_ais_do_not_mirror_each_other():
+    from chainbot.tetris.search import TetrisSearchAI
+    a, b = TetrisSearchAI("normal", seed=1), TetrisSearchAI("normal", seed=2)
+    m = Match(kinds=["tetris", "tetris"], seed=5)
+    moves = [[], []]
+    while min(len(x) for x in moves) < 40:
+        i = m.advance()
+        if i is None:
+            break
+        mv = (a if i == 0 else b).decide(m.observe(i), 2000).move
+        moves[i].append((mv.hold, mv.x, mv.y, mv.rot))
+        m.apply_tmove(i, mv)
+    n = min(len(moves[0]), len(moves[1]))
+    assert moves[0][:n] != moves[1][:n]

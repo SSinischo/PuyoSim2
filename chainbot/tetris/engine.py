@@ -197,6 +197,8 @@ class TetrisPlayer:
         self.turn_held = False
         self.turn_obs = None
         self.spawn_frame = 0
+        self.ihs = False            # hold pressed before the piece appeared (initial hold)
+        self.irs = 0                # net rotation pressed before the piece appeared (initial rotation)
         self.leftover = 0           # kept for the shared match code (nuisance arithmetic is Puyo's)
         self.all_clear = False
         self.incoming_dummy = 0
@@ -284,6 +286,18 @@ class TetrisPlayer:
         self.piece = TPiece(ptype, sp[0], sp[1])
         return True
 
+    def buffer_inputs(self):
+        """Presses during a line clear or the entry delay are remembered and applied as the next piece
+        appears (initial hold / initial rotation), so quick hold-and-rotate after a clear is not lost."""
+        inp = self.inp
+        if inp.hold:
+            self.ihs = True
+        if inp.cw:
+            self.irs += 1
+        if inp.ccw:
+            self.irs -= 1
+        inp.clear()
+
     def _spawn(self):
         ptype = self.m.piece(self.piece_idx)
         self.piece_idx += 1
@@ -295,6 +309,17 @@ class TetrisPlayer:
         self.turn_held = False
         self.spawn_frame = self.m.frame
         self._set_phase(PH_FALL, FAR)
+        ihs, irs = self.ihs, self.irs % 4
+        self.ihs, self.irs = False, 0
+        if ihs:
+            self._hold()
+            if not self.alive or self.piece is None:
+                return
+        if irs == 3:
+            self._rotate(-1)
+        else:
+            for _ in range(irs):
+                self._rotate(1)
         self.turn_obs = self.m.observe(self.idx) if self.m.record_locks else None
         self.m.events.append((self.m.frame, self.idx, "spawn", None))
 

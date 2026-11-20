@@ -43,6 +43,9 @@ def fact_preset(key):
     return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6)
 MAXC = 80                 # candidates per position (padded); boards are stored as ROWS int16 bit rows
 C_V = 4.0                 # weight of the value against the preference when choosing
+VARIETY = 0.02            # choices scoring within this of the best are equal: one is picked at random
+OPEN_PIECES = 4           # for its first pieces a bot picks among choices within open_variety of its best,
+OPEN_VARIETY = 1.5        # so two copies of a bot do not play the same game (their scores are very decisive)
 EVAL_W = weight_vector()  # Cold Clear weights for the "position value" fact
 
 ARCHS = {
@@ -297,7 +300,10 @@ class TNeuralSession(Session):
         if a.temperature > 0:
             j = int(a.rng.choice(len(score), p=softmax(score / a.temperature)))
         else:
-            j = int(np.argmax(score))
+            # equal choices are broken at random, so a bot does not play itself move for move
+            margin = a.open_variety if int(o.move_no) < OPEN_PIECES else VARIETY
+            near = np.flatnonzero(score >= score.max() - margin)
+            j = int(near[int(a.rng.integers(len(near)))]) if len(near) > 1 else int(np.argmax(score))
         mv = c.moves[j]
         lines, spin, att, pc = int(c.lines[j]), int(c.spin[j]), int(c.attack[j]), bool(c.pc[j])
         inc = int(o.pending) + int(o.incoming)
@@ -361,6 +367,7 @@ class TNeuralAgent(Agent):
         self.fact_key = getattr(net, "fact_preset", "strong")
         self.mode = "fast"
         self._last = None            # (obs, preferences, values, candidates) of the last decision
+        self.open_variety = OPEN_VARIETY
         net.eval()
 
     def start(self, obs, deep=False):

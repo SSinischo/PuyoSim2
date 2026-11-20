@@ -25,6 +25,17 @@ bots retrained: Allrounder 88% vs Replay player and 75% vs Puyo Strong, T-Spin B
 Fixed: `train_cli --new --teacher` had given every Tetris bot Strong's facts. UI: seats on two lines, Statistics
 section, game-over stats in the log and replays.
 
+Fourth round (2026-11-20, from the user's testing):
+- Hold / rotate pressed during a line clear or the entry delay were dropped; now buffered (initial hold / rotation,
+  Tetris engine buffer_inputs, applied at spawn).
+- Mirror games: Tetris search picks among placements within 0.5% of the best (Strong 55% vs without, 128 games);
+  Tetris bots pick within 0.02, and 1.5 for the first 4 pieces (25/25 identical self-games before). Puyo search
+  has the same option (Preset.variety) but off: Strong already never mirrors (0/32) and 0.5% scored 43%.
+- Slips (weaker levels) are a top-6 placement and only below 10 rows: 2 of the user's 5 wins against Normal were
+  random slips at 14-17 rows.
+- Puyo openers (forms.OPENERS, 14 Puyo Nexus forms; Opener master level; opener choice in personalities). They
+  change the style, not the strength (42-59% vs Strong), so no existing level uses them.
+
 Still to do / ideas:
 1. Benchmark the bots (`tools.benchmark --a bot:<id> --b tsearch:strong --games 64`, `--b search:strong`) after
    training, and record the numbers in the README.

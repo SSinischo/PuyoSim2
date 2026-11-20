@@ -619,8 +619,11 @@ class Match:
                 continue
             if p.phase == PH_FALL:
                 p._tick_piece()
-            elif self.frame >= p.phase_end:
-                p._advance()
+            else:
+                if p.kind == "tetris":
+                    p.buffer_inputs()          # hold / rotate pressed during a clear or the entry delay
+                if self.frame >= p.phase_end:
+                    p._advance()
         self._check_over()
 
     def idle_inputs(self, idx):

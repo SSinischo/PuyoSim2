@@ -87,9 +87,10 @@ class ReplayView(QWidget):
         cell = max(12.0, min(w / (20.0 if n == 2 else 12.0), h / 16.4))
         top = (h - 15.4 * cell) / 2 + 2.0 * cell
         fw = 6 * cell
-        total = 18.0 * cell if n == 2 else 9.4 * cell
-        left = (w - total) / 2
-        xs = [left, left + total - fw] if n == 2 else [left]
+        # HOLD is always at a field's upper left, NEXT at its upper right
+        total = 19.6 * cell if n == 2 else 11.4 * cell
+        left = (w - total) / 2 + 2.0 * cell
+        xs = [left, left + fw + 5.0 * cell] if n == 2 else [left]
         mover = mv["p"]
         tetris_move = mv.get("k") == "t"
         boards = {mover: rows_from_str(mv["b"]) if tetris_move else board_from_str(mv["b"])}
@@ -126,8 +127,8 @@ class ReplayView(QWidget):
                         if row < H:
                             fp.blob(col, row, colour, 0.95)
                             fp.outline(col, row, theme.INK, max(2.0, cell * 0.08))
-                nx = xs[i] + fw + 0.7 * cell if (i == 0) else xs[i] - 1.7 * cell
-                draw_next_queue(p, nx, top, cell, tuple(mv["q"][1]), tuple(mv["q"][2]), toward=1 if i == 0 else -1)
+                nx = xs[i] + fw + 0.7 * cell
+                draw_next_queue(p, nx, top, cell, tuple(mv["q"][1]), tuple(mv["q"][2]), toward=1)
         p.end()
 
     def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend):
@@ -147,16 +148,17 @@ class ReplayView(QWidget):
             cx, cy = x + int(CELLS[piece, rot, k, 0]), y + int(CELLS[piece, rot, k, 1])
             fp.block(cx, cy, piece + 1, 0.95)
             fp.outline(cx, cy, piece + 1, 1.0)
-        nx = x0 + fw + 0.7 * cell if i == 0 else x0 - 2.0 * cell
+        nx = x0 + fw + 0.7 * cell
         p.setPen(theme.INK2)
         p.setFont(font(cell * 0.32, True))
         p.drawText(QRectF(nx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "NEXT")
         for k, q in enumerate(mv["q"]):
             piece_preview(p, nx + cell * 0.8, top + cell * (0.9 + 0.9 * k), cell * 0.32, q, 1.0 if k == 0 else 0.75)
-        p.drawText(QRectF(nx - cell * 0.3, top + cell * 5.6, cell * 2.2, cell * 0.5), Qt.AlignCenter, "HOLD")
+        hx = x0 - 2.0 * cell
+        p.drawText(QRectF(hx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "HOLD")
         held = mv["pc"] if hold else mv["h"]
         if held is not None and held >= 0:
-            piece_preview(p, nx + cell * 0.8, top + cell * 6.6, cell * 0.36, held)
+            piece_preview(p, hx + cell * 0.8, top + cell * 0.9, cell * 0.36, held)
 
 
 class ReplaysPage(QWidget):

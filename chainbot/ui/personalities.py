@@ -27,6 +27,14 @@ PAGE_HELP = PAGE_HELP_HEAD + pers.TACTICS
 def _widget(prm: pers.Param):
     if prm.kind == "bool":
         return QCheckBox()
+    if prm.kind == "choice":
+        w = QComboBox()
+        for value, label in prm.options:
+            w.addItem(label, value)
+        w.setMinimumWidth(104)
+        w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        w.setMinimumContentsLength(10)
+        return w
     if prm.kind == "int":
         w = QSpinBox()
         w.setRange(int(prm.lo), int(prm.hi))
@@ -45,6 +53,8 @@ def _widget(prm: pers.Param):
 
 
 def _get(w):
+    if isinstance(w, QComboBox):
+        return w.currentData()
     return w.isChecked() if isinstance(w, QCheckBox) else w.value()
 
 
@@ -52,6 +62,8 @@ def _set(w, v):
     w.blockSignals(True)
     if isinstance(w, QCheckBox):
         w.setChecked(bool(v))
+    elif isinstance(w, QComboBox):
+        w.setCurrentIndex(max(0, w.findData(v)))
     elif isinstance(w, QSpinBox):
         w.setValue(int(round(float(v))))
     else:
@@ -140,6 +152,8 @@ class PersonalitiesPage(QWidget):
                         x.setToolTip(tip)
                     if isinstance(w, QCheckBox):
                         w.toggled.connect(self.changed)
+                    elif isinstance(w, QComboBox):
+                        w.currentIndexChanged.connect(self.changed)
                     else:
                         w.valueChanged.connect(self.changed)
                     fl.addRow(lab, w)
@@ -255,7 +269,13 @@ class PersonalitiesPage(QWidget):
         for k, w in self.widgets.items():
             v = _get(w)
             d = pers.default_value(p.base, k)
-            same = (bool(v) == bool(d)) if pers.PARAM_BY_KEY[k].kind == "bool" else abs(float(v) - float(d)) < 1e-9
+            kind = pers.PARAM_BY_KEY[k].kind
+            if kind == "bool":
+                same = bool(v) == bool(d)
+            elif kind == "choice":
+                same = v == d
+            else:
+                same = abs(float(v) - float(d)) < 1e-9
             if not same:
                 vals[k] = v
         p.values = vals

@@ -64,6 +64,10 @@ class Preset:
     harass: float = 0.0       # tendency to send small attacks (0-1)
     noise: float = 0.0        # evaluation noise in points (weaker play)
     blunder: float = 0.0      # chance of a random move
+    variety: float = 0.0      # building moves within this share of the best value count as equal and one is
+                              # picked at random. Off: Puyo AIs already differ through their sampled futures
+                              # and noise (Strong vs itself: 0 of 32 games identical), and 0.005 scored 43%
+                              # against Strong without it (128 games)
     counter: bool = True
     kill: bool = True
     crowd: int = 56           # fire when this many blobs are on the board
@@ -80,6 +84,9 @@ class Preset:
     ac_caution: float = 0.0   # 0-1: treat the opponent's all-clear bonus as a threat to stay fire-ready for
     harass_min: int = 6       # smallest harassment worth sending (garbage)
     harass_max_chain: int = 3  # longest chain it fires as harassment
+    openers: tuple = ()       # named openers (forms.OPENERS) it may build in the opening; one is picked per game
+    opener_value: float = 150.0  # value per cell of the chosen opener while the field is young (30 was too weak to
+                                 # get the forms built; 150 builds the named form in a third to two thirds of games)
     tetris_defence: bool = False  # against a Tetris opponent: vertical, spawn-safe building (VS_TETRIS_*).
                                   # Measured with Strong: 53% -> 66% against Tetris Hard, 33% -> 35% against
                                   # Tetris Strong (and games last ~40% longer); on from Normal up
@@ -110,8 +117,16 @@ PRESETS = {p.key: p for p in [
            lookahead=3, width=48, depth=8, futures=6, think_ms=350, grow_ratio=1.04, crowd=68, verify=True, tetris_defence=True),
     Preset("max", "Maximum", "Widest and deepest search; slow.",
            lookahead=3, width=96, depth=9, futures=10, think_ms=900, grow_ratio=1.1, crowd=64, verify=True, tetris_defence=True),
+    # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
+    # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
+    # fresh seeds - openers change the style, not the strength, so the other levels do not use them
+    Preset("openers", "Opener master", "Strong's search that opens with a different named form every game: "
+           "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
+           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True, tetris_defence=True,
+           openers=("New GTR", "Sullen GTR", "Misuken GTR", "Raised GTR", "Yayoi", "Meri", "Fron", "LLR",
+                    "L-shaped base", "Kamaitachi", "Kanto", "DT base", "Flat stacking", "Submarine")),
 ]}
-PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "max"]
+PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max"]
 
 
 class _Scratch:
@@ -221,7 +236,11 @@ class SearchSession(Session):
     def best(self):
         if self._best is None:
             self.step()
-        return self._best
+        d = self._best
+        op = self.ai.opener
+        if d is not None and op and int(core.count_blobs(self.board)) < int(self.wts[28]) and "opener" not in d.note:
+            d.note = f"opener: {op}" + (f"; {d.note}" if d.note else "")
+        return d
 
     def _root(self):
         o, p = self.o, self.p
@@ -629,6 +648,11 @@ class SearchSession(Session):
             m = max(safe, key=lambda mm: self.r_eval[mm])
             return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name, note="no good move")
         m = best_build
+        if p.variety > 0 and len(build) > 1:
+            top = float(bval[m])
+            near = [mm for mm in build if float(bval[mm]) >= top - abs(top) * p.variety]
+            if len(near) > 1:
+                m = near[int(self.rng.integers(len(near)))]
         plan = [int(v) for v in vis.path[m] if v >= 0] or [m]
         ch = int(round(float(bchain[m])))
         need = self.r_pot[m, 2]
@@ -669,6 +693,13 @@ class SearchAI(Agent):
         self.weights = sc.default_weights() if weights is None else np.array(weights, dtype=np.float64)
         if preset.all_clear_value > 0:
             self.weights[25] = float(preset.all_clear_value)
+        # the opening this game: one of the preset's openers, at random (a personality may pin one)
+        self.opener = None
+        names = [n for n in (preset.openers or ()) if n in forms.OPENER_NAMES]
+        if names and preset.opener_value > 0:
+            self.opener = names[int(self.rng.integers(len(names)))]
+            self.weights[26] = float(preset.opener_value)
+            self.weights[27] = float(forms.OPENER_NAMES.index(self.opener))
 
     def start(self, obs, deep=False):
         return SearchSession(self, obs, deep=deep)

@@ -27,7 +27,47 @@ FORMS = [
     ("stairs", ["ABC.", "ABC.", "ABCD", "BCDD"], "any", 1.0, False),
     ("sandwich", ["A.", "BB", "BA", "AA"], "any", 1.0, True),
 ]
-MAX_CELLS = 16
+MAX_CELLS = 24
+
+# Openers: the base boards of named forms, exactly as Puyo Nexus shows them in its chain simulator
+# (https://puyonexus.com/wiki/List_of_Chaining_Forms, /Transition, /Irregular_Form; the "chain=" digits of
+# each form's basic board, read left to right and top to bottom, aligned to the bottom of a 6-wide field;
+# 0 = empty, other digits = colours). An AI given an opener is rewarded for building towards it in the
+# opening (see Preset.openers). Built on the left wall and tried mirrored on the right.
+OPENERS = [
+    ("New GTR", "4000666400444000", "GTR with a bulkier, larger trigger point"),
+    ("Sullen GTR", "446000455600566000", "the GTR usually put on Flat Stacking"),
+    ("Misuken GTR", "455000445000557000", "a GTR with two trigger points"),
+    ("Raised GTR", "540000554700447700466600", "a GTR one floor up"),
+    ("Yayoi", "460000445407666555444777", "a flat base on pillars, three colours across the bottom"),
+    ("Meri", "6000005070444667555677", "half Yayoi, half L-shaped base"),
+    ("Fron", "005000044000554500", "a reversible transition, LLR in reverse"),
+    ("LLR", "456700445607665577", "a transition built from L, L and reversed-L shapes"),
+    ("L-shaped base", "56700445677455667", "the L-shaped base (DAA)"),
+    ("Kamaitachi", "445500466500", "a base that doubles as a Hellfire"),
+    ("Kanto", "40000550000454000447000", "a reversible transition with a Hellfire"),
+    ("DT base", "770000470000455000450000", "a double-trigger base made of L-shapes"),
+    ("Flat stacking", "6744000677066744", "a flat base in the bottom three rows"),
+    ("Submarine", "500060600060664046555446", "the blue group dives under the chain"),
+]
+
+
+def chainsim_rows(digits: str, width: int = W) -> list:
+    """Template rows (top first) of a Puyo Nexus chain-simulator board: digits aligned to the bottom,
+    colours renamed A, B, C... in order of appearance from the bottom row, empty rows dropped, and the
+    template cut at the rightmost used column."""
+    n = -(-len(digits) // width)
+    s = digits.rjust(n * width, "0")
+    rows = [s[i * width:(i + 1) * width] for i in range(n)]
+    names = {}
+    for r in reversed(rows):
+        for ch in r:
+            if ch != "0" and ch not in names:
+                names[ch] = chr(ord("A") + len(names))
+    out = ["".join(names.get(ch, ".") for ch in r) for r in rows]
+    out = [r for r in out if r.strip(".")]
+    right = max(len(r.rstrip(".")) for r in out)
+    return [r[:right] for r in out]
 
 
 def template_cells(rows, x0=0, mirror=False):
@@ -44,9 +84,17 @@ def template_cells(rows, x0=0, mirror=False):
     return out
 
 
+def _all_forms():
+    """FORMS followed by the openers (corner templates named after their form)."""
+    return list(FORMS) + [(name, chainsim_rows(d), "corner", 1.0, True) for name, d, _ in OPENERS]
+
+
+OPENER_NAMES = [name for name, _, _ in OPENERS]
+
+
 def _placements():
     out = []
-    for name, rows, anchor, weight, naming in FORMS:
+    for name, rows, anchor, weight, naming in _all_forms():
         width = max(len(r) for r in rows)
         offsets = range(W - width + 1) if anchor == "any" else [0]
         for mirror in (False, True):
@@ -63,11 +111,12 @@ F_T = len(PLACEMENTS)
 F_CELLS = np.zeros((F_T, MAX_CELLS, 3), dtype=np.int8)
 F_N = np.zeros(F_T, dtype=np.int32)
 F_W = np.zeros(F_T, dtype=np.float64)
-F_KIND = np.zeros(F_T, dtype=np.int32)          # 0 = corner form (GTR), 1 = stairs / sandwich
+F_KIND = np.zeros(F_T, dtype=np.int32)          # 0 = corner form (GTR), 1 = stairs / sandwich, 2 + k = opener k
+N_KINDS = 2 + len(OPENERS)
 for _t, (_name, _cells, _w, _naming) in enumerate(PLACEMENTS):
     F_N[_t] = len(_cells)
     F_W[_t] = _w
-    F_KIND[_t] = 0 if _name == "GTR" else 1
+    F_KIND[_t] = (2 + OPENER_NAMES.index(_name)) if _name in OPENER_NAMES else (0 if _name == "GTR" else 1)
     for _i, _c in enumerate(_cells):
         F_CELLS[_t, _i] = _c
 

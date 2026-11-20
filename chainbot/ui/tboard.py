@@ -217,8 +217,8 @@ def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, po
     return fp
 
 
-def draw_tetris_side(p: QPainter, nx, top, cell, player, toward=1):
-    """The column next to a falling-block field: NEXT (the queue) and HOLD below it."""
+def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):
+    """NEXT (the queue) at the field's upper right (column x ``nx``) and HOLD at its upper left (``hx``)."""
     c = cell
     blk = c * 0.36
     p.setPen(theme.INK2)
@@ -237,13 +237,12 @@ def draw_tetris_side(p: QPainter, nx, top, cell, player, toward=1):
         if k == 0:
             piece_preview(p, box.center().x(), box.center().y(), blk * 1.15, piece)
         else:
-            cy = top + c * 2.95 + (k - 1) * c * 0.95
-            piece_preview(p, box.center().x() + toward * 0.0, cy, blk * 0.85, piece, 0.8)
-    y = top + c * 2.95 + max(0, len(q) - 1) * c * 0.95 + c * 0.1
+            cy = top + c * 3.35 + (k - 1) * c * 0.95
+            piece_preview(p, box.center().x(), cy, blk * 0.85, piece, 0.8)
     p.setPen(theme.INK2)
     p.setFont(font(c * 0.32, True))
-    p.drawText(QRectF(nx - c * 0.5, y, c * 2.2, c * 0.5), Qt.AlignCenter, "HOLD")
-    hb = QRectF(nx - c * 0.15, y + c * 0.5, c * 1.9, c * 1.25)
+    p.drawText(QRectF(hx - c * 0.35, top + c * 0.9, c * 2.6, c * 0.5), Qt.AlignCenter, "HOLD")
+    hb = QRectF(hx, top + c * 1.4, c * 1.9, c * 1.25)
     p.setPen(QPen(with_alpha(theme.INK, 0.35), max(1.0, c * 0.04)))
     p.setBrush(theme.PANEL)
     p.drawRoundedRect(hb, c * 0.2, c * 0.2)

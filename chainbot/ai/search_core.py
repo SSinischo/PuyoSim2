@@ -8,9 +8,9 @@ import numpy as np
 
 from ..core import (njit, JIT, get_heights, place, resolve, group_size_at, legal_moves, drop_garbage)
 from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT
-from .forms import F_T, F_CELLS, F_N, F_W, F_KIND
+from .forms import F_T, F_CELLS, F_N, F_W, F_KIND, N_KINDS
 
-N_WTS = 26
+N_WTS = 29
 N_POT = 8          # length of the potential/evaluation output vector
 MAX_DEPTH = 12
 # value of a line that the incoming garbage buries (spawn cell filled): far below any real board,
@@ -46,6 +46,9 @@ def default_weights() -> np.ndarray:
     w[23] = 1.0    # decision layer: under attack, wait only while the sampled futures promise more
     w[24] = 0.0    # per blob the potential chain pops beyond four per link (fat links, double pops)
     w[25] = 0.0    # value of a line that clears the whole field (all clear), in points; 0 = not sought
+    w[26] = 0.0    # opener: value per matched cell of the chosen opener (forms.OPENERS); 0 = none
+    w[27] = -1.0   # opener: which one (index into forms.OPENERS)
+    w[28] = 36.0   # opener: blob count at which its bonus has faded out (it is an opening)
     return w
 
 
@@ -221,11 +224,14 @@ def latent_links(b, hs):
 @njit(**JIT)
 def form_score(b, out):
     """Best match among the known form templates, per family: out[0] for the corner forms (GTR),
-    out[1] for stairs and sandwiches. A match scores weight * filled^2 / cells, 0 if contradicted."""
-    out[0] = 0.0
-    out[1] = 0.0
+    out[1] for stairs and sandwiches, out[2 + k] for opener k. A match scores weight * filled^2 / cells,
+    0 if contradicted."""
+    for k in range(out.shape[0]):
+        out[k] = 0.0
     lc = np.zeros(8, dtype=np.int8)
     for t in range(F_T):
+        if F_KIND[t] >= out.shape[0]:              # a shorter out array only asks for the first families
+            continue
         n = F_N[t]
         for i in range(8):
             lc[i] = 0
@@ -251,7 +257,10 @@ def form_score(b, out):
                 break
             filled += 1
         if ok and filled > 1:
-            s = F_W[t] * filled * filled / n
+            if F_KIND[t] >= 2:
+                s = F_W[t] * filled               # openers: every right cell counts, from the first ones
+            else:
+                s = F_W[t] * filled * filled / n
             if s > out[F_KIND[t]]:
                 out[F_KIND[t]] = s
 
@@ -342,10 +351,19 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
         ll = latent_links(b, hs)
         pot[6] = int(ll * 100)
         v += wts[12] * ll
-    if wts[13] > 0.0 or wts[19] > 0.0:
-        fo = np.zeros(2)
+    ofade = 0.0
+    if wts[26] > 0.0 and wts[27] >= 0.0:
+        ob = 0
+        for x in range(W):
+            ob += hs[x]
+        ofade = 1.0 - ob / wts[28] if wts[28] > 0.0 else 1.0
+    if wts[13] > 0.0 or wts[19] > 0.0 or ofade > 0.0:
+        # the opener templates are scored only while an opener is in play (they cost time)
+        fo = np.zeros(N_KINDS if ofade > 0.0 else 2)
         form_score(b, fo)
         fs = wts[13] * fo[0] + wts[19] * fo[1]
+        if ofade > 0.0:
+            fs += wts[26] * fo[2 + int(wts[27])] * ofade
         if wts[20] > 0.0:                      # forms matter most while the board is young
             blobs = 0
             for x in range(W):

@@ -37,7 +37,7 @@ install the CUDA build of PyTorch as noted in that file.
 | Down (S) | soft drop |
 | Up or X / Z | rotate clockwise / counter-clockwise |
 | Space | hard drop (Tetris; Puyo: off by default, Settings) |
-| C or Shift | hold (Tetris) |
+| C or Shift | hold (Tetris; pressed during a line clear or the entry delay, it holds the next piece as it appears, and rotations pressed then are kept too) |
 | Enter or Tab | play the suggested move |
 | H / G / T | hints / plan preview / chain-trigger view |
 | P or Esc, N | pause, step to the next phase |
@@ -90,8 +90,11 @@ for "learn from my games".
 - Evaluation is led by chain potential (the biggest chain one or two more blobs would trigger), plus
   shape, spawn-column safety and garbage. Potential above 3,000 points counts logarithmically, so a
   bigger chain never justifies a tower on the spawn column.
-- Presets: Beginner, Easy, Normal, Hard, Strong, Aggressive, Chain builder, Maximum. Thinking time
-  per move is capped by the preset; a failed search falls back to a safe legal move.
+- Presets: Beginner, Easy, Normal, Hard, Strong, Aggressive, Chain builder, Opener master, Maximum.
+  Thinking time per move is capped by the preset; a failed search falls back to a safe legal move.
+- Two copies of the same AI do not play the same game: each samples its own futures and noise (Strong
+  against itself: 0 of 32 games identical). A random pick among near-equal moves (`Preset.variety`) is
+  available but off, since at 0.5% it scored 43% against Strong without it (128 games).
 - Pieces are steered with real inputs planned against the actual movement rules (wall kicks, floor
   kicks, quick turns).
 
@@ -140,6 +143,30 @@ First main chain in solo play, 112 games: the previous Strong fired a 7.4-chain 
 average; Strong now fires a 9.5-chain (51,400) and Chain builder a 10.0-chain (59,100). A GTR is on
 the board when the chain fires in 79% of Strong's games (1% before), stairs in 75%, a sandwich in 99%.
 
+**Openers.** `forms.OPENERS` holds 14 named opening forms, taken from the boards on the Puyo Nexus wiki
+(*List of Chaining Forms*, *Transition*, *Irregular Form*, *Patterns and Transitions 3: GTR & More*): New GTR,
+Sullen GTR, Misuken GTR, Raised GTR, Yayoi, Meri, Fron, LLR, L-shaped base, Kamaitachi, Kanto, DT base, Flat
+stacking and Submarine. Each is stored as the wiki's chain-simulator digits, so it can be checked against the
+page. An AI given an opener picks one per game. While the field holds fewer than 36 blobs, it earns a bonus for
+every cell that matches the form; the bonus fades to nothing by 36 blobs. A form counts only while no cell
+contradicts it. It is tried in both corners, and the analysis panel names it ("opener: Fron"). Measured with
+Strong's search, each opener against plain Strong (64 games):
+
+| Opener | Result | Form built | Opener | Result | Form built |
+|---|---|---|---|---|---|
+| Misuken GTR | 59% (49% on 128 new games) | 56% | Sullen GTR | 52% | 41% |
+| Kanto | 55% | 34% | Fron | 52% | 83% |
+| Flat stacking | 55% | 27% | Meri | 48% | 19% |
+| Kamaitachi | 53% | 78% | Submarine | 48% | 6% |
+| New GTR | 44% | 56% | Raised GTR | 44% | 16% |
+| Yayoi | 44% | 0% | LLR | 44% | 33% |
+| DT base | 42% | 47% | L-shaped base | 42% | 30% |
+
+All 14 drawn at random each game scored 53% (64 games), and the best six 47% (128). Openers change how the AI
+plays, not how strong it is, so the existing levels do not use them. The **Opener master** level is Strong's
+search with all 14 openers. A personality can pin one opener or choose "Random". The bonus has to be large (150
+points per cell): at 30, the AI hardly ever built the form.
+
 What the measurements did not show: in mirror matches, switching off the evaluation discount, the
 exact one-pair analysis or the GTR bonus each changed the win rate by less than the noise of 300
 games (about 3 points). The large gains came from the fire timing and from the spawn-column and
@@ -166,12 +193,15 @@ with your own settings. A personality starts from a built-in level and overrides
   all-clear bonus.
 - **Defence:** counter attacks, absorbing attacks up to a number of rows while the spawn column stays low, and
   letting incoming garbage fall on the searched boards.
-- **Building style:** chain length value, link efficiency (long thin chains or powered 5-6 blob links), GTR
+- **Building style:** an opener (one of the named forms above, or a random one each game) and its strength,
+  chain length value, link efficiency (long thin chains or powered 5-6 blob links), GTR
   and stairs/sandwich preference, flatness (low values allow tall, vertical builds), deep wells, tall columns,
   edges higher than the centre, and garbage on the field.
 
-Seven ready-made personalities are included (All-Clear Hunter, Crusher, Counter Fighter, Tower Builder, Power
-Chainer, GTR Purist, Marathon Builder); duplicate one to change it. Personalities are saved in
+Twelve ready-made personalities are included (All-Clear Hunter, Crusher, Counter Fighter, Tower Builder, Power
+Chainer, GTR Purist, Tetris Defender, Misuken GTR, Fron Stacker, Kamaitachi, Flat Stacker, Marathon Builder);
+duplicate one to change it. The four opener personalities are Strong with that opener (59%, 52%, 53% and 55%
+against Strong, above). Personalities are saved in
 `data/personalities.json` and appear as players and hint sources on the Play page. The tactics follow player
 guides: Puyo Nexus (*Basics of Observation, Harassment, and Strategy*; *Garbage Management: Digging and
 Counters*; *Special Maneuvers and Mechanics*) and Puyo Camp (*An Introduction to Competitive Puyo*). The
@@ -345,6 +375,14 @@ pace: Hard plays at about the measured top human's 1.5 pieces per second, Strong
 > "AI piece delay" slows every Tetris AI further. AIs steer with real inputs (hold, kicks, soft drop into spin
 slots, hard drop), re-planned before every press.
 
+Two copies of one AI do not mirror each other. Placements within 0.5% of the best value are equal and one is
+picked at random. Strong with this beat Strong without it 55% (128 games), and Normal scored 45% (128 games,
+within noise). Mistakes (the "slip" of the weaker levels) are a plausible second-to-sixth choice and happen
+only while the stack is below 10 rows. Before, a slip was any random placement. In 2 of 5 games a player won
+against Tetris Normal, a slip like that at a stack of 14-17 rows ended the game. In the other three games, the
+player was faster (1.3-1.4 pieces per second against Normal's 1.0) and sent more (0.4-0.5 attack per piece
+against 0.2-0.4).
+
 Measured (headless, 64 paired games: each piece sequence from both sides):
 
 | Match | Result |
@@ -394,7 +432,9 @@ T-spin, attack, holes, T-slots, Cold Clear's evaluation). Training: imitation of
 your choice: Strong, T-spin specialist, 4-wide...) in games against Tetris and Puyo opponents, then self-play
 against itself, its current version, Tetris AIs and Puyo AIs (25%), with the teacher correcting a quarter of the
 positions; a candidate becomes a new version only when it beats the current one (55% of 48 games). Your recorded
-Tetris games can be learned from too. Bots play at Strong's pace.
+Tetris games can be learned from too. Bots play at Strong's pace. A bot picks at random among choices scoring within 0.02 of its best. For its first
+4 pieces the margin is 1.5, so two copies of one bot open differently. Before this, a bot played itself move for
+move in 25 of 25 games. With it, a bot scored 50% against itself without the opening variety (64 games).
 
 The first Tetris bot without search facts (one-ply features only) plateaued at a rating of 897, 0.25 attack per
 piece, losing to Tetris Normal. With search facts (feature set 2, the default) the imitation version alone rates
