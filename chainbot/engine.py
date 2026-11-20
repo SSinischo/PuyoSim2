@@ -549,7 +549,13 @@ class Match:
             from .tetris.rules import gauge_nuisance, VIS as TVIS, W as TW
             from .tetris import core as tcore
             per = max(1, int(self.trules.nuisance_per_line))
+            # their field as a Puyo player would read it: garbage rows up to the height of their stack, so
+            # Puyo AIs and bots see how close they are to the top
             o.opp_board = core.new_board()
+            hs0 = np.zeros(TW, np.int32)
+            tcore.heights(opp.board, hs0)
+            rows = min(VIS, int(round(int(hs0.max()) * VIS / TVIS)))
+            o.opp_board[:, :rows] = 6
             o.opp_pairs = o.pairs
             o.opp_pending = opp.queued() * per
             o.opp_score = opp.score

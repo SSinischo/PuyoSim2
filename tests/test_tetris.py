@@ -360,3 +360,23 @@ def test_tetris_bot_create_play_and_train(tmp_path):
     prog = store.read_progress(meta["id"])
     assert prog["status"] == "finished", prog.get("error")
     assert store.load_meta(meta["id"])["games"] >= 2
+
+
+def test_puyo_ai_against_tetris():
+    from dataclasses import replace
+    from chainbot.ai import search
+    from chainbot.ai.search import SearchAI, PRESETS
+    m = Match(kinds=["puyo", "tetris"], seed=1)
+    m.players[1].board[:10] = 0x1FF               # a 10-row Tetris stack
+    assert m.advance() == 0
+    o = m.observe(0)
+    assert o.opp_kind == "tetris" and o.opp_room == (20 - 10) * 4
+    assert (o.opp_board[:, :6] == 6).all() and not o.opp_board[:, 6:].any()    # read as 6 garbage rows
+    assert PRESETS["strong"].tetris_defence and not PRESETS["easy"].tetris_defence
+    plain = SearchAI(replace(PRESETS["strong"], tetris_defence=False)).start(o)
+    defend = SearchAI("strong").start(o)
+    for i, v in search.VS_TETRIS_WEIGHTS.items():
+        assert defend.wts[i] == v
+    assert defend.p.garbage_sim and not plain.p.garbage_sim
+    d = SearchAI(replace(PRESETS["normal"], tetris_defence=True)).decide(o)
+    assert d.move in __import__("chainbot.ai.base", fromlist=["legal_list"]).legal_list(o.board, o.pairs[0])

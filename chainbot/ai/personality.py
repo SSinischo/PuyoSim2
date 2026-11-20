@@ -110,6 +110,10 @@ PARAMS = [
     Param("garbage_sim", "See garbage landing", "Defence", "bool",
           tip="Let the incoming garbage fall on the boards it searches when it is due, so it sees when "
               "waiting gets its chain buried."),
+    Param("tetris_defence", "Against Tetris: build vertically", "Defence", "bool",
+          tip="Against a Tetris player (faster, many small attacks): build towers up the sides with the "
+              "edges higher than the centre, keep the spawn column well clear and see the garbage landing. "
+              "Building-style values you changed yourself are kept."),
     # -- building style: evaluation weights
     Param("w2", "Chain length value", "Building style", "float", 0, 600, 10,
           "Points per link of its potential chain: higher favours longer chains over bigger single links."),
@@ -237,6 +241,10 @@ BUILTINS = [
     Personality("builtin-gtr", "GTR Purist", "strong",
                 "Always builds towards a GTR in the bottom corner.",
                 dict(w13=90, w19=10), builtin=True),
+    Personality("builtin-tdefender", "Tetris Defender", "strong",
+                "Made for Tetris opponents: builds vertically up the sides, keeps the spawn column clear and "
+                "watches the rapid small attacks land, then answers with its chain.",
+                dict(tetris_defence=True, garbage_sim=True), builtin=True),
     Personality("builtin-marathon", "Marathon Builder", "builder",
                 "Very patient: grows the longest chain it can before firing.",
                 dict(width=64, depth=9, futures=8, crowd=70, grow_ratio=1.02, think_ms=600, w2=220),

@@ -40,6 +40,12 @@ WAIT_GAIN = 1.0         # under attack, keep building only if the expected later
 TETRIS_PIECE_FRAMES = 24
 TETRIS_ATTACK_PER_PIECE = 0.6
 NUISANCE_PER_LINE = 4
+# Defence against a falling-block (Tetris) player, who is faster and sends many small attacks: build
+# vertically (towers up the sides, edges higher than the centre, tall columns tolerated) and keep the spawn
+# column well clear, and let the garbage due fall on the searched boards. Applied when the opponent plays
+# Tetris and the preset's tetris_defence is on; a weight a personality has changed itself is kept.
+VS_TETRIS_WEIGHTS = {4: 4.0, 7: 40.0, 8: 0.0, 9: 20.0, 5: 2400.0}
+VS_TETRIS_PRESET = dict(garbage_sim=True)
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -74,6 +80,9 @@ class Preset:
     ac_caution: float = 0.0   # 0-1: treat the opponent's all-clear bonus as a threat to stay fire-ready for
     harass_min: int = 6       # smallest harassment worth sending (garbage)
     harass_max_chain: int = 3  # longest chain it fires as harassment
+    tetris_defence: bool = False  # against a Tetris opponent: vertical, spawn-safe building (VS_TETRIS_*).
+                                  # Measured with Strong: 53% -> 66% against Tetris Hard, 33% -> 35% against
+                                  # Tetris Strong (and games last ~40% longer); on from Normal up
 
     def to_dict(self):
         return asdict(self)
@@ -88,19 +97,19 @@ PRESETS = {p.key: p for p in [
            blunder=0.04, kill=False, crowd=50),
     Preset("normal", "Normal", "Sees all three pairs and waits for its moment, but searches shallowly and slips.",
            lookahead=3, width=6, depth=3, futures=0, think_ms=80, noise=600.0, blunder=0.08, crowd=46,
-           verify=True, resp_width=8, resp_samples=2),
+           verify=True, resp_width=8, resp_samples=2, tetris_defence=True),
     Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
            lookahead=3, width=12, depth=5, futures=2, think_ms=120, crowd=58, verify=True, noise=120.0,
-           resp_width=10, resp_samples=2),
+           resp_width=10, resp_samples=2, tetris_defence=True),
     Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
-           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True),
+           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True, tetris_defence=True),
     Preset("aggressive", "Aggressive", "Strong search that harasses with quick small chains.",
            lookahead=3, width=32, depth=6, futures=5, think_ms=250, fire_score=9000, harass=0.8,
-           grow_ratio=1.25, crowd=52, verify=True),
+           grow_ratio=1.25, crowd=52, verify=True, tetris_defence=True),
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
-           lookahead=3, width=48, depth=8, futures=6, think_ms=350, grow_ratio=1.04, crowd=68, verify=True),
+           lookahead=3, width=48, depth=8, futures=6, think_ms=350, grow_ratio=1.04, crowd=68, verify=True, tetris_defence=True),
     Preset("max", "Maximum", "Widest and deepest search; slow.",
-           lookahead=3, width=96, depth=9, futures=10, think_ms=900, grow_ratio=1.1, crowd=64, verify=True),
+           lookahead=3, width=96, depth=9, futures=10, think_ms=900, grow_ratio=1.1, crowd=64, verify=True, tetris_defence=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "max"]
 
@@ -170,6 +179,13 @@ class SearchSession(Session):
         self.o = obs
         self.rng = ai.rng
         self.wts = ai.weights
+        if self.p.tetris_defence and getattr(obs, "opp_kind", None) == "tetris":
+            self.p = replace(self.p, **VS_TETRIS_PRESET)
+            base = sc.default_weights()
+            self.wts = self.wts.copy()
+            for i, v in VS_TETRIS_WEIGHTS.items():
+                if self.wts[i] == base[i]:
+                    self.wts[i] = v
         self.max_futures = self.p.futures * (4 if deep else 1) if self.p.depth > self.p.lookahead else 0
         if deep and self.p.futures == 0:
             self.max_futures = 0

@@ -93,7 +93,10 @@ DEFAULT_OPTS = dict(
     # bootstrap games of the teacher against a mix of opponents (feature set 2), so its examples
     # include defending against quick attacks and answering bigger chains
     bootstrap_mix=(("planner", 0.4), ("strong", 0.15), ("hard", 0.1), ("easy", 0.1), ("rush", 0.1),
-                   ("rush3", 0.1), ("aggressive", 0.05)),
+                   ("rush3", 0.1), ("aggressive", 0.05), ("tsearch:hard", 0.06), ("tsearch:strong", 0.04)),
+    # share of self-play games against Tetris search AIs (falling blocks: fast, many small attacks), so the
+    # bot learns the defence against them (setting "tetris_opponents")
+    tetris_frac=0.1,
 )
 
 def fields(ns=S):
@@ -391,7 +394,8 @@ class Trainer:
             if opp is not None and seed % 2:
                 ags.reverse()
             learn = [ag is not opp for ag in ags]
-            m = Match(self.rules, seed=seed)
+            kinds = [getattr(ag, "game", "puyo") for ag in ags]
+            m = Match(self.rules, seed=seed, kinds=kinds)
             m.max_frames = self.o["max_frames"]
             rec = ([], [])
             while True:
@@ -402,6 +406,9 @@ class Trainer:
                     break
                 obs = m.observe(i)
                 d = ags[i].decide(obs, budget_ms=1e9)
+                if kinds[i] == "tetris":
+                    m.apply_tmove(i, d.move, getattr(ags[i], "delay_frames", 0))
+                    continue
                 if learn[i]:
                     st = fz.state(obs)
                     e = fz.expand(st, self._fact(obs, seed=seed + m.players[i].moves * 2 + i))
@@ -664,7 +671,8 @@ class Trainer:
             s.g = g
             s.specs = make_players(g)
             seed = int(seeds[g]) if seeds is not None else int(self.rng.integers(1, 1 << 30))
-            s.match = Match(self.rules, seed=seed)
+            s.kinds = ["tetris" if sp[0] == "tsearch" else "puyo" for sp in s.specs]
+            s.match = Match(self.rules, seed=seed, kinds=s.kinds)
             s.match.max_frames = self.o["max_frames"]
             s.rec = ([], [])
             return s
@@ -706,7 +714,7 @@ class Trainer:
                     continue
                 obs = s.match.observe(i)
                 spec = s.specs[i]
-                if spec[0] == "search":
+                if spec[0] in ("search", "tsearch"):
                     jobs.append((s, i, obs))
                 else:
                     key = (id(spec[1]), bool(record and spec[2]))
@@ -731,10 +739,16 @@ class Trainer:
             if jobs:
                 decs = list(self.pool.map(lambda j: j[0].specs[j[1]][1].decide(j[2]), jobs))
                 for (s, i, obs), d in zip(jobs, decs):
-                    s.match.apply_move(i, d.x, d.rot)
+                    if s.kinds[i] == "tetris":
+                        s.match.apply_tmove(i, d.move, getattr(s.specs[i][1], "delay_frames", 0))
+                    else:
+                        s.match.apply_move(i, d.x, d.rot)
         return results
 
     def _search_agent(self, key, full=False):
+        if key.startswith("tsearch:"):
+            from ..tetris.search import TetrisSearchAI
+            return TetrisSearchAI(key[8:], seed=int(self.rng.integers(1 << 30)))
         wf = PRESET_WEIGHTS.get(key)
         ag = SearchAI(TRAIN_PRESETS.get(key, key), seed=int(self.rng.integers(1 << 30)),
                       weights=wf() if wf else None)
@@ -780,6 +794,8 @@ class Trainer:
             return ("net", self.best_net, False)
         if key == "old":
             return ("net", self._old_net(), False)
+        if key.startswith("tsearch:"):
+            return ("tsearch", self._search_agent(key))
         return ("search", self._search_agent(key))
 
     def _note_result(self, key, score, rate=0.1):
@@ -814,12 +830,16 @@ class Trainer:
         mirror, harass = float(self.o["mirror_frac"]), float(self.o["harass_frac"])
         keys = {}
 
+        tetris = float(self.o.get("tetris_frac", 0.0)) if self.set.get("tetris_opponents", True) else 0.0
+
         def make(g):
             r = self.rng.random()
             if r < mirror:
                 return [me, me]
             if use_search and r < mirror + harass:
                 key = self._pick_opponent(list(HARASSERS))
+            elif use_search and r < mirror + harass + tetris:
+                key = self._pick_opponent(["tsearch:hard", "tsearch:strong"])
             else:
                 key = self._pick_opponent(pool)
             keys[g] = key

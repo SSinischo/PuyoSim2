@@ -10,7 +10,8 @@ from ..settings import CONTROLS, CONTROL_SLOTS, PLAY_ACTIONS
 
 LABELS = {a: label for a, label, _ in CONTROLS}
 ACTION_TIPS = {
-    "hard": "Works only when instant drop is allowed in Settings.",
+    "hard": "Tetris: hard drop. Puyo: works only when instant drop is allowed in Settings.",
+    "hold": "Tetris: put the piece in the hold box (once per piece), or swap it with the held one.",
     "toggle_trigger": "Outlines the chain that is ready to fire. The line under the field ends with how many\n"
                       "of the equally likely next pairs would fire the chain.",
     "hint": "Places your pair where the hint shows.",

@@ -721,6 +721,10 @@ class BotsPage(QWidget):
         self.keep_open = QCheckBox("Keep my opening style")
         self.selfplay = QCheckBox("Self-play")
         self.search_opp = QCheckBox("Search-AI opponents")
+        self.tetris_opp = QCheckBox("Tetris opponents")
+        self.tetris_opp.setToolTip("Puyo bots: include Tetris search AIs among practice opponents (about 10% of the\n"
+                                   "games) and in the first examples, so the bot learns to defend against\n"
+                                   "fast, frequent small attacks.")
         self.budget = QSpinBox()
         self.budget.setRange(16, 5_000_000)
         self.budget.setSingleStep(500)
@@ -766,7 +770,7 @@ class BotsPage(QWidget):
             learn_box.addWidget(w)
         practice_box = QVBoxLayout()
         practice_box.setSpacing(4)
-        for w in (self.selfplay, self.search_opp):
+        for w in (self.selfplay, self.search_opp, self.tetris_opp):
             practice_box.addWidget(w)
         mix_row = QHBoxLayout()
         mix_row.addWidget(self.mix, 1)
@@ -910,7 +914,7 @@ class BotsPage(QWidget):
         self.btn_stop.clicked.connect(self.stop_training)
         self.btn_rollback.clicked.connect(self.rollback)
         self.btn_reset.clicked.connect(self.reset_bot)
-        for w in (self.learn_user, self.learn_search, self.selfplay, self.search_opp, self.keep_open):
+        for w in (self.learn_user, self.learn_search, self.selfplay, self.search_opp, self.keep_open, self.tetris_opp):
             w.toggled.connect(self.save_settings)
         self.budget.valueChanged.connect(self.save_settings)
         self.mix.valueChanged.connect(self.save_settings)
@@ -974,7 +978,7 @@ class BotsPage(QWidget):
         self.arch.setText(f"{meta['arch']['channels']} ch × {meta['arch']['blocks']} blocks · "
                           + ("Tetris, placement facts" if tetris else
                              "search + survival facts" if feat >= 3 else "search facts" if facts else "own lookahead"))
-        for w in (self.play_mode, self.keep_open):
+        for w in (self.play_mode, self.keep_open, self.tetris_opp):
             w.setVisible(not tetris)
         lab = self.setup_form.labelForField(self.play_mode)
         if lab is not None:
@@ -994,6 +998,7 @@ class BotsPage(QWidget):
         self.learn_search.setChecked(bool(st["learn_search"]))
         self.selfplay.setChecked(bool(st["selfplay"]))
         self.search_opp.setChecked(bool(st["search_opponents"]))
+        self.tetris_opp.setChecked(bool(st.get("tetris_opponents", True)))
         self.keep_open.setChecked(bool(st["keep_opening"]))
         self.mix.setValue(int(round(float(st["user_mix"]) * 100)))
         if facts:
@@ -1039,6 +1044,7 @@ class BotsPage(QWidget):
         vals = dict(budget_games=self.budget.value(), learn_user=self.learn_user.isChecked(),
                     learn_search=self.learn_search.isChecked(), selfplay=self.selfplay.isChecked(),
                     search_opponents=self.search_opp.isChecked(), keep_opening=self.keep_open.isChecked(),
+                    tetris_opponents=self.tetris_opp.isChecked(),
                     user_mix=self.mix.value() / 100.0, play_mode=self.play_mode.currentData())
         if self._meta is not None and self._meta.get("game") == "tetris":
             vals["teacher"] = self.teacher.currentData()

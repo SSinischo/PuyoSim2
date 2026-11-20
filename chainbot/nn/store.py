@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = dict(
     learn_search=True,      # stage 3 bootstrap: learn from search-AI games
     selfplay=True,          # stage 2
     search_opponents=True,  # include search-AI presets as self-play opponents
+    tetris_opponents=True,  # Puyo bots: include Tetris search AIs among practice opponents
 )
 
 

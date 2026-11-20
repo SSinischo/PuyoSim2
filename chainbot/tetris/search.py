@@ -276,6 +276,7 @@ class TSearchSession(Session):
             self.acc = vals
             self.n_runs = 1
             self.plan = plan
+            self.plans = {plan[0]: plan[:len(self.pieces)]} if plan else {}
             self.reached = reached
         else:
             ext = self._sample_extension()
@@ -285,6 +286,9 @@ class TSearchSession(Session):
             if len(moves) == len(self.first) and all(a == b for a, b in zip(moves, self.first)):
                 self.acc = self.acc + vals
                 self.n_runs += 1
+                # the best line under each first move, over the known pieces only (the sampled ones are guesses)
+                if plan and plan[0] not in self.plans:
+                    self.plans[plan[0]] = plan[:len(self.pieces)]
         self.stage += 1
         self._decide()
         return self.stage <= self.futures
@@ -322,7 +326,10 @@ class TSearchSession(Session):
             intent = "survive" if (int(hs.max()) >= 12 or inc >= 4) else "build"
         elif int(hs.max()) >= 14:
             intent = "survive"
-        plan = self.plan if (self.plan and self.plan[0] == mv) else [mv]
+        if self.plan and self.plan[0] == mv:
+            plan = self.plan[:len(self.pieces)]
+        else:
+            plan = self.plans.get(mv) or [mv]
         if not note:
             bits = []
             c = describe_clear(dict(lines=lines, spin=spin, b2b=bool(o.b2b and (lines == 4 or spin != TS_NONE)),

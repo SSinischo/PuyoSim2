@@ -362,9 +362,19 @@ Against Puyo, pace decides the match: Puyo Strong scored 19%, 69% and 88% agains
 1.9, 1.4 and 1.1 pieces per second. Without a pace limit (4 pieces per second) the Tetris AI won every game, and
 no Puyo strategy tried (harassment, earlier firing, letting the garbage fall on its searched boards, Aggressive)
 changed that; under Tsu rules every small Tetris attack falls after the next pair, and a Puyo AI placing under one
-pair a second cannot build fast enough. The Puyo AI knows a Tetris opponent: the nuisance that tops it out comes
-from the room left in its field, and while a chain resolves it expects the Tetris player to cancel about 0.6 lines
-per piece.
+pair a second cannot build fast enough. In high-level play Tetris should beat Puyo more often than not, mostly on
+speed, and it does here at Strong's pace.
+
+The Puyo AI knows a Tetris opponent: the nuisance that tops it out comes from the room left in its field, and while
+a chain resolves it expects the Tetris player to cancel about 0.6 lines per piece. Against Tetris the Puyo levels
+from Normal up also switch to the defence players use against Tetris ("Against Tetris: build vertically" in the
+personality editor, `Preset.tetris_defence`): towers up the sides with the edges higher than the centre, tall
+columns tolerated, the spawn column kept well clear, and the rapid small attacks dropped onto the boards it
+searches. Puyo Strong with it: 66% against Tetris Hard (53% without), 35% against Tetris Strong (33%), games about
+40% longer. Without seeing the garbage land the vertical build alone was worse (27%), and taller towers did not
+help (27%). The built-in "Tetris Defender" personality uses it. A Tetris opponent's field reaches Puyo AIs and
+bots as garbage rows up to the height of its stack, and Puyo bots practise against Tetris AIs (10% of their games
+and their first examples, setting "Tetris opponents"), with a teacher that defends this way.
 
 **Personalities.** AI Personalities > Tetris: the same editor as for Puyo, over a Tetris level or style: search
 width, pieces searched, sampled futures, hold, reaction time, mistakes, and the value of every kind of clear,

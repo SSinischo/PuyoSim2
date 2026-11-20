@@ -43,6 +43,9 @@ improving for a few seconds (Settings: "Hints keep improving for").</p>
 +). The line under the field gives the chain length, its score, the blobs it needs and how many of the equally
 likely next pairs would fire it.</p>
 <p><b>Play suggestion</b> places your pair where the hint shows.</p>
+<p><b>Playing Tetris:</b> hints come from a Tetris AI (Hints from); the dashed outline shows where it would put
+the piece (holding first if the plan says so), numbered through the queue with plan preview on. The faint outline
+under your piece is where it would land. The chain trigger view is for Puyo only.</p>
 """
 
 ANALYSIS_HELP = """
