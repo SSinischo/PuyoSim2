@@ -29,7 +29,10 @@ W_WIDE_INSIDE = W_SOFTDROP + 2        # per cell inside the wide well beyond a 3
 W_TST_SHAPE = W_SOFTDROP + 3          # per line a T-spin triple structure on the field would clear
 W_WASTED_STRICT = W_SOFTDROP + 4      # > 0: a T that clears no lines is wasted even when it spins
 W_WIDE_TARGET = W_SOFTDROP + 5        # wide-well rows count up to this many (0 = 16): the build target
-N_WEIGHTS = W_SOFTDROP + 6
+W_OPENER = W_SOFTDROP + 6             # per placement that keeps the field fitting an opener (openers.py)
+W_OPENER_SET = W_SOFTDROP + 7         # which openers: 0 = all, else a bit per opener index
+N_WEIGHTS = W_SOFTDROP + 8
+OP_BITS = 63                          # opener templates per mask word
 TOP_HALF = 10
 TOP_QUARTER = 15
 
@@ -308,16 +311,68 @@ def direct_drop(b, piece, rot, x, y, spin, sx, sy):
 
 
 @njit(**JIT)
+def opener_mask(b, op_allow, op_req, op_id, opset, fresh, out):
+    """out: a bit per opener template the field fits so far (every filled cell allowed; its required cells
+    may still be missing), limited to the openers in opset (0 = all). First-bag templates (nothing
+    required) count only on a fresh field (no line cleared yet). Returns True if any."""
+    oph = op_allow.shape[1]
+    for i in range(out.shape[0]):
+        out[i] = 0
+    for y in range(oph, b.shape[0]):
+        if b[y] != 0:
+            return False
+    found = False
+    for t in range(op_allow.shape[0]):
+        if opset != 0 and ((opset >> op_id[t]) & 1) == 0:
+            continue
+        if not fresh:
+            free = True
+            for y in range(oph):
+                if op_req[t, y] != 0:
+                    free = False
+                    break
+            if free:
+                continue
+        ok = True
+        for y in range(oph):
+            if (b[y] & ~op_allow[t, y]) != 0:
+                ok = False
+                break
+        if ok:
+            out[t // OP_BITS] |= np.int64(1) << np.int64(t % OP_BITS)
+            found = True
+    return found
+
+
+@njit(**JIT)
 def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming, ghole, params, w, width,
                 depth, use_hold, minis, noise, seed,
-                first_x, first_y, first_r, first_s, first_h, first_val, first_n, plan, result):
+                first_x, first_y, first_r, first_s, first_h, first_val, first_n, plan, result,
+                op_allow, op_req, op_id, fresh0):
     """Beam search over the known pieces. pieces[0] is the current piece, pieces[1:] the queue.
     incoming: ready garbage lines that rise after the first placement unless cancelled (hole column
     ghole). Fills the first-move arrays (every legal first move with the best value found under it),
     plan[depth, 5] (the best line: hold, x, y, rot, spin) and result = [best first-move index,
-    depth reached, lines of the best first move, spin, attack, pc]."""
+    depth reached, lines of the best first move, spin, attack, pc].
+    op_allow / op_req / op_id: the opener templates (openers.py); each placement that keeps the field
+    fitting one of them (with its required cells filled) earns w[W_OPENER]."""
     np.random.seed(seed)
     maxc = width * 2 * MAX_PLACEMENTS
+    # opener templates: a mask of the ones each node's field still fits
+    nwd = (op_allow.shape[0] + OP_BITS - 1) // OP_BITS
+    op_on = w[W_OPENER] != 0.0 and nwd > 0
+    opset = np.int64(w[W_OPENER_SET]) if op_on else np.int64(0)
+    oph = op_allow.shape[1]
+    nw2 = max(nwd, 1)
+    root = np.zeros(nw2, np.int64)
+    if op_on and not opener_mask(board, op_allow, op_req, op_id, opset, fresh0, root):
+        op_on = False                          # the field already fits no opener
+    cmask = np.zeros((width if op_on else 1, nw2), np.int64)
+    kmask = np.zeros((maxc if op_on else 1, nw2), np.int64)
+    if op_on:
+        cmask[0, :] = root
+    pcx = np.zeros(4, np.int32)
+    pcy = np.zeros(4, np.int32)
     # node storage (two layers)
     cb = np.zeros((width, H), np.uint16)
     chold = np.zeros(width, np.int32)
@@ -422,6 +477,55 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     diff_b2b = aout[5] == 1 and cb2b[ni] == 1
                     cg = params[4 + min(ncombo, 31)] if (lines > 0 and ncombo > 0) else 0
                     rw = reward(w, lines, ps[j], pp, pc, cg, att, diff_b2b)
+                    # openers: the placement keeps the field inside a template the parent fitted
+                    if op_on:
+                        for wd in range(nwd):
+                            kmask[nk, wd] = 0
+                        live = False
+                        for wd in range(nwd):
+                            if cmask[ni, wd] != 0:
+                                live = True
+                        if live:
+                            for c in range(4):
+                                pcx[c] = px[j] + CELLS[pp, pr[j], c, 0]
+                                pcy[c] = py[j] + CELLS[pp, pr[j], c, 1]
+                            credit = False
+                            for wd in range(nwd):
+                                m = cmask[ni, wd]
+                                if m == 0:
+                                    continue
+                                for bt in range(OP_BITS):
+                                    if ((m >> np.int64(bt)) & 1) == 0:
+                                        continue
+                                    t = wd * OP_BITS + bt
+                                    inside = True
+                                    for c in range(4):
+                                        if pcy[c] >= oph or ((op_allow[t, pcy[c]] >> pcx[c]) & 1) == 0:
+                                            inside = False
+                                            break
+                                    if not inside:
+                                        continue
+                                    if lines == 0:
+                                        kmask[nk, wd] |= np.int64(1) << np.int64(bt)
+                                    if not credit:
+                                        full = True
+                                        for y in range(oph):
+                                            rq = op_req[t, y]
+                                            if rq == 0:
+                                                continue
+                                            row = np.int64(cb[ni, y])
+                                            for c in range(4):
+                                                if pcy[c] == y:
+                                                    row |= np.int64(1) << np.int64(pcx[c])
+                                            if (row & rq) != rq:
+                                                full = False
+                                                break
+                                        if full:
+                                            credit = True
+                            if credit:
+                                rw += w[W_OPENER]
+                            if lines > 0:
+                                opener_mask(tmp, op_allow, op_req, op_id, opset, False, kmask[nk])
                     # placements a hard drop cannot reach cost time (soft drop, tucks, spins)
                     if timed and not direct_drop(cb[ni], pp, pr[j], px[j], py[j], ps[j], sp0[0], sp0[1]):
                         rw += w[W_SOFTDROP_BASE] + w[W_SOFTDROP] * max(0, sp0[1] - py[j])
@@ -429,6 +533,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     # garbage due rises after the first placement, minus what this one cancels
                     if d == 0 and incoming > 0:
                         g = incoming - (att if lines > 0 else 0)
+                        if g > 0 and op_on:
+                            for wd in range(nwd):
+                                kmask[nk, wd] = 0          # garbage under the field: no opener fits
                         if g > 0:
                             if g < incoming:
                                 rw += w[W_GARBAGE_CANCEL] * (incoming - g)
@@ -514,6 +621,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
             cq[t] = kq[c]
             cacc[t] = kacc[c]
             cfirst[t] = kfirst[c]
+            if op_on:
+                for wd in range(nwd):
+                    cmask[t, wd] = kmask[c, wd]
         for t in range(keep):
             for dd in range(16):
                 for e in range(5):

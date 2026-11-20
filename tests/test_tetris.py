@@ -457,3 +457,60 @@ def test_equal_ais_do_not_mirror_each_other():
         m.apply_tmove(i, mv)
     n = min(len(moves[0]), len(moves[1]))
     assert moves[0][:n] != moves[1][:n]
+
+
+# ----------------------------------------------------------------------------- openers
+def test_fumen_decodes_the_tki_board():
+    from chainbot.tetris.fumen import decode
+    pages = decode("v115@Ehg0BeglBeBtAeQ4i0glCeBtR4RphlAezhQ4RpJeAg?H")    # four.lol, TKI
+    assert pages[0].placed == ["LL.IIIISOO", "L...ZZSSOO", "L..ZZ.SJJJ", ".......J.."]
+
+
+def _bits(rows):
+    b = np.zeros(H, np.uint16)
+    for y, r in enumerate(rows):
+        b[y] = sum(1 << x for x, c in enumerate(r) if c != ".")
+    return b
+
+
+def test_opener_templates_fit_the_named_board_only_when_fresh():
+    from chainbot.tetris import openers as op
+    assert op.N_TEMPLATES > 100 and "TKI" in op.NAMES and "DT Cannon" in op.NAMES
+    tki = _bits(["LL.IIIISOO", "L...ZZSSOO", "L..ZZ.SJJJ", ".......J.."])
+    assert "TKI" in op.fits(tki)
+    mirrored = np.array([int(f"{int(v):010b}"[::-1], 2) for v in tki], np.uint16)
+    assert "TKI" in op.fits(mirrored)
+    small = _bits(["OO........", "OO........"])
+    assert len(op.fits(small)) > len(op.fits(small, fresh_field=False))   # first-bag shapes need a fresh field
+    messy = tki.copy()
+    messy[4] = 0b1111111110                                       # a near-full row on top of the stack
+    assert op.fits(messy) == []
+
+
+def test_search_with_the_opener_weight_builds_a_named_opener():
+    from dataclasses import replace
+    from chainbot.tetris.search import TetrisSearchAI, PRESETS
+    from chainbot.tetris import openers as op
+    built = 0
+    for seed in range(3):
+        p = PRESETS["strong"]
+        ai = TetrisSearchAI(replace(p, weights=dict(p.weights, opener=300.0)), seed=seed)
+        m = Match(kinds=["tetris"], seed=40 + seed)
+        for _ in range(7):
+            i = m.advance()
+            m.apply_tmove(i, ai.decide(m.observe(i), 3000).move)
+        pl = m.players[0]
+        fresh = sum(bin(int(v)).count("1") for v in pl.board) == 4 * int(pl.moves)
+        built += bool(op.fits(pl.board, fresh_field=fresh))
+    assert built >= 2
+
+
+def test_personality_opener_choice_sets_the_weights():
+    from chainbot.tetris import tpersonality as tp, openers as op
+    from chainbot.tetris.search import WEIGHT_NAMES
+    k_on, k_set = WEIGHT_NAMES.index("opener"), WEIGHT_NAMES.index("opener_set")
+    for base in ("strong", "normal"):                       # a level with openers and one without
+        w = tp.Personality("x", "x", base, values={"opener": "DT Cannon"}).agent().w
+        assert w[k_on] > 0 and int(w[k_set]) == 1 << op.NAMES.index("DT Cannon")
+        assert tp.Personality("y", "y", base, values={"opener": "off"}).agent().w[k_on] == 0
+    assert tp.default_value("strong", "opener") == "all" and tp.default_value("normal", "opener") == "off"

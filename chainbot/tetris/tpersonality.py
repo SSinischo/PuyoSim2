@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
 from .search import PRESETS, PRESET_ORDER, TPreset, TetrisSearchAI, WEIGHT_NAMES, weight_vector  # noqa: F401
+from . import openers as topen
 
 SPEC = "tcustom"
 GAME = "tetris"
@@ -30,6 +31,7 @@ class Param:
     step: float = 1.0
     tip: str = ""
     suffix: str = ""
+    options: tuple = ()     # kind "choice": ((value, label), ...)
 
     @property
     def weight(self) -> str | None:
@@ -81,6 +83,13 @@ PARAMS = [
           "Added per row the piece must be soft-dropped. Higher (more negative) keeps it hard-dropping."),
     Param("w:clear1", "Singles", "Attack", "float", -400, 200, 5,
           "Value of a plain single (negative: avoid wasting lines)."),
+    Param("opener", "Opener", "Stacking", "choice",
+          tip="Named openers it builds from the first bag on (boards from four.lol and the Hard Drop wiki): "
+              "'Any' builds whichever the pieces suit.",
+          options=(("off", "None"), ("all", "Any (whichever the bag suits)"))
+          + tuple((n, f"{n} - {a}") for n, a in zip(topen.NAMES, topen.ABOUT))),
+    Param("w:opener", "Opener strength", "Stacking", "float", 0, 1000, 10,
+          "Value of each placement that keeps the field on one of the opener's boards."),
     Param("w:tslot2", "T-spin double setups", "Stacking", "float", 0, 800, 10,
           "Value of a T-spin double slot on the field while a T is coming."),
     Param("w:tslot3", "T-spin triple setups", "Stacking", "float", 0, 1200, 10,
@@ -146,7 +155,7 @@ class Personality:
         kw = {}
         for k, v in self.values.items():
             prm = PARAM_BY_KEY.get(k)
-            if prm is None or prm.weight is not None:
+            if prm is None or prm.weight is not None or prm.kind == "choice":
                 continue
             kw[k] = bool(v) if prm.kind == "bool" else (int(round(v)) if prm.kind == "int" else float(v))
         return replace(p, key=f"{SPEC}:{self.id}", label=self.name, about=self.about or p.about, **kw)
@@ -157,6 +166,14 @@ class Personality:
             prm = PARAM_BY_KEY.get(k)
             if prm is not None and prm.weight is not None:
                 out[prm.weight] = float(v)
+        if "opener" in self.values:
+            v = self.values["opener"]
+            if v == "off":
+                out["opener"] = 0.0
+            else:
+                out["opener_set"] = 0.0 if v == "all" else topen.set_mask([v])
+                if float(out.get("opener", default_value(self.base, "w:opener"))) <= 0:
+                    out["opener"] = OPENER_DEFAULT
         return out
 
     def agent(self, seed=None) -> TetrisSearchAI:
@@ -174,9 +191,19 @@ class Personality:
                    about=str(d.get("about") or ""), values=vals)
 
 
+OPENER_DEFAULT = 150.0      # opener strength when a personality turns openers on over a level without them
+
+
 def default_value(base, key):
     prm = PARAM_BY_KEY[key]
     p = PRESETS.get(base, PRESETS["strong"])
+    if key == "opener":
+        w = weight_vector(p.weights, p.style)
+        if w[WEIGHT_NAMES.index("opener")] <= 0:
+            return "off"
+        m = int(w[WEIGHT_NAMES.index("opener_set")])
+        ks = [k for k in range(len(topen.NAMES)) if (m >> k) & 1]
+        return "all" if m == 0 else (topen.NAMES[ks[0]] if len(ks) == 1 else "all")
     if prm.weight is not None:
         w = weight_vector(p.weights, p.style)
         return float(w[WEIGHT_NAMES.index(prm.weight)])

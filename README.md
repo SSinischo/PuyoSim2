@@ -370,10 +370,45 @@ it searches. Time counts too: a placement a hard drop cannot reach (a soft drop,
 a little per row soft-dropped, and a T that clears nothing is wasted even when it twists in (a mini T-spin that
 clears no lines only loses time). That alone made Strong beat its previous self 62% (64 games). Maximum adds sampled pieces beyond the queue, using what is left of the current 7-bag. Presets:
 Beginner, Easy, Normal, Hard, Strong, Maximum, and Strong's search with a style: T-spin specialist, Tetris stacker,
-4-wide combo, Perfect-clear hunter, Aggressive, Defensive. Each level has a reaction time per piece that sets its
+4-wide combo, Perfect-clear hunter, Aggressive, Defensive, and Opener master (see Openers below). Each level has a reaction time per piece that sets its
 pace: Hard plays at about the measured top human's 1.5 pieces per second, Strong about 1.9; Settings > Tetris
 > "AI piece delay" slows every Tetris AI further. AIs steer with real inputs (hold, kicks, soft drop into spin
 slots, hard drop), re-planned before every press.
+
+**Openers** (`chainbot/tetris/openers.py`, `openers.json`). The AIs know 21 named openers and their continuations,
+taken from the boards the community guides publish:
+
+- **four.lol:** TKI (Fonzie, flat-top and castle-top continuations), DT Cannon, PCO, Hachispin, MKO, C-Spin, BT
+  Cannon, Mr. T-Spin's STD (with the Nosomi Cannon variant), Albatross, Gamushiro, New DT Cannon, Sailboat, SD PC,
+  TT PC, Black Tea Cannon and Viper. These are decoded from the site's fumen codes (`tetris/fumen.py`).
+- **Hard Drop wiki:** Ajanba TSD, Pokemino's STD, Number One, Pelican and Hummingbird. These are read cell by cell
+  from the wiki's diagrams.
+
+`tools/build_tetris_openers.py` downloads and rebuilds the data. The pages that show an opener over garbage or in
+the middle of a game are left out.
+
+Each board is one stage of an opener. Its grey cells are what the earlier bags left, and they must already be on the
+field. Its coloured cells are what the stage may add. A board drawn with lines about to clear loses the T that
+clears them, so it shows the setup before the spin. Boards are mirrored. A board another board of the same opener
+covers is dropped, and so is a board that adds more than 44 cells at once. That leaves 590 templates.
+
+A first-bag board counts only while nothing has been cleared yet. After that, only continuation boards count, and
+those require the earlier cells. In the search, every placement that keeps the field on one of an opener's boards
+earns the "opener" weight. So the AI builds whichever opener its first bags suit, follows that opener's
+continuations, and drops it as soon as garbage, a misdrop or an unsuitable bag takes the field off every board.
+The analysis note names the opener ("opener: TKI").
+
+Hard, Strong and the T-spin specialist use all 21 openers. The Perfect-clear hunter uses PCO only. **Opener
+master** follows them hardest (weight 1,000 against 250). In the personality editor you can turn the openers off,
+choose any of them, or pin one opener, and set their strength.
+
+Measured against the same level without openers (128 games): Strong 50.8% (at other strengths: 49.2% at 100,
+51.6% at 500), Hard 51.6%, T-spin specialist 53.9%. With 64 games: Perfect-clear hunter (PCO) 50%, Maximum 46.9%,
+so Maximum has none. Openers change how the AI opens rather than how strong it is, because Strong's own search
+already finds a T-spin double from the first bag. In 28 solo games with openers, Strong built a named opener every
+time and was still on a continuation board at piece 14 in 27. Without them it managed 18 and 12 games, mostly a
+TKI-like shape it reaches by chance. The openers it builds most are TKI, MKO, Albatross, DT Cannon and BT Cannon,
+the ones that suit the most bags.
 
 Two copies of one AI do not mirror each other. Placements within 0.5% of the best value are equal and one is
 picked at random. Strong with this beat Strong without it 55% (128 games), and Normal scored 45% (128 games,
@@ -467,7 +502,8 @@ benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearc
 | `chainbot/session.py` | a running game without GUI: input, AI control, hints, undo, pause, recording |
 | `chainbot/ai/` | search AI, input controller, agent interface |
 | `chainbot/nn/` | neural bots and training |
-| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities |
+| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`) |
+| `tools/` | headless training, benchmarks, Tetris evaluation tuning, `build_tetris_openers.py` |
 | `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
 
@@ -499,8 +535,8 @@ the compiled kernel against its plain-Python form and the headless simulator aga
   played even against their previous selves (48%, 51% over 128 games). The search-preset table
   above was measured with the earlier, faster timing.
 - The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).
-- Tetris: the AIs know no opening book (TKI, DT cannon, the PC opener); T-spin setups come from the evaluation
-  and the queue search. The 4-wide style now builds a real centre 4-wide (sides to 15 rows, then
+- Tetris openers are boards, not move sequences. The AI is rewarded for staying on an opener's board but finds the
+  placements itself, and the 4-wide openings (Hard Drop draws them over a stack in grey) are not included. The 4-wide style now builds a real centre 4-wide (sides to 15 rows, then
   combos of ~10) and beats Easy and Normal, but still loses to Strong (16%): garbage arriving during the build is
   its weakness. The T-spin specialist credits triple setups only in a column open from above and recognises a
   complete triple slot; crediting triple structures while they were built gave 1.2-1.5 triples a game but lost

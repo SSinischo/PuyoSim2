@@ -11,6 +11,7 @@ import numpy as np
 from ..ai.base import Agent, Session
 from . import core as tc
 from . import search_core as sc
+from . import openers as topen
 from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
 from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES
 
@@ -22,7 +23,7 @@ WEIGHT_NAMES = [
     "tspin3", "mini1", "mini2", "perfect_clear", "b2b_clear", "combo_garbage", "wasted_t", "attack",
     "wide_well", "wide_col", "wide_width", "death", "garbage_cancel",
 ] + [f"well_col{x}" for x in range(W)] + ["softdrop", "softdrop_base", "wide_inside", "tst_shape", "wasted_t_strict",
-                                          "wide_target"]
+                                          "wide_target", "opener", "opener_set"]
 assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
@@ -41,6 +42,9 @@ DEFAULT_WEIGHTS = dict(
     # time: a placement a hard drop cannot reach (soft drop, tuck, spin) costs this much plus this per row
     # soft-dropped, and a T that clears nothing is wasted even when it twists in (mini T-spin zero)
     softdrop=-3, softdrop_base=-30, wasted_t_strict=1, wide_inside=0, tst_shape=0, wide_target=0,
+    # openers (openers.py): value of each placement that keeps the field fitting a named opener's board,
+    # and which openers (0 = all of them, else a bit per opener)
+    opener=0, opener_set=0,
 )
 
 # playing styles: overrides of the default weights
@@ -74,6 +78,16 @@ def weight_vector(overrides=None, style="standard") -> np.ndarray:
     d.update(STYLES.get(style, {}))
     d.update(overrides or {})
     return np.array([float(d.get(n, 0.0)) for n in WEIGHT_NAMES], dtype=np.float64)
+
+
+# openers (openers.py): Hard, Strong and the T-spin specialist build the named openers their first bags suit
+# (each placement that keeps the field on an opener's board is worth OPENERS_ON). Against themselves without
+# them (128 games): Strong 50.8% (100: 49.2%, 500: 51.6%), Hard 51.6%, T-spin specialist 53.9%; the
+# Perfect-clear hunter, with PCO only, 50% (64); Maximum 46.9% (64), so it keeps none. They change how it
+# opens, not how strong it is: with them Strong builds a named opener in 28 of 28 solo games and is still on
+# one of its continuation boards at piece 14 in 27 (without: 18 and 12, mostly by chance a TKI shape)
+OPENERS_ON = 250.0
+OPENER_VALUE = 1000.0     # the Opener master level: follows the openers further
 
 
 @dataclass
@@ -110,21 +124,27 @@ PRESETS = {p.key: p for p in [
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=32),
     TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins, at a top human's pace "
-            "(~1.5 pieces/s).", width=40, depth=5, think_ms=150, delay=24),
-    TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears.",
-            width=96, depth=6, think_ms=300, delay=16),
+            "(~1.5 pieces/s).", width=40, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON)),
+    TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears, "
+            "and the named openers.", width=96, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON)),
     TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
-            "back-to-back.", width=96, depth=6, think_ms=300, delay=16, style="tspin"),
+            "back-to-back.", width=96, depth=6, think_ms=300, delay=16, style="tspin",
+            weights=dict(opener=OPENERS_ON)),
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
             "Tetrises.", width=96, depth=6, think_ms=300, delay=16, style="tetris"),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
             "combos down it.", width=96, depth=6, think_ms=300, delay=16, style="fourwide"),
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
-            "clears (10 lines against Tetris).", width=128, depth=6, think_ms=350, delay=16, style="pc"),
+            "clears (10 lines against Tetris), opening with the PC opener.", width=128, depth=6, think_ms=350,
+            delay=16, style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
+                                                if "PCO" in topen.NAMES else 0.0)),
     TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=96, depth=6,
             think_ms=300, delay=16, style="aggressive"),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
             width=96, depth=6, think_ms=300, delay=16, style="defensive"),
+    TPreset("openers", "Opener master", "Strong search that opens with the named openers its first bags suit "
+            "(TKI, DT Cannon, PCO, MKO, Albatross and 16 more, from four.lol and the Hard Drop wiki) and follows "
+            "their continuations.", width=96, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE)),
     TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
             "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
             "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
@@ -133,7 +153,7 @@ PRESETS = {p.key: p for p in [
             width=160, depth=6, futures=4, extend=2, think_ms=900, delay=10),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
-                "defensive", "max", "replay"]
+                "defensive", "openers", "max", "replay"]
 
 INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
 
@@ -245,7 +265,8 @@ def run_beam(o, pieces, depth, width, w, params=None, use_hold=True, noise=0.0, 
     sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
                    bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), params,
                    w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(noise),
-                   int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res)
+                   int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res, topen.ALLOW, topen.REQ, topen.IDS,
+                   topen.fresh(o))
     n = int(fn[0])
     moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
     pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])
@@ -380,6 +401,13 @@ class TSearchSession(Session):
             ts = 3 if (tst_ == 3 or tsto_ == 3) else tsd_
             if ts >= 2:
                 bits.append(f"leaves a T-spin {'double' if ts == 2 else 'triple'} slot")
+            ow = self.ai.w
+            if ow[sc.W_OPENER] > 0:
+                oset = int(ow[sc.W_OPENER_SET])
+                names = [n for k, n in enumerate(topen.NAMES) if oset == 0 or (oset >> k) & 1]
+                op = topen.describe(b, names, fresh_field=topen.fresh(o) and not lines)
+                if op:
+                    bits.append(f"opener: {op}")
             if len(plan) > 1:
                 follow = [simulate_plan_text(o, plan)]
                 bits += [f for f in follow if f]
