@@ -1,0 +1,96 @@
+{
+ "id": "tetris-allrounder-b3e30c",
+ "name": "Tetris Allrounder",
+ "created": 1795136333.4415755,
+ "arch": {
+  "channels": 48,
+  "blocks": 4,
+  "game": "tetris",
+  "feat": 2,
+  "fact_preset": "strong"
+ },
+ "game": "tetris",
+ "settings": {
+  "budget_games": 1500,
+  "user_mix": 0.3,
+  "keep_opening": true,
+  "play_mode": "balanced",
+  "learn_user": true,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true,
+  "tetris_opponents": true,
+  "teacher": "strong",
+  "pvt_share": 0.25
+ },
+ "best": 2,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795136333.456317,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795137037.9683712,
+   "games": 0,
+   "steps": 2798,
+   "rating": 1410.84247328756,
+   "note": "beat v1 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 21.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 9.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
+  }
+ ],
+ "games": 576,
+ "steps": 6848,
+ "rating": 1410.84247328756,
+ "ladder": 1511.5014403811315,
+ "presets": {
+  "t:easy": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:normal": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:hard": {
+   "w": 21.0,
+   "n": 24
+  },
+  "t:strong": {
+   "w": 9.0,
+   "n": 24
+  }
+ },
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795139935.3420947,
+ "vs_prev": {
+  "wr": 1.0,
+  "games": 48
+ }
+}

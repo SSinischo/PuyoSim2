@@ -1,0 +1,124 @@
+{
+ "id": "t-spin-bot-94ff9b",
+ "name": "T-Spin Bot",
+ "created": 1795140016.2955341,
+ "arch": {
+  "channels": 48,
+  "blocks": 4,
+  "game": "tetris",
+  "feat": 2,
+  "fact_preset": "strong"
+ },
+ "game": "tetris",
+ "settings": {
+  "budget_games": 400,
+  "user_mix": 0.3,
+  "keep_opening": true,
+  "play_mode": "balanced",
+  "learn_user": true,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true,
+  "tetris_opponents": true,
+  "teacher": "tspin",
+  "pvt_share": 0.25
+ },
+ "best": 3,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795140016.3085616,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795140738.377435,
+   "games": 0,
+   "steps": 2911,
+   "rating": 1410.84247328756,
+   "note": "beat v1 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 21.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 9.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
+  },
+  {
+   "v": 3,
+   "time": 1795141252.863683,
+   "games": 96,
+   "steps": 3586,
+   "rating": 1410.84247328756,
+   "note": "beat v2 60% over 48 games",
+   "ladder": 1584.9591991595823,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 21.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 9.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 0.6041666666666666
+  }
+ ],
+ "games": 416,
+ "steps": 5836,
+ "rating": 1410.84247328756,
+ "ladder": 1584.9591991595823,
+ "presets": {
+  "t:easy": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:normal": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:hard": {
+   "w": 21.0,
+   "n": 24
+  },
+  "t:strong": {
+   "w": 9.0,
+   "n": 24
+  }
+ },
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795142860.272319,
+ "vs_prev": {
+  "wr": 0.6041666666666666,
+  "games": 48
+ }
+}

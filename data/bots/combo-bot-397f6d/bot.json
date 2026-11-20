@@ -1,0 +1,47 @@
+{
+ "id": "combo-bot-397f6d",
+ "name": "Combo Bot",
+ "created": 1795142863.133844,
+ "arch": {
+  "channels": 48,
+  "blocks": 4,
+  "game": "tetris",
+  "feat": 2,
+  "fact_preset": "strong"
+ },
+ "game": "tetris",
+ "settings": {
+  "budget_games": 400,
+  "user_mix": 0.3,
+  "keep_opening": true,
+  "play_mode": "balanced",
+  "learn_user": true,
+  "learn_search": true,
+  "selfplay": true,
+  "search_opponents": true,
+  "tetris_opponents": true,
+  "teacher": "fourwide",
+  "pvt_share": 0.25
+ },
+ "best": 1,
+ "versions": [
+  {
+   "v": 1,
+   "time": 1795142863.1468904,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "new bot (untrained)"
+  }
+ ],
+ "games": 0,
+ "steps": 0,
+ "rating": 0.0,
+ "ladder": 1000.0,
+ "presets": {},
+ "vs_user": {
+  "w": 0,
+  "l": 0
+ },
+ "updated": 1795142863.1520143
+}

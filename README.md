@@ -390,7 +390,14 @@ against itself, its current version, Tetris AIs and Puyo AIs (25%), with the tea
 positions; a candidate becomes a new version only when it beats the current one (55% of 48 games). Your recorded
 Tetris games can be learned from too. Bots play at Strong's pace.
 
-BOT_RESULTS
+The first Tetris bot without search facts (one-ply features only) plateaued at a rating of 897, 0.25 attack per
+piece, losing to Tetris Normal. With search facts (feature set 2, the default) the imitation version alone rates
+1411: against the Tetris levels 100% Easy, 100% Normal, 88% Hard, 38% Strong (24 games each), about 0.7 attack per
+piece in practice, and it wins most practice games against Puyo AIs. Trained so far (in `data/bots/`, to be
+fine-tuned): Tetris Allrounder (teacher Strong, v2, 576 self-play games, interrupted: Resume continues it),
+T-Spin Bot (teacher T-spin specialist, v3, 400 games), Combo Bot (teacher 4-wide, stopped during imitation:
+Resume continues from its recorded teacher games). Self-play promotions are slow: the policy follows the facts
+almost exactly and the gate (55% of 48 games) rarely passes; the win estimate is what keeps improving.
 
 Headless: `.venv\Scripts\python -m tools.train_cli --new "T-spin bot" --game tetris --teacher tspin --games 2000`;
 benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearch:strong`, `--tladder`.
