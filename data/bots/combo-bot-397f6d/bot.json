@@ -7,11 +7,11 @@
   "blocks": 4,
   "game": "tetris",
   "feat": 2,
-  "fact_preset": "strong"
+  "fact_preset": "fourwide"
  },
  "game": "tetris",
  "settings": {
-  "budget_games": 400,
+  "budget_games": 160,
   "user_mix": 0.3,
   "keep_opening": true,
   "play_mode": "balanced",
@@ -23,7 +23,7 @@
   "teacher": "fourwide",
   "pvt_share": 0.25
  },
- "best": 1,
+ "best": 6,
  "versions": [
   {
    "v": 1,
@@ -32,16 +32,109 @@
    "steps": 0,
    "rating": 0.0,
    "note": "new bot (untrained)"
+  },
+  {
+   "v": 2,
+   "time": 1795149400.3340635,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 3,
+   "time": 1795161931.8022873,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 4,
+   "time": 1795172690.797939,
+   "games": 96,
+   "steps": 3607,
+   "rating": 1428.452078873324,
+   "note": "beat v3 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 22.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 10.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
+  },
+  {
+   "v": 5,
+   "time": 1795173357.7282462,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 6,
+   "time": 1795175765.1379437,
+   "games": 96,
+   "steps": 2823,
+   "rating": 1158.5696746433443,
+   "note": "beat v5 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 6.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
   }
  ],
- "games": 0,
- "steps": 0,
- "rating": 0.0,
- "ladder": 1000.0,
- "presets": {},
+ "games": 160,
+ "steps": 3273,
+ "rating": 1158.5696746433443,
+ "ladder": 1511.5014403811315,
+ "presets": {
+  "t:easy": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:normal": {
+   "w": 24.0,
+   "n": 24
+  },
+  "t:hard": {
+   "w": 6.0,
+   "n": 24
+  }
+ },
  "vs_user": {
   "w": 0,
   "l": 0
  },
- "updated": 1795142863.1520143
+ "updated": 1795175978.5849555,
+ "vs_prev": {
+  "wr": 1.0,
+  "games": 48
+ }
 }

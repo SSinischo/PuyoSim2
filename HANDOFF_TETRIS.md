@@ -19,6 +19,12 @@ Bots in data/bots: tetris-allrounder-b3e30c (teacher Strong), t-spin-bot-94ff9b 
 retrained on the new teacher), combo-bot-397f6d (teacher 4-wide, reset and retrained). Training resumes from the Bots
 page or `.venv\Scripts\python -m tools.train_cli --bot <id> --games N`.
 
+Third round (overnight, 2026-11-20): evaluation tuned by simulation (tools/tune_tetris.py; tuned beat defaults 57%
+over 256 games), Replay player level (measured top player: 1.48 pieces/s average, 2.07 peak, 0.2-0.35 lines/piece),
+bots retrained: Allrounder 88% vs Replay player and 75% vs Puyo Strong, T-Spin Bot 81% / 69%, Combo Bot 39% / 44%.
+Fixed: `train_cli --new --teacher` had given every Tetris bot Strong's facts. UI: seats on two lines, Statistics
+section, game-over stats in the log and replays.
+
 Still to do / ideas:
 1. Benchmark the bots (`tools.benchmark --a bot:<id> --b tsearch:strong --games 64`, `--b search:strong`) after
    training, and record the numbers in the README.

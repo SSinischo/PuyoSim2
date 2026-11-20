@@ -398,12 +398,21 @@ Tetris games can be learned from too. Bots play at Strong's pace.
 
 The first Tetris bot without search facts (one-ply features only) plateaued at a rating of 897, 0.25 attack per
 piece, losing to Tetris Normal. With search facts (feature set 2, the default) the imitation version alone rates
-1411: against the Tetris levels 100% Easy, 100% Normal, 88% Hard, 38% Strong (24 games each), about 0.7 attack per
-piece in practice, and it wins most practice games against Puyo AIs. Trained so far (in `data/bots/`, to be
-fine-tuned): Tetris Allrounder (teacher Strong, v2, 576 self-play games, interrupted: Resume continues it),
-T-Spin Bot (teacher T-spin specialist, v3, 400 games), Combo Bot (teacher 4-wide, stopped during imitation:
-Resume continues from its recorded teacher games). Self-play promotions are slow: the policy follows the facts
-almost exactly and the gate (55% of 48 games) rarely passes; the win estimate is what keeps improving.
+about 1410-1430. The evaluation the facts and teachers use was then tuned by simulation (`tools/tune_tetris.py`:
+3 hours, 211 generations, 5 changes kept; the tuned weights beat Cold Clear's defaults 57% over 256 games) and the
+bots retrained on it. Bots in `data/bots/` (64 paired games each; Replay player = the measured top player of the
+PPT2 replay, made a little stronger than measured, see the levels above):
+
+| Bot (teacher) | Rating | vs Replay player | vs Puyo Strong | Notes |
+|---|---|---|---|---|
+| Tetris Allrounder (Strong) | 1428 | 88% | 75% | 100 / 100 / 92 / 42% against Easy / Normal / Hard / Strong |
+| T-Spin Bot (T-spin specialist) | 1411 | 81% | 69% | 7.2 T-spins a game |
+| Combo Bot (4-wide) | 1159 | 39% | 44% | combos of 9-11, but the build is too slow against attacks |
+
+The bots play at Strong's pace (about 1.5 pieces per second, the player's average); the Replay player plays at
+the player's fastest (about 2 per second). Self-play promotions are rare: the policy follows the facts almost
+exactly and the gate (55% of 48 games) seldom passes; the win estimate is what keeps improving. Training is
+CPU-bound (the fact search); the network trains and plays on the GPU.
 
 Headless: `.venv\Scripts\python -m tools.train_cli --new "T-spin bot" --game tetris --teacher tspin --games 2000`;
 benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearch:strong`, `--tladder`.

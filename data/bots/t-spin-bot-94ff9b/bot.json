@@ -7,11 +7,11 @@
   "blocks": 4,
   "game": "tetris",
   "feat": 2,
-  "fact_preset": "strong"
+  "fact_preset": "tspin"
  },
  "game": "tetris",
  "settings": {
-  "budget_games": 400,
+  "budget_games": 200,
   "user_mix": 0.3,
   "keep_opening": true,
   "play_mode": "balanced",
@@ -23,7 +23,7 @@
   "teacher": "tspin",
   "pvt_share": 0.25
  },
- "best": 3,
+ "best": 9,
  "versions": [
   {
    "v": 1,
@@ -88,12 +88,120 @@
     }
    },
    "eval_wr": 0.6041666666666666
+  },
+  {
+   "v": 4,
+   "time": 1795149400.3184028,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 5,
+   "time": 1795150460.025186,
+   "games": 96,
+   "steps": 3730,
+   "rating": 1395.8907623476673,
+   "note": "beat v4 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 21.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 8.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
+  },
+  {
+   "v": 6,
+   "time": 1795161931.7867558,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 7,
+   "time": 1795170915.9947703,
+   "games": 96,
+   "steps": 3643,
+   "rating": 1428.452078873324,
+   "note": "beat v6 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 22.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 10.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
+  },
+  {
+   "v": 8,
+   "time": 1795173357.7108123,
+   "games": 0,
+   "steps": 0,
+   "rating": 0.0,
+   "note": "reset to untrained"
+  },
+  {
+   "v": 9,
+   "time": 1795174318.7894425,
+   "games": 96,
+   "steps": 3301,
+   "rating": 1410.84247328756,
+   "note": "beat v8 100% over 48 games",
+   "ladder": 1511.5014403811315,
+   "presets": {
+    "t:easy": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:normal": {
+     "w": 24.0,
+     "n": 24
+    },
+    "t:hard": {
+     "w": 21.0,
+     "n": 24
+    },
+    "t:strong": {
+     "w": 9.0,
+     "n": 24
+    }
+   },
+   "eval_wr": 1.0
   }
  ],
- "games": 416,
- "steps": 5836,
+ "games": 224,
+ "steps": 4201,
  "rating": 1410.84247328756,
- "ladder": 1584.9591991595823,
+ "ladder": 1511.5014403811315,
  "presets": {
   "t:easy": {
    "w": 24.0,
@@ -116,9 +224,9 @@
   "w": 0,
   "l": 0
  },
- "updated": 1795142860.272319,
+ "updated": 1795174942.9881656,
  "vs_prev": {
-  "wr": 0.6041666666666666,
+  "wr": 1.0,
   "games": 48
  }
 }
