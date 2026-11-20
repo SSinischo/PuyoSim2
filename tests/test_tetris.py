@@ -381,3 +381,42 @@ def test_puyo_ai_against_tetris():
     assert defend.p.garbage_sim and not plain.p.garbage_sim
     d = SearchAI(replace(PRESETS["normal"], tetris_defence=True)).decide(o)
     assert d.move in __import__("chainbot.ai.base", fromlist=["legal_list"]).legal_list(o.board, o.pairs[0])
+
+
+def test_time_cost_and_wasted_t():
+    from chainbot.tetris import search_core as sc
+    from chainbot.tetris.search import weight_vector
+    b = tc.new_board()
+    sp = np.zeros(2, np.int32)
+    assert tc.spawn_state(b, T, sp)
+    # every flat placement on an empty board is a straight hard drop
+    for x, y, r, s in placements(b, T):
+        if r == 0:
+            assert sc.direct_drop(b, T, r, x, y, s, sp[0], sp[1])
+    # a T-spin double needs a soft drop and a twist
+    tb = board_from(TSD_BOARD)
+    assert tc.spawn_state(tb, T, sp)
+    full = [pl for pl in placements(tb, T) if pl[3] == TS_FULL][0]
+    assert not sc.direct_drop(tb, T, full[2], full[0], full[1], full[3], sp[0], sp[1])
+    # a mini T-spin that clears nothing is a wasted T now; it was not before (wasted_t_strict = 0)
+    w = weight_vector()
+    assert sc.reward(w, 0, TS_MINI, T, False, 0, 0, False) == w[sc.W_WASTED_T]
+    old = weight_vector(dict(wasted_t_strict=0))
+    assert sc.reward(old, 0, TS_MINI, T, False, 0, 0, False) == 0.0
+    # T-spin triple structures are reported while still being built (in a column open from above)
+    rows = ["X..XXXXXXX",
+            "XX..XXXXXX",
+            "XX.XXXXXXX"]
+    hs = np.zeros(W, np.int32)
+    b3 = board_from(rows)
+    tc.heights(b3, hs)
+    tsd, tst, tst3 = sc.tslots(b3, hs)
+    assert tst == 2                     # the stem row and the arm row would clear
+    # the verified T-spin triple board (see test_tspin_triple_via_last_kick) is a complete slot
+    b4 = board_from(["XXX.......",
+                     "XX........",
+                     "XX.XXXXXXX",
+                     "XX..XXXXXX",
+                     "XX.XXXXXXX"])
+    tc.heights(b4, hs)
+    assert sc.tslots(b4, hs)[2] == 3

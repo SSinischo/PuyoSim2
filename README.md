@@ -336,7 +336,9 @@ with every placement reachable by shifts, rotations with kicks and soft drop (T-
 rules kernel. Positions are judged with Cold Clear's evaluation (MinusKelvin's Puyo Puyo Tetris bot): height,
 holes and overhangs, bumpiness, row transitions, the Tetris well, T-spin double and triple slots, back-to-back,
 plus rewards on the way for clears, T-spins, perfect clears, combos and wasted Ts; garbage due rises on the boards
-it searches. Maximum adds sampled pieces beyond the queue, using what is left of the current 7-bag. Presets:
+it searches. Time counts too: a placement a hard drop cannot reach (a soft drop, a tuck, a spin) costs a little plus
+a little per row soft-dropped, and a T that clears nothing is wasted even when it twists in (a mini T-spin that
+clears no lines only loses time). That alone made Strong beat its previous self 62% (64 games). Maximum adds sampled pieces beyond the queue, using what is left of the current 7-bag. Presets:
 Beginner, Easy, Normal, Hard, Strong, Maximum, and Strong's search with a style: T-spin specialist, Tetris stacker,
 4-wide combo, Perfect-clear hunter, Aggressive, Defensive. Each level has a reaction time per piece that sets its
 pace: Hard plays at about the measured top human's 1.5 pieces per second, Strong about 1.9; Settings > Tetris
@@ -350,9 +352,13 @@ Measured (headless, 64 paired games: each piece sequence from both sides):
 | Easy vs Beginner, Normal vs Easy | 16-0, 16-0 |
 | Hard vs Normal, Strong vs Hard | 14-2, 13-3 |
 | Maximum vs Strong | 91% |
-| T-spin specialist vs Strong | 59% (6.7 T-spins a game against 4.8) |
+| T-spin specialist vs the previous T-spin specialist | 53% (8.7 T-spins and 5.8 back-to-back clears a game) |
+| T-spin specialist vs Puyo Strong | 88% (the previous one 67%) |
+| T-spin specialist vs Strong | 42% (before the time costs: 59% against the old Strong) |
 | Aggressive / Defensive vs Strong | 48% / 45% |
-| Perfect-clear hunter / Tetris stacker / 4-wide vs Strong | 41% / 33% / 27% |
+| Perfect-clear hunter / Tetris stacker vs Strong | 41% / 33% (measured before the time costs) |
+| 4-wide vs Easy / Normal / Strong | 100% / 98% / 16%, combos of ~10 |
+| 4-wide vs the previous 4-wide style | 48% (that one barely built a well: 25% against it before the build target) |
 | Tetris Hard vs Puyo Strong | 52% |
 | Tetris Normal vs Puyo Normal | 41% |
 | Tetris Strong vs Puyo Strong | 83% |
@@ -445,8 +451,11 @@ the compiled kernel against its plain-Python form and the headless simulator aga
   above was measured with the earlier, faster timing.
 - The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).
 - Tetris: the AIs know no opening book (TKI, DT cannon, the PC opener); T-spin setups come from the evaluation
-  and the queue search. The 4-wide and Tetris-stacker styles are weaker than Strong (27%, 33%) and are the first
-  candidates for tuning. The lock delay and move-reset limit are the Guideline's, not measured.
+  and the queue search. The 4-wide style now builds a real centre 4-wide (sides to 15 rows, then
+  combos of ~10) and beats Easy and Normal, but still loses to Strong (16%): garbage arriving during the build is
+  its weakness. The T-spin specialist credits triple setups only in a column open from above and recognises a
+  complete triple slot; crediting triple structures while they were built gave 1.2-1.5 triples a game but lost
+  tempo (34-42% against the previous style). The lock delay and move-reset limit are the Guideline's, not measured.
 - Tetris against Puyo is decided by pace (see the Tetris section); the levels' reaction times were set from the
   one measured top player and are adjustable.
 - The console link (`switchlink/`) reads and plays the Puyo field only.

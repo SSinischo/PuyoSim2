@@ -14,7 +14,7 @@ import numpy as np
 from ..core import njit, JIT
 from .rules import W, H, VIS, FULL, T, TS_NONE, TS_MINI, TS_FULL, CELLS
 from .core import (movegen, lock, attack, add_garbage, spawn_state, heights, count_bits, is_empty, fits,
-                   MAX_PLACEMENTS, NSTATE)
+                   drop_y, MAX_PLACEMENTS, NSTATE)
 
 # weight indices
 (W_HEIGHT, W_TOP_HALF, W_TOP_QUARTER, W_BUMP, W_BUMP_SQ, W_ROW_TRANS, W_CAVITY, W_CAVITY_SQ, W_OVERHANG,
@@ -22,7 +22,14 @@ from .core import (movegen, lock, attack, add_garbage, spawn_state, heights, cou
  W_JEOPARDY, W_CLEAR1, W_CLEAR2, W_CLEAR3, W_CLEAR4, W_TSPIN1, W_TSPIN2, W_TSPIN3, W_MINI1, W_MINI2,
  W_PC, W_B2B_CLEAR, W_COMBO, W_WASTED_T, W_ATTACK, W_WIDE_WELL, W_WIDE_COL, W_WIDE_W, W_DEATH,
  W_GARBAGE_CANCEL, W_WELL_COL0) = range(39)
-N_WEIGHTS = W_WELL_COL0 + W
+# added later (0 = the earlier behaviour)
+W_SOFTDROP = W_WELL_COL0 + W          # per row a placement must be soft-dropped (it cannot be hard-dropped)
+W_SOFTDROP_BASE = W_SOFTDROP + 1      # once for any such placement (and every spin)
+W_WIDE_INSIDE = W_SOFTDROP + 2        # per cell inside the wide well beyond a 3-cell residual
+W_TST_SHAPE = W_SOFTDROP + 3          # per line a T-spin triple structure on the field would clear
+W_WASTED_STRICT = W_SOFTDROP + 4      # > 0: a T that clears no lines is wasted even when it spins
+W_WIDE_TARGET = W_SOFTDROP + 5        # wide-well rows count up to this many (0 = 16): the build target
+N_WEIGHTS = W_SOFTDROP + 6
 TOP_HALF = 10
 TOP_QUARTER = 15
 
@@ -38,9 +45,11 @@ def _cell(b, x, y):
 
 @njit(**JIT)
 def tslots(b, hs):
-    """Best T-slot on the board: (lines a T would clear there, 0 if none). Looks for T-spin double /
-    single slots (a T pointing down into a notch under an overhang) and T-spin triple twists."""
+    """Best T-slots on the board: (lines a T would clear in the best T-spin double / single slot (a T
+    pointing down into a notch under an overhang), lines of the best T-spin triple structure being built in
+    an open column, 3 if a complete T-spin triple slot is on the field)."""
     best = 0
+    tst = 0
     for x in range(1, W - 1):
         y = hs[x] + 1                       # the T's flat row; its stem rests on column x
         if y >= H - 2:
@@ -68,7 +77,11 @@ def tslots(b, hs):
             lines += 1
         if lines > best:
             best = lines
-    # T-spin triple twist: a vertical T in a 3-deep column with a notch on one side under an overhang
+    # T-spin triple twist: a vertical T in a 3-deep column open from above, with a notch on one side under
+    # an overhang; tst = lines it would clear (structures still being built count), tst3 = 3 when complete.
+    # (Scanning for covered slots under the stack too found unreachable cavities and played worse:
+    # 41% against the open-column version.)
+    tst3 = 0
     for x in range(W):
         y = hs[x] + 1                       # centre of the vertical T; stem at y-1 on column x
         if y < 1 or y >= H - 3:
@@ -91,9 +104,41 @@ def tslots(b, hs):
                 lines += 1
             if (b[y + 1] | (1 << x)) == FULL:
                 lines += 1
-            if lines == 3 and lines > best:
-                best = lines
-    return best
+            if lines > tst:
+                tst = lines
+            if lines == 3:
+                tst3 = 3
+    # The T-spin triple as it is really fired: the T rests flat (spawn orientation) on the overhang at
+    # (c+s, y+2) and turns towards the notch; the first four kick tests are blocked (the overhang, and a roof
+    # above the column at (c, y+3)) and the last kick drops it into the 3-deep column. It only marks a complete
+    # slot (tst3): crediting these structures while they were built cost tempo (34-42% against the earlier
+    # T-spin style, though with 1.2-1.5 triples a game against 0.05).
+    for c in range(W):
+        for s in (-1, 1):
+            n1 = c + s
+            n2 = c + 2 * s
+            if n1 < 0 or n1 >= W or n2 < 0 or n2 >= W:
+                continue
+            for y in range(1, min(H - 4, hs[c] + 4)):
+                if _cell(b, c, y - 1) or _cell(b, c, y) or _cell(b, c, y + 1) or _cell(b, n1, y):
+                    continue
+                if not (_cell(b, n1, y + 1) and _cell(b, n1, y - 1) and _cell(b, c, y - 2)):
+                    continue
+                # entry: the flat T on the overhang, reachable from above
+                if _cell(b, c, y + 2) or _cell(b, n1, y + 2) or _cell(b, n2, y + 2) or _cell(b, n1, y + 3):
+                    continue
+                if hs[n1] > y + 2 or hs[n2] > y + 2:
+                    continue
+                lines = 0
+                if (b[y - 1] | (1 << c)) == FULL:
+                    lines += 1
+                if (b[y] | (1 << c) | (1 << n1)) == FULL:
+                    lines += 1
+                if (b[y + 1] | (1 << c)) == FULL:
+                    lines += 1
+                if lines == 3 and _cell(b, c, y + 3):
+                    tst3 = 3
+    return best, tst, tst3
 
 
 @njit(**JIT)
@@ -183,7 +228,10 @@ def evaluate(b, w, t_avail, incoming):
     v += w[W_COVERED] * cov + w[W_COVERED_SQ] * covsq
     # T-slots (only worth something when a T is coming)
     if t_avail > 0:
-        ts = tslots(b, hs)
+        tsd, tst, tst3 = tslots(b, hs)
+        ts = 3 if (tst3 == 3 or tst == 3) else tsd
+        if tst > 0:
+            v += w[W_TST_SHAPE] * tst
         if ts == 1:
             v += w[W_TSLOT1]
         elif ts == 2:
@@ -198,13 +246,26 @@ def evaluate(b, w, t_avail, incoming):
         for k in range(ww):
             inside |= 1 << (c0 + k)
         outside = FULL & ~inside
+        # the well's floor: rows where the well itself is completely filled (garbage under it) do not count
+        floor = 0
+        while floor < H and (b[floor] & inside) == inside:
+            floor += 1
         rows = 0
-        for y in range(H):
+        for y in range(floor, H):
             if (b[y] & outside) == outside:
                 rows += 1
             else:
                 break
-        v += w[W_WIDE_WELL] * min(rows, 16)
+        target = int(w[W_WIDE_TARGET]) if w[W_WIDE_TARGET] > 0 else 16
+        v += w[W_WIDE_WELL] * min(rows, target)
+        if w[W_WIDE_INSIDE] != 0.0:
+            cnt = 0
+            for y in range(floor, H):
+                r = b[y] & inside
+                if r:
+                    cnt += count_bits(r)
+            if cnt > 3:
+                v += w[W_WIDE_INSIDE] * (cnt - 3)
     return v
 
 
@@ -224,9 +285,26 @@ def reward(w, lines, spin, piece, pc, combo_garbage, att, difficult_b2b):
             r += w[W_PC]
         r += w[W_COMBO] * combo_garbage
         r += w[W_ATTACK] * att
-    if piece == T and spin == TS_NONE:
+    if piece == T and (spin == TS_NONE or (lines == 0 and w[W_WASTED_STRICT] > 0)):
         r += w[W_WASTED_T]
     return r
+
+
+@njit(**JIT)
+def direct_drop(b, piece, rot, x, y, spin, sx, sy):
+    """True if a placement is reached by turning at the spawn, shifting along the spawn row and hard
+    dropping (no soft drop, no spin)."""
+    if spin != TS_NONE:
+        return False
+    if not fits(b, piece, rot, sx, sy):
+        return False
+    step = 1 if x >= sx else -1
+    xx = sx
+    while xx != x:
+        xx += step
+        if not fits(b, piece, rot, xx, sy):
+            return False
+    return drop_y(b, piece, rot, x, sy) == y
 
 
 @njit(**JIT)
@@ -280,6 +358,7 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     seen = np.zeros(NSTATE, np.int8)
     aout = np.zeros(6, np.int64)
     sp = np.zeros(2, np.int32)
+    sp0 = np.zeros(2, np.int32)
     tmp = np.zeros(H, np.uint16)
     nfirst = 0
     dval = np.zeros(first_val.shape[0], np.float64)
@@ -318,6 +397,10 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     if pp == cur:
                         continue
                 n = movegen(cb[ni], pp, minis, px, py, pr, ps, pk, qx, qy, qr, qf, seen)
+                timed = w[W_SOFTDROP] != 0.0 or w[W_SOFTDROP_BASE] != 0.0
+                if timed:
+                    if not spawn_state(cb[ni], pp, sp0):
+                        timed = False
                 tav = 0
                 if nh == T:
                     tav = 1
@@ -339,6 +422,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     diff_b2b = aout[5] == 1 and cb2b[ni] == 1
                     cg = params[4 + min(ncombo, 31)] if (lines > 0 and ncombo > 0) else 0
                     rw = reward(w, lines, ps[j], pp, pc, cg, att, diff_b2b)
+                    # placements a hard drop cannot reach cost time (soft drop, tucks, spins)
+                    if timed and not direct_drop(cb[ni], pp, pr[j], px[j], py[j], ps[j], sp0[0], sp0[1]):
+                        rw += w[W_SOFTDROP_BASE] + w[W_SOFTDROP] * max(0, sp0[1] - py[j])
                     dead = False
                     # garbage due rises after the first placement, minus what this one cancels
                     if d == 0 and incoming > 0:

@@ -21,7 +21,8 @@ WEIGHT_NAMES = [
     "tslot1", "tslot2", "tslot3", "jeopardy", "clear1", "clear2", "clear3", "clear4", "tspin1", "tspin2",
     "tspin3", "mini1", "mini2", "perfect_clear", "b2b_clear", "combo_garbage", "wasted_t", "attack",
     "wide_well", "wide_col", "wide_width", "death", "garbage_cancel",
-] + [f"well_col{x}" for x in range(W)]
+] + [f"well_col{x}" for x in range(W)] + ["softdrop", "softdrop_base", "wide_inside", "tst_shape", "wasted_t_strict",
+                                          "wide_target"]
 assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
@@ -35,20 +36,29 @@ DEFAULT_WEIGHTS = dict(
     wide_well=0, wide_col=3, wide_width=0, death=-1e7, garbage_cancel=40,
     well_col0=20, well_col1=23, well_col2=20, well_col3=50, well_col4=59, well_col5=21, well_col6=59,
     well_col7=10, well_col8=-10, well_col9=24,
+    # time: a placement a hard drop cannot reach (soft drop, tuck, spin) costs this much plus this per row
+    # soft-dropped, and a T that clears nothing is wasted even when it twists in (mini T-spin zero)
+    softdrop=-3, softdrop_base=-30, wasted_t_strict=1, wide_inside=0, tst_shape=0, wide_target=0,
 )
 
 # playing styles: overrides of the default weights
 STYLES = {
     "standard": {},
-    "tspin": dict(tslot1=180, tslot2=330, tslot3=600, tspin1=200, tspin2=650, tspin3=900, clear4=200,
-                  back_to_back=90, b2b_clear=160, wasted_t=-260),
+    # T-spins, triples first, and back-to-back. Against the previous T-spin style: 53% head to head, and
+    # against Puyo Strong 88% (67% before), with 8.7 T-spins and 5.8 back-to-back clears a game
+    "tspin": dict(tslot1=180, tslot2=380, tslot3=1200, tspin1=200, tspin2=700, tspin3=1900, clear4=500,
+                  back_to_back=180, b2b_clear=320, wasted_t=-260, tst_shape=250),
     "tetris": dict(tslot1=0, tslot2=0, tslot3=0, tspin1=60, tspin2=150, tspin3=200, clear4=650, well_depth=90,
                    wasted_t=-40, clear1=-200, clear2=-170, clear3=-120,
                    well_col0=90, well_col1=10, well_col2=0, well_col3=0, well_col4=0, well_col5=0, well_col6=0,
                    well_col7=0, well_col8=10, well_col9=90),
-    "fourwide": dict(wide_well=140, wide_col=3, wide_width=4, combo_garbage=420, clear1=60, clear2=0, clear3=0,
-                     well_depth=0, tslot1=0, tslot2=0, tslot3=0, bumpiness=-10, bumpiness_sq=-3, height=-10,
-                     top_half=-60, top_quarter=-400, wasted_t=0, back_to_back=0, b2b_clear=0),
+    # centre 4-wide: build the six outer columns to the target height first (each side row is worth a lot,
+    # up to the target), keep the well clear but for a 3-cell residual, then combo down it. Measured: 100% /
+    # 98% against Easy / Normal, 48% against the previous 4-wide style (which barely built one), combos of ~10
+    "fourwide": dict(wide_well=450, wide_target=15, wide_col=3, wide_width=4, wide_inside=-320, combo_garbage=600,
+                     clear1=0, clear2=60, clear3=0, well_depth=0, tslot1=0, tslot2=0, tslot3=0, bumpiness=-6,
+                     bumpiness_sq=-2, height=-4, top_half=-25, top_quarter=-250, wasted_t=0, back_to_back=0,
+                     b2b_clear=0, row_transitions=-3, softdrop=-1, softdrop_base=-10),
     "pc": dict(perfect_clear=6000, height=-90, top_half=-400, cavity=-320, overhang=-120, clear1=-40,
                clear2=-20, clear3=-20, clear4=200, well_depth=10, tslot2=60, tslot3=80),
     "aggressive": dict(attack=70, b2b_clear=150, clear1=-180, combo_garbage=220),
@@ -347,7 +357,8 @@ class TSearchSession(Session):
                 bits.append(c + (f", sends {att}" if att else ""))
             if lines and att and inc:
                 bits.append(f"cancels {min(att, inc)} of {inc} incoming")
-            ts = sc.tslots(b, hs)
+            tsd_, tsto_, tst_ = sc.tslots(b, hs)
+            ts = 3 if (tst_ == 3 or tsto_ == 3) else tsd_
             if ts >= 2:
                 bits.append(f"leaves a T-spin {'double' if ts == 2 else 'triple'} slot")
             if len(plan) > 1:

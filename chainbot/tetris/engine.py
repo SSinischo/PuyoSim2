@@ -212,6 +212,8 @@ class TetrisPlayer:
         self.sent = 0
         self.received = 0
         self.tspins = 0
+        self.tsts = 0               # T-spin triples
+        self.b2b_clears = 0         # Tetrises and T-spins sent while back-to-back
         self.tetrises = 0
         self.pcs = 0
         self.max_attack = 0
@@ -437,6 +439,10 @@ class TetrisPlayer:
             self.max_chain = max(self.max_chain, combo_after + 1)
             if spin == TS_FULL:
                 self.tspins += 1
+                if lines == 3:
+                    self.tsts += 1
+            if b2b_kept:
+                self.b2b_clears += 1
             if lines == 4:
                 self.tetrises += 1
             if pc:

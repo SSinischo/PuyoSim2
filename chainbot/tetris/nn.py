@@ -139,7 +139,8 @@ def candidates(o, mg=None, params=None, feat=1, fact_key="strong") -> Cand | Non
                 if not (int(b[y]) >> x) & 1:
                     holes += 1
         bump = int(np.abs(np.diff(hs)).sum())
-        ts = sc.tslots(b, hs)
+        tsd_, tsto_, tst_ = sc.tslots(b, hs)
+        ts = 3 if (tst_ == 3 or tsto_ == 3) else tsd_
         hold_after, q = _queue_after(o, mv)
         if q and not tc.spawn_state(b, q[0], sp):
             dead[i] = True
