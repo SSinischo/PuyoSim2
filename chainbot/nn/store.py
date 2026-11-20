@@ -312,7 +312,9 @@ class BotStore:
                 cache[key] = self.load_net(bot_id, v, dev)[0]
             if meta.get("game") == "tetris":
                 from ..tetris.nn import TNeuralAgent
-                return TNeuralAgent(cache[key], dev, name=f"{name} v{v}", bot_id=bot_id, version=v)
+                ag = TNeuralAgent(cache[key], dev, name=f"{name} v{v}", bot_id=bot_id, version=v)
+                ag.openers = bool(meta["settings"].get("openers", False))
+                return ag
             return NeuralAgent(cache[key], dev, name=f"{name} v{v}",
                                mode=mode or meta["settings"].get("play_mode", "balanced"), bot_id=bot_id, version=v)
         except Exception as e:

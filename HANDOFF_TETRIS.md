@@ -36,9 +36,18 @@ Fourth round (2026-11-20, from the user's testing):
 - Puyo openers (forms.OPENERS, 14 Puyo Nexus forms; Opener master level; opener choice in personalities). They
   change the style, not the strength (42-59% vs Strong), so no existing level uses them.
 
+Fifth round (2026-11-20): Tetris openers (chainbot/tetris/openers.py, openers.json from
+tools/build_tetris_openers.py; 21 openers from four.lol fumens and Hard Drop diagrams, 590 stage templates). Search
+weight "opener" per placement that stays on a template; on (250) for Hard / Strong / T-spin, PCO-only for PC,
+Opener master (1000); Maximum without (46.9%). Neutral for the search levels (49-54%). Bots: opener facts and
+following the teacher's opener search both measured 36-48% against themselves without, so the bot setting
+"openers" (Play named openers) is off by default and fact_preset strips the opener term. Bot backups from before
+the experiment were restored (a 600-game fine-tune on opener facts promoted nothing).
+
 Still to do / ideas:
 1. Benchmark the bots (`tools.benchmark --a bot:<id> --b tsearch:strong --games 64`, `--b search:strong`) after
    training, and record the numbers in the README.
 2. 4-wide against garbage: start the combo early when an attack is coming; hold a residual-friendly piece.
 3. Self-play promotions are slow (tests at 52-54% against a 55% gate): more test games or a lower gate.
-4. Not done: an opening book (the fumen codes on four.lol were continuation boards); Tetris in switchlink.
+4. Openers for bots: train a bot from scratch with the Opener master teacher and opener facts (needs the
+   value facts normalised without the opener credit). Tetris in switchlink.

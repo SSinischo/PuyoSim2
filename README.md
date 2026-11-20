@@ -410,6 +410,24 @@ time and was still on a continuation board at piece 14 in 27. Without them it ma
 TKI-like shape it reaches by chance. The openers it builds most are TKI, MKO, Albatross, DT Cannon and BT Cannon,
 the ones that suit the most bags.
 
+Neural bots can play the openers too, but it is off by default (the bot setting "Play named openers" turns it on).
+With the setting on, while its field is on an opener's board, a bot plays the move its teacher level's own search
+picks for the opener, and its network takes over once the field leaves the boards. The bots measured weaker with
+this, so it stays off:
+
+| Bot with openers, against itself without (128 games each) | Result |
+|---|---|
+| Allrounder, opener moves from its teacher's full search | 43.8% |
+| T-Spin Bot, the same | 47.7% |
+| Allrounder, opener term in the facts it reads | 45.3%, and 45.3% again on new games |
+| T-Spin Bot, opener term in its facts | 46.1% |
+| Allrounder, opener term at 100 in its facts | 36.7% |
+| The width-48 fact search alone, openers on against off | 45.3% |
+
+Putting the opener term in the bots' facts lost for two reasons. Its rewards shift the value facts the networks
+learnt from, and the narrower fact search does worse with openers. A 600-game fine-tune on the new facts did not
+produce a version that passed the promotion gate. So the facts stay without the opener term.
+
 Two copies of one AI do not mirror each other. Placements within 0.5% of the best value are equal and one is
 picked at random. Strong with this beat Strong without it 55% (128 games), and Normal scored 45% (128 games,
 within noise). Mistakes (the "slip" of the weaker levels) are a plausible second-to-sixth choice and happen

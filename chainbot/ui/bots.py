@@ -595,7 +595,7 @@ class NewBotDialog(QDialog):
         self.game.addItem("Tetris (falling blocks)", "tetris")
         self.game.setToolTip("What the bot plays. Either kind can play against Puyo and Tetris players.")
         self.teacher = QComboBox()
-        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "max"):
+        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "openers", "max"):
             self.teacher.addItem(f"Tetris AI - {TPRESETS[k].label}", k)
             self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
         self.teacher.setToolTip("The search AI whose games a Tetris bot copies first: its style is where the bot "
@@ -722,6 +722,11 @@ class BotsPage(QWidget):
         self.selfplay = QCheckBox("Self-play")
         self.search_opp = QCheckBox("Search-AI opponents")
         self.tetris_opp = QCheckBox("Tetris opponents")
+        self.t_openers = QCheckBox("Play named openers")
+        self.t_openers.setToolTip("Tetris bots: while the field is on one of the named openers' boards (TKI, DT Cannon,\n"
+                                  "PCO, MKO, Albatross...), play the move its teacher's search picks for the opener.\n"
+                                  "Off by default: the bots measured a few points weaker with it (43.8% and 47.7%\n"
+                                  "against themselves without) - their own openings are slightly better.")
         self.tetris_opp.setToolTip("Puyo bots: include Tetris search AIs among practice opponents (about 10% of the\n"
                                    "games) and in the first examples, so the bot learns to defend against\n"
                                    "fast, frequent small attacks.")
@@ -741,7 +746,7 @@ class BotsPage(QWidget):
         self.play_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.play_mode.setMinimumContentsLength(10)
         self.teacher = QComboBox()
-        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "max"):
+        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "openers", "max"):
             self.teacher.addItem(TPRESETS[k].label, k)
             self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
         self.teacher.setToolTip("Tetris bots: the search AI it copies in its first games and that corrects some\n"
@@ -781,6 +786,7 @@ class BotsPage(QWidget):
         f.addRow("My games share", mix_row)
         f.addRow("When playing", self.play_mode)
         f.addRow("Teacher", self.teacher)
+        f.addRow("Openers", self.t_openers)
         self.setup_form = f
 
         # ---- strength
@@ -914,7 +920,8 @@ class BotsPage(QWidget):
         self.btn_stop.clicked.connect(self.stop_training)
         self.btn_rollback.clicked.connect(self.rollback)
         self.btn_reset.clicked.connect(self.reset_bot)
-        for w in (self.learn_user, self.learn_search, self.selfplay, self.search_opp, self.keep_open, self.tetris_opp):
+        for w in (self.learn_user, self.learn_search, self.selfplay, self.search_opp, self.keep_open, self.tetris_opp,
+                  self.t_openers):
             w.toggled.connect(self.save_settings)
         self.budget.valueChanged.connect(self.save_settings)
         self.mix.valueChanged.connect(self.save_settings)
@@ -983,10 +990,12 @@ class BotsPage(QWidget):
         lab = self.setup_form.labelForField(self.play_mode)
         if lab is not None:
             lab.setVisible(not tetris)
-        self.teacher.setVisible(tetris)
-        lab = self.setup_form.labelForField(self.teacher)
-        if lab is not None:
-            lab.setVisible(tetris)
+        for w in (self.teacher, self.t_openers):
+            w.setVisible(tetris)
+            lab = self.setup_form.labelForField(w)
+            if lab is not None:
+                lab.setVisible(tetris)
+        self.t_openers.setChecked(bool(st.get("openers", False)))
         self.teacher.setCurrentIndex(max(0, self.teacher.findData(st.get("teacher", "strong"))))
         self.arch.setToolTip("Network size (channels x residual blocks) and how it looks ahead:\n"
                              + ("search facts: an exact search reports facts about every move, the network weighs "
@@ -1048,6 +1057,7 @@ class BotsPage(QWidget):
                     user_mix=self.mix.value() / 100.0, play_mode=self.play_mode.currentData())
         if self._meta is not None and self._meta.get("game") == "tetris":
             vals["teacher"] = self.teacher.currentData()
+            vals["openers"] = self.t_openers.isChecked()
         self.store.update_meta(self.bot_id, lambda m: m["settings"].update(vals))
 
     def fill_versions(self, meta):

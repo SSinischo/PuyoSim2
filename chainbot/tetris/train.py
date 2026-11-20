@@ -36,7 +36,7 @@ from .engine import TMove
 from .search import TetrisSearchAI, PRESETS as TPRESETS
 
 ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1250, "strong": 1400}
-TETRIS_DEFAULTS = dict(teacher="strong", pvt_share=0.25)
+TETRIS_DEFAULTS = dict(teacher="strong", pvt_share=0.25, openers=False)   # openers: see nn.opener_move
 
 DEFAULT_OPTS = dict(
     games_per_cycle=32, bootstrap_games=320, batch=64, lr=1e-3, weight_decay=1e-4, buffer=60_000,

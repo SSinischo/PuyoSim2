@@ -40,7 +40,41 @@ def fact_preset(key):
     fact width, without sampled futures or noise."""
     from dataclasses import replace
     p = TPRESETS.get(key or "strong", TPRESETS["strong"])
-    return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6)
+    # without the opener term: the networks learnt from facts without it, and its rewards shift the value facts
+    # (a bot reading facts with openers lost 36-46% to itself without); bots follow the openers through
+    # opener_move instead
+    return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6,
+                   weights=dict(p.weights, opener=0.0))
+
+
+def opener_move(o, key, rng=None, variety=0.005):
+    """While the field is on one of the named openers' boards (or still empty), the move the teacher level's own
+    search with its openers picks (one of the near-equal best at random), with the openers it fits; else None.
+    Bots play the openers this way: their teacher's full search, for the opening only."""
+    from . import openers as topen
+    p = TPRESETS.get(key or "strong", TPRESETS["strong"])
+    w = weight_vector(p.weights, p.style)
+    if w[sc.W_OPENER] <= 0:
+        return None
+    oset = int(w[sc.W_OPENER_SET])
+    names = [n for k, n in enumerate(topen.NAMES) if oset == 0 or (oset >> k) & 1]
+    board = np.asarray(o.board)
+    if board.any():
+        fits = topen.fits(board, names, fresh_field=topen.fresh(o))
+        if not fits:
+            return None
+    else:
+        if int(o.move_no) > 0:
+            return None                 # an empty field after a perfect clear is not an opening
+        fits = []
+    first, vals, _, _ = run_beam(o, [int(o.piece)] + [int(q) for q in o.queue], p.depth, p.width, w, None,
+                                 p.use_hold, 0.0, 0)
+    if not first:
+        return None
+    best = float(np.max(vals))
+    near = [k for k in range(len(first)) if float(vals[k]) >= best - abs(best) * variety - 1e-9]
+    k = near[int(rng.integers(len(near)))] if (rng is not None and len(near) > 1) else int(np.argmax(vals))
+    return first[k], fits
 MAXC = 80                 # candidates per position (padded); boards are stored as ROWS int16 bit rows
 C_V = 4.0                 # weight of the value against the preference when choosing
 VARIETY = 0.02            # choices scoring within this of the best are equal: one is picked at random
@@ -304,6 +338,17 @@ class TNeuralSession(Session):
             margin = a.open_variety if int(o.move_no) < OPEN_PIECES else VARIETY
             near = np.flatnonzero(score >= score.max() - margin)
             j = int(near[int(a.rng.integers(len(near)))]) if len(near) > 1 else int(np.argmax(score))
+        book = None
+        if a.openers and a.temperature <= 0:
+            book = opener_move(o, a.fact_key, a.rng)
+            if book is not None:
+                bm = book[0]
+                hit = [k for k, m in enumerate(c.moves) if (m.hold, m.x, m.y, m.rot) == (bm.hold, bm.x, bm.y, bm.rot)
+                       and not c.dead[k]]
+                if hit:
+                    j = hit[0]
+                else:
+                    book = None
         mv = c.moves[j]
         lines, spin, att, pc = int(c.lines[j]), int(c.spin[j]), int(c.attack[j]), bool(c.pc[j])
         inc = int(o.pending) + int(o.incoming)
@@ -316,7 +361,8 @@ class TNeuralSession(Session):
         else:
             intent = "build"
         what = describe_clear(dict(lines=lines, spin=spin, b2b=False, combo=-1, pc=pc)) if (lines or spin) else ""
-        note = (f"instinct {prior[j] * 100:.0f}% for this placement; expects to win {(v[j] + 1) * 50:.0f}%"
+        note = ((f"opener: {', '.join(book[1][:3]) or 'starting one'}; " if book is not None else "")
+                + f"instinct {prior[j] * 100:.0f}% for this placement; expects to win {(v[j] + 1) * 50:.0f}%"
                 + (f"; {what}" + (f", sends {att}" if att else "") if what else ""))
         order = np.argsort(-score)[:5]
         cands = [(c.moves[k], float(score[k]), f"{move_label(o, c.moves[k])}: instinct {prior[k] * 100:.0f}% "
@@ -368,6 +414,9 @@ class TNeuralAgent(Agent):
         self.mode = "fast"
         self._last = None            # (obs, preferences, values, candidates) of the last decision
         self.open_variety = OPEN_VARIETY
+        self.openers = False         # follow the teacher level's openers in the opening (opener_move); a bot
+                                     # setting, off by default: bots doing so scored 43.8% (Allrounder) and 47.7%
+                                     # (T-Spin Bot) against themselves without, 128 games each
         net.eval()
 
     def start(self, obs, deep=False):

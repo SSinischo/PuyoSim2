@@ -514,3 +514,14 @@ def test_personality_opener_choice_sets_the_weights():
         assert w[k_on] > 0 and int(w[k_set]) == 1 << op.NAMES.index("DT Cannon")
         assert tp.Personality("y", "y", base, values={"opener": "off"}).agent().w[k_on] == 0
     assert tp.default_value("strong", "opener") == "all" and tp.default_value("normal", "opener") == "off"
+
+
+def test_bots_can_follow_the_openers():
+    from chainbot.tetris.nn import opener_move, fact_preset
+    from chainbot.tetris.search import weight_vector, WEIGHT_NAMES
+    m = Match(kinds=["tetris"], seed=3)
+    i = m.advance()
+    mv, fits = opener_move(m.observe(i), "strong", np.random.default_rng(0))
+    assert mv is not None and fits == []                   # an empty field: an opener starts
+    fp = fact_preset("strong")                              # the facts stay without the opener term
+    assert weight_vector(fp.weights, fp.style)[WEIGHT_NAMES.index("opener")] == 0
