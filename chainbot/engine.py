@@ -172,6 +172,7 @@ class Player:
         # statistics
         self.moves = 0
         self.max_chain = 0
+        self.all_clears = 0
         self.chains = []        # length of every chain fired
         self.sent = 0
         self.received = 0
@@ -301,6 +302,7 @@ class Player:
             m.events.append((m.frame, self.idx, "chain_end", (self.chain, self.chain_score, self.chain_sent)))
             if not self.board[:, 0].any():
                 self.all_clear = True
+                self.all_clears += 1
                 m.events.append((m.frame, self.idx, "all_clear", None))
         # garbage that is due falls now; under Fever rules only after a placement that popped nothing
         if self.pending > 0 and not (self.chain > 0 and m.rules.fever_garbage):

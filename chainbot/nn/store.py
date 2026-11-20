@@ -193,7 +193,11 @@ class BotStore:
         network uses the current feature set, so resetting an older bot upgrades it."""
         from .model import FEAT
         meta = self.load_meta(bot_id)
-        arch = dict(meta["arch"]) if meta.get("game") == "tetris" else {**meta["arch"], "feat": FEAT}
+        if meta.get("game") == "tetris":
+            # a falling-block bot's facts (and teacher) come from its teacher setting
+            arch = {**meta["arch"], "fact_preset": meta["settings"].get("teacher", "strong")}
+        else:
+            arch = {**meta["arch"], "feat": FEAT}
         net = make_any_net(arch)
 
         def upd(m):

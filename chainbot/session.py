@@ -462,6 +462,11 @@ class GameSession:
         else:
             self.result = f"{self.names[m.winner]} wins"
         self._log(-1, 1, self.result)
+        from .gamestats import player_rows
+        for i, p in enumerate(m.players):
+            r = player_rows(p, m.frame)
+            keys = ("Pieces", "Attack", "T-spins", "Tetrises", "Best combo") if p.kind == "tetris" else                 ("Pairs", "Chains (2+)", "Best chain", "Sent")
+            self._log(i, 1, "game stats: " + ", ".join(f"{k.lower()} {r[k]}" for k in keys if k in r))
         self.recorder.finish(m)
         if self.s["save_replays"]:
             try:

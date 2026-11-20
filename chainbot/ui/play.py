@@ -20,6 +20,7 @@ from . import theme
 from .board import draw_player, draw_next_queue, draw_garbage_indicator, draw_header, plan_cells, font
 from .controls import build_keymap, normalize, display_name
 from .insight import BotInsight
+from .stats import stats_html
 from .widgets import Section
 
 GAME_HELP = """
@@ -56,6 +57,22 @@ ANALYSIS_HELP = """
 <b style='color:#ef6464'>survive</b>. Then the placement (column and rotation), the neural bot's instinct for that
 move, and the AI's own note on why.</p>
 <p>The decision log below keeps a history; its detail level is set in the box above it.</p>
+"""
+
+
+SHORT_KEYS = {"Backspace": "Bksp", "Return": "Enter", "Escape": "Esc", "Delete": "Del", "Insert": "Ins",
+              "PgUp": "PgUp", "Space": "Space"}
+
+STATS_HELP = """
+<p>Live statistics of the game, one column per player.</p>
+<p><b>Tetris:</b> pieces placed and pieces per second; lines cleared; attack (lines sent against Tetris before
+offsetting, per minute and per piece); T-spins (and triples among them); Tetrises; back-to-back clears (Tetrises and
+T-spins right after another); the best combo; perfect clears; garbage sent (lines against Tetris, nuisance against
+Puyo) and received.</p>
+<p><b>Puyo:</b> pairs placed and pairs per second; chains of two or more; the best and the average chain; all clears;
+nuisance sent and received; score.</p>
+<p>For comparison, the top player measured on the Puyo Puyo Tetris 2 replay placed 1.48 pieces per second (2.07 in
+their fastest round) and sent about 0.2-0.35 lines per piece.</p>
 """
 
 
@@ -355,21 +372,19 @@ class PlayPage(QWidget):
         self.btn_pause = QPushButton("Pause  (P)")
         self.btn_step = QPushButton("Step  (N)")
         self.btn_undo = QPushButton("Undo  (U)")
+        # each seat on two lines: its game, then who plays it at full width (long bot names fit)
         for row, (lab, gc, pc) in enumerate((("Player 1", self.g1, self.p1), ("Player 2", self.g2, self.p2))):
-            gl.addWidget(QLabel(lab), row, 0)
-            box = QHBoxLayout()
-            box.setSpacing(6)
-            box.addWidget(gc)
-            box.addWidget(pc, 1)
-            gl.addLayout(box, row, 1, 1, 2)
-        gl.addWidget(self.seat_note, 2, 0, 1, 3)
-        gl.addWidget(QLabel("Speed"), 3, 0)
-        gl.addWidget(self.speed, 3, 1, 1, 2)
-        gl.addWidget(self.untimed, 4, 0, 1, 3)
-        gl.addWidget(self.btn_new, 5, 0, 1, 3)
-        gl.addWidget(self.btn_pause, 6, 0)
-        gl.addWidget(self.btn_step, 6, 1)
-        gl.addWidget(self.btn_undo, 6, 2)
+            gl.addWidget(QLabel(lab), 2 * row, 0)
+            gl.addWidget(gc, 2 * row, 1, 1, 2, Qt.AlignLeft)
+            gl.addWidget(pc, 2 * row + 1, 0, 1, 3)
+        gl.addWidget(self.seat_note, 4, 0, 1, 3)
+        gl.addWidget(QLabel("Speed"), 5, 0)
+        gl.addWidget(self.speed, 5, 1, 1, 2)
+        gl.addWidget(self.untimed, 6, 0, 1, 3)
+        gl.addWidget(self.btn_new, 7, 0, 1, 3)
+        gl.addWidget(self.btn_pause, 8, 0)
+        gl.addWidget(self.btn_step, 8, 1)
+        gl.addWidget(self.btn_undo, 8, 2)
         gl.setVerticalSpacing(8)
         gl.setColumnStretch(1, 1)
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo):
@@ -416,6 +431,17 @@ class PlayPage(QWidget):
         gv.addWidget(self.analysis)
         sv.addWidget(g)
         self._analysis_html = None
+
+        g = Section("Statistics", help_html=STATS_HELP, help_tip="What the statistics count")
+        gv = QVBoxLayout(g)
+        self.stats = QLabel()
+        self.stats.setTextFormat(Qt.RichText)
+        self.stats.setWordWrap(True)
+        self.stats.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        gv.addWidget(self.stats)
+        g.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        sv.addWidget(g)
+        self._stats_html = None
 
         g = Section("Decision log")
         gv = QVBoxLayout(g)
@@ -640,8 +666,9 @@ class PlayPage(QWidget):
         return display_name(keys[0]) if keys else ""
 
     def key_hint(self, action) -> str:
-        """'  (P)' for the first key bound to an action, for button captions."""
+        """'  (P)' for the first key bound to an action, for button captions (long key names shortened)."""
         k = self.first_key(action)
+        k = SHORT_KEYS.get(k, k)
         return f"  ({k})" if k else ""
 
     def update_key_labels(self):
@@ -754,6 +781,10 @@ class PlayPage(QWidget):
             self._analysis_html = html
             self.analysis.setHtml(html)
         self.insight.refresh(s)
+        sh = stats_html(s)
+        if sh != self._stats_html:
+            self._stats_html = sh
+            self.stats.setText(sh)
         level = int(self.settings["log_detail"])
         last = s.log[-1][0] if s.log else None
         if len(s.log) != self._log_len or last != self._log_frame:

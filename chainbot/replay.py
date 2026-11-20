@@ -90,6 +90,8 @@ class Recorder:
         d["scores"] = [int(p.score) for p in match.players]
         d["max_chain"] = [int(p.max_chain) for p in match.players]
         d["chains"] = [[int(c) for c in p.chains] for p in match.players]
+        from .gamestats import player_rows
+        d["stats"] = [player_rows(p, match.frame) for p in match.players]
         return d
 
     def save(self, directory: Path) -> Path | None:

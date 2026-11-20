@@ -294,6 +294,15 @@ class ReplaysPage(QWidget):
             text += " · " + theme.span(f"{mv['in']} garbage incoming", theme.BAD)
         if mv.get("n"):
             text += "<br>" + theme.span(mv["n"], theme.INK2)
+        stats = d.get("stats")
+        if stats:
+            parts = []
+            for i, st in enumerate(stats):
+                keep = [f"{k.lower()} {v}" for k, v in st.items()
+                        if k in ("Pieces", "Pairs", "Attack", "T-spins", "Tetrises", "Best combo", "Best chain",
+                                 "Average chain", "Perfect clears", "All clears")]
+                parts.append(f"<b>{d['players'][i].get('name', '?')}</b>: " + ", ".join(keep))
+            text += "<br>" + theme.span("Final: " + " | ".join(parts), theme.INK2)
         chains = d.get("chains")
         if chains and not any(game_of(d, i) == "tetris" for i in range(len(d["players"]))):
             text += "<br>" + theme.span("chains fired: " + " | ".join(

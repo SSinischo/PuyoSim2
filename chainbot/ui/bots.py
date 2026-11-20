@@ -745,7 +745,7 @@ class BotsPage(QWidget):
             self.teacher.addItem(TPRESETS[k].label, k)
             self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
         self.teacher.setToolTip("Tetris bots: the search AI it copies in its first games and that corrects some\n"
-                                "of its placements during practice. Changing it affects games recorded from now on.")
+                                "the facts it decides from. A change takes effect at the next Reset.")
         self.teacher.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.teacher.setMinimumContentsLength(10)
         self.learn_search.setToolTip("Before practising, copy the moves of recorded search-AI games:\n"

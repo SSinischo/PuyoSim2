@@ -39,7 +39,8 @@ def main():
             print(f"{m['id']:32s} {m['name']:24s} rating {m.get('rating', 0):6.0f}  v{m['best']}  {m.get('games', 0):,} games")
         return
     if args.new:
-        bot = store.create(args.new, args.size, game=args.game)["id"]
+        settings = dict(teacher=args.teacher) if (args.game == "tetris" and args.teacher) else None
+        bot = store.create(args.new, args.size, settings=settings, game=args.game)["id"]
         print("created", bot)
     elif args.bot:
         bot = args.bot
