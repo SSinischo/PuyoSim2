@@ -229,7 +229,7 @@ class BotInsight(Section):
             mark = "&#9654; " if chosen else "&nbsp;&nbsp;&nbsp;&nbsp;"
             fire = f", pops a {c['chain']}-chain" if c.get("chain", 0) >= 2 else (", pops" if c.get("chain") else "")
             fact = f" &middot; {c['fact']}" if c.get("fact") else ""
-            text = f"{mark}{move_words(c['move'])}{fire}<br>&nbsp;&nbsp;&nbsp;&nbsp;" \
+            text = f"{mark}{c.get('words') or move_words(c['move'])}{fire}<br>&nbsp;&nbsp;&nbsp;&nbsp;" \
                    f"<span style='color:{MUTED}'>instinct {pct(c['prior'])} &middot; win {pct(c['win'])}{fact}</span>"
             rows.append(f"<b>{text}</b>" if chosen else text)
         top = max(d.extra["cands"], key=lambda c: c["prior"])
@@ -237,7 +237,7 @@ class BotInsight(Section):
         if mine is not None and top["prior"] > mine["prior"] + 0.05:
             what = "Win estimate" if "futures" in d.extra else "Lookahead"
             rows.append(theme.span(f"{what} overruled its instinct ({pct(top['prior'])} for "
-                                   f"{move_words(top['move'])})", theme.WARN))
+                                   f"{top.get('words') or move_words(top['move'])})", theme.WARN))
         return "<br>".join(rows)
 
     def _learn_html(self, s, idx, meta, prog):

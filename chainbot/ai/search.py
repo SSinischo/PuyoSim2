@@ -34,6 +34,12 @@ def resolve_turns(o, chain, wait=0):
     link, move = pace(o)
     return int(wait + 1 + (int(chain) * link) // move)
 WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
+# a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames (clears
+# included) and sends about TETRIS_ATTACK_PER_PIECE lines per piece (search AIs measured 0.5-0.75 in
+# solo play), NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
+TETRIS_PIECE_FRAMES = 24
+TETRIS_ATTACK_PER_PIECE = 0.6
+NUISANCE_PER_LINE = 4
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -241,7 +247,12 @@ class SearchSession(Session):
         self.opp_need = 999
         self.opp_counter = 0
         self.opp_pot = (0, 0)
-        if not o.solo and not o.score_battle and (p.kill or p.harass > 0):
+        if not o.solo and not o.score_battle and (p.kill or p.harass > 0) and getattr(o, "opp_kind", "puyo") == "tetris":
+            # no Puyo field to read: the nuisance that tops them out comes from the room left in their
+            # field; what they can answer quickly is what a few pieces of line clears cancel
+            self.opp_need = max(6, int(getattr(o, "opp_room", 0)))
+            self.opp_counter = int(4 * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE)
+        elif not o.solo and not o.score_battle and (p.kill or p.harass > 0):
             ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
             ohs = np.zeros(W, dtype=np.int32)
             core.get_heights(ob, ohs)
@@ -264,6 +275,12 @@ class SearchSession(Session):
         if turns in self._resp:
             return self._resp[turns]
         o = self.o
+        if getattr(o, "opp_kind", "puyo") == "tetris":
+            # a falling-block player keeps clearing while the chain resolves; its attack cancels ours
+            pieces = turns * pace(o)[1] / TETRIS_PIECE_FRAMES
+            best = int(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * max(1, o.target_points)
+            self._resp[turns] = best
+            return best
         ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
         known = [tuple(pr) for pr in o.opp_pairs[:3]]
         samples = 1 if turns <= len(known) else max(1, self.p.resp_samples)

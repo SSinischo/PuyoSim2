@@ -5,12 +5,14 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, Q
                                QLabel, QLineEdit, QComboBox, QFormLayout, QSpinBox, QDoubleSpinBox, QCheckBox,
                                QScrollArea, QMessageBox, QGridLayout, QFrame)
 
+from PySide6.QtWidgets import QTabWidget
+
 from ..ai import personality as pers
-from ..ai.search import PRESETS, PRESET_ORDER
+from ..tetris import tpersonality as tpers
 from ..settings import HUMAN
 from .widgets import Section
 
-PAGE_HELP = """
+PAGE_HELP_HEAD = """
 <p>A <b>personality</b> is a search AI with your own settings. It starts from a built-in level (how much it
 thinks) and you change any of its tactics, its judgement of when to fire and its building style. Settings
 you leave alone follow the base level; changed ones are shown in <b>bold</b>.</p>
@@ -18,7 +20,8 @@ you leave alone follow the base level; changed ones are shown in <b>bold</b>.</p
 personality can be picked as Player 1 or 2, or as the hint source, on the Play page.</p>
 <p>Strength: more search width, depth and sampled futures make any personality stronger and slower. Tactics
 change how it plays more than how strong it is; the README lists what was measured.</p>
-""" + pers.TACTICS
+"""
+PAGE_HELP = PAGE_HELP_HEAD + pers.TACTICS
 
 
 def _widget(prm: pers.Param):
@@ -56,10 +59,23 @@ def _set(w, v):
     w.blockSignals(False)
 
 
-class PersonalitiesPage(QWidget):
+class PersonalitiesTabs(QTabWidget):
+    """The AI Personalities tab: Puyo and Tetris personalities on their own sub-tabs."""
+
     def __init__(self, win):
         super().__init__()
+        self.setDocumentMode(True)
+        self.puyo = PersonalitiesPage(win, pers)
+        self.tetris = PersonalitiesPage(win, tpers)
+        self.addTab(self.puyo, "Puyo")
+        self.addTab(self.tetris, "Tetris")
+
+
+class PersonalitiesPage(QWidget):
+    def __init__(self, win, mod=pers):
+        super().__init__()
         self.win = win
+        self.mod = mod
         self.items = []
         self.cur = None
         self._loading = False
@@ -76,6 +92,7 @@ class PersonalitiesPage(QWidget):
         self.b_dup = QPushButton("Duplicate")
         self.b_del = QPushButton("Delete")
         self.b_new.setToolTip("A new personality starting from the Strong level")
+        pers = self.mod
         self.b_dup.setToolTip("A copy of the selected personality that you can change")
         self.b_del.setToolTip("Delete the selected personality (built-in ones cannot be deleted)")
         for b in (self.b_new, self.b_dup, self.b_del):
@@ -86,12 +103,13 @@ class PersonalitiesPage(QWidget):
         left.addLayout(row)
 
         # -- editor
-        head = Section("Personality", PAGE_HELP, "What personalities are and where the tactics come from")
+        head = Section("Personality", PAGE_HELP_HEAD + pers.TACTICS,
+                       "What personalities are and where the tactics come from")
         f = QFormLayout(head)
         self.name = QLineEdit()
         self.base = QComboBox()
-        for k in PRESET_ORDER:
-            self.base.addItem(PRESETS[k].label, k)
+        for k in pers.PRESET_ORDER:
+            self.base.addItem(pers.PRESETS[k].label, k)
         self.base.setToolTip("The built-in level it starts from: every setting you do not change follows it.")
         self.about = QLineEdit()
         self.about.setPlaceholderText("a short description (optional)")
@@ -109,8 +127,7 @@ class PersonalitiesPage(QWidget):
         self.labels = {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
-        cols = [("Thinking", "Mistakes", "When to fire"), ("Attack", "All clear", "Defence"), ("Building style",)]
-        for c, groups in enumerate(cols):
+        for c, groups in enumerate(pers.COLUMNS):
             colw = QVBoxLayout()
             for g in groups:
                 sec = Section(g)
@@ -140,11 +157,12 @@ class PersonalitiesPage(QWidget):
         self.b_play = QPushButton("Play against it")
         self.b_play.setToolTip("Save, then start a game: you as Player 1 against this personality")
         self.b_watch = QPushButton("Watch vs Strong")
-        self.b_watch.setToolTip("Save, then start a game between this personality and the Strong search AI")
+        self.b_watch.setToolTip("Save, then start a game between this personality and the Strong search AI "
+                                "of its game")
         self.b_reset.clicked.connect(self.reset_values)
         self.b_save.clicked.connect(self.save)
         self.b_play.clicked.connect(lambda: self.play(HUMAN))
-        self.b_watch.clicked.connect(lambda: self.play("search:strong"))
+        self.b_watch.clicked.connect(lambda: self.play(pers.WATCH_SPEC))
         self.status = QLabel("")
         btns.addWidget(self.status, 1)
         for b in (self.b_reset, self.b_save, self.b_play, self.b_watch):
@@ -170,6 +188,7 @@ class PersonalitiesPage(QWidget):
 
     # ------------------------------------------------------------------ list
     def reload(self, select=None):
+        pers = self.mod
         self.items = pers.load_all()
         self.list.blockSignals(True)
         self.list.clear()
@@ -226,6 +245,7 @@ class PersonalitiesPage(QWidget):
         self.changed()
 
     def changed(self, *_):
+        pers = self.mod
         if self._loading or self.cur is None or self.cur.builtin:
             return
         p = self.cur
@@ -254,7 +274,7 @@ class PersonalitiesPage(QWidget):
         self.changed()
 
     def _user(self):
-        return [p for p in pers.load_all() if not p.builtin]
+        return [p for p in self.mod.load_all() if not p.builtin]
 
     def save(self):
         if self.cur is None or self.cur.builtin:
@@ -266,7 +286,7 @@ class PersonalitiesPage(QWidget):
         else:
             mine.append(self.cur)
         try:
-            pers.save_user(mine)
+            self.mod.save_user(mine)
         except OSError as e:
             QMessageBox.warning(self, "Save failed", str(e))
             return False
@@ -276,19 +296,21 @@ class PersonalitiesPage(QWidget):
         return True
 
     def new(self):
+        pers = self.mod
         p = pers.Personality(pers.new_id(), "My personality", "strong")
         self._add(p)
 
     def duplicate(self):
         if self.cur is None:
             return
+        pers = self.mod
         p = pers.Personality(pers.new_id(), f"{self.cur.name} (copy)", self.cur.base, self.cur.about,
                              dict(self.cur.values))
         self._add(p)
 
     def _add(self, p):
         mine = self._user() + [p]
-        pers.save_user(mine)
+        self.mod.save_user(mine)
         self.reload(select=p.id)
         self.win.play.reload_choices()
 
@@ -297,7 +319,7 @@ class PersonalitiesPage(QWidget):
             return
         if QMessageBox.question(self, "Delete personality", f"Delete '{self.cur.name}'?") != QMessageBox.Yes:
             return
-        pers.save_user([p for p in self._user() if p.id != self.cur.id])
+        self.mod.save_user([p for p in self._user() if p.id != self.cur.id])
         self.reload()
         self.win.play.reload_choices()
 
@@ -305,7 +327,10 @@ class PersonalitiesPage(QWidget):
         if self.cur is None or not self.save():
             return
         s = self.win.settings
-        s["p1"], s["p2"] = other, f"custom:{self.cur.id}"
+        s["p1"], s["p2"] = other, f"{self.mod.SPEC}:{self.cur.id}"
+        s["p2_game"] = self.mod.GAME
+        if other != HUMAN:
+            s["p1_game"] = self.mod.GAME          # watching: the same game's Strong AI
         s.save()
         self.win.play.reload_choices()
         self.win.play.load_from_settings()

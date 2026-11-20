@@ -196,6 +196,7 @@ class TetrisPlayer:
         self.turn_id = 0
         self.turn_held = False
         self.turn_obs = None
+        self.spawn_frame = 0
         self.leftover = 0           # kept for the shared match code (nuisance arithmetic is Puyo's)
         self.all_clear = False
         self.incoming_dummy = 0
@@ -290,6 +291,7 @@ class TetrisPlayer:
         self.planned = None
         self.turn_id += 1
         self.turn_held = False
+        self.spawn_frame = self.m.frame
         self._set_phase(PH_FALL, FAR)
         self.turn_obs = self.m.observe(self.idx) if self.m.record_locks else None
         self.m.events.append((self.m.frame, self.idx, "spawn", None))
@@ -510,11 +512,12 @@ class TetrisPlayer:
             self._lock(spin_override=mv.spin)
 
     # -- headless
-    def place_frames(self, mv: TMove) -> int:
-        """Frames an input-driven player needs to steer and drop a piece to a placement."""
+    def place_frames(self, mv: TMove, delay=0) -> int:
+        """Frames an input-driven player needs to steer and drop a piece to a placement (after a reaction
+        time of `delay` frames plus the timing's AI delay)."""
         t = self.m.ttiming
         n = abs(mv.x - SPAWN_X) + (0, 1, 2, 1)[mv.rot] + (1 if mv.hold else 0)
-        f = 1 + t.ai_input_interval * n
+        f = 1 + t.ai_input_interval * n + int(delay) + int(t.ai_delay)
         if mv.spin != TS_NONE:
             # soft drop to the slot and twist in
             f += int(1.8 * max(0, 19 - mv.y)) + 2 * t.ai_input_interval

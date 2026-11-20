@@ -11,6 +11,10 @@ offset what it can. Settings > "Fever garbage rule" switches to Fever rules, whe
 back as long as every placement pops something. The search AI and the neural bots' lookahead follow
 whichever rule is set. Presentation and naming are the app's own.
 
+It also has a falling-block game (Tetris) with the rules and timing of Puyo Puyo Tetris 2, and the two games play
+each other as they do there: each seat plays Puyo or Tetris, against you or any AI of either game. See
+[Tetris (falling blocks)](#tetris-falling-blocks).
+
 ## Run
 
 ```
@@ -32,7 +36,8 @@ install the CUDA build of PyTorch as noted in that file.
 | Left / Right (A / D) | move |
 | Down (S) | soft drop |
 | Up or X / Z | rotate clockwise / counter-clockwise |
-| Space | instant drop (off by default, Settings) |
+| Space | hard drop (Tetris; Puyo: off by default, Settings) |
+| C or Shift | hold (Tetris) |
 | Enter or Tab | play the suggested move |
 | H / G / T | hints / plan preview / chain-trigger view |
 | P or Esc, N | pause, step to the next phase |
@@ -44,8 +49,9 @@ install the CUDA build of PyTorch as noted in that file.
 
 ## What is in the app
 
-**Play tab.** Human vs AI, AI vs AI, Solo (human), Solo (AI); optional score battle (Settings). Any
-search preset or neural bot can be either player and the hint source. The side panel shows each AI's
+**Play tab.** Human vs AI, AI vs AI, Solo (human), Solo (AI); optional score battle (Settings). Each seat
+plays Puyo or Tetris; any search preset, personality or neural bot of that game can take the seat or be the hint
+source. The side panel shows each AI's
 plan (build / fire / counter / kill / survive / harass, chain size, expected garbage, and for neural
 bots the policy confidence and win estimate) and a decision log with four detail levels.
 
@@ -277,6 +283,108 @@ against a simulated console only; the hardware side is still to be done. See
 [switchlink/README.md](switchlink/README.md) for setting it up and
 [switchlink/HANDOFF.md](switchlink/HANDOFF.md) for the state of the work.
 
+## Tetris (falling blocks)
+
+`chainbot/tetris/`: `rules.py`, `core.py` (compiled rules kernel), `engine.py` (the player), `search_core.py` and
+`search.py` (search AI), `steer.py`, `nn.py` and `train.py` (neural bots), `tpersonality.py`.
+
+Each seat on the Play page plays Puyo or Tetris, so a game is Puyo vs Puyo, Tetris vs Tetris or Tetris vs Puyo,
+with any mix of you, search AIs, personalities and neural bots. The rules are those of Puyo Puyo Tetris 2
+versus; every one of them is a setting (Settings > Tetris).
+
+**Rules.** 10 x 20 field (20 more buffer rows), Super Rotation System with its wall kicks, 7-bag randomizer
+shared by both Tetris players, 5 next pieces, hold (once per piece), hard and soft drop, Guideline lock delay with
+move resets, block out and lock out. T-spins use the 3-corner rule: full when both corners on the pointing side
+are filled or the last (TST) kick was used, otherwise mini. Attack against Tetris: double 1, triple 2, Tetris 4,
+T-spin single / double / triple 2 / 4 / 6, mini double 1, back-to-back +1, combo 0, 1, 1, 2, 2, 3, 3, 4, 4, 4,
+5..., perfect clear 10. Line clears first cancel the garbage queued against you; garbage rises after the piece
+(no garbage blocking), at most 7 lines per piece, the hole moving with a 90% chance between attacks and 30%
+between the lines of one attack.
+
+**Against Puyo** (Puyo Puyo Tetris 2's own conversion):
+
+- A Tetris player's attacks charge a gauge (double 1, triple 2, Tetris 4, T-spin double 3, triple 4, perfect
+  clear 6, back-to-back +1, a weaker combo table), sent when a piece clears nothing, as nuisance by the game's
+  table (1 -> 4, 4 -> 8, 10 -> 28, 20 -> 92, 60 -> 1,272). Cancelling uses the Tetris-vs-Tetris values. After
+  Puyo's margin time, Tetris attacks grow as the Puyo target points shrink.
+- A Puyo chain reaches a Tetris player as garbage lines, 4 nuisance per line (fractions carry over), each link
+  its own attack. As between Puyo players the lines can fall only after the chain ends.
+- The gauge is the bar beside the Tetris field; both fields show incoming garbage in the usual tray (in lines
+  on a Tetris field).
+
+**Timing**, measured frame by frame on a Puyo Puyo Tetris 2 replay of a top Tetris player against Puyo
+(`training_resources/`, 30 fps footage, 590 placements over three rounds; the field read cell by cell, the Puyo
+score and both incoming trays read off the screen):
+
+| | Frames (60 fps) | Measured |
+|---|---|---|
+| Entry delay (lock to next piece) | 7 | 222 placements at 6, 202 at 8 |
+| Line clear, 1 / 2 / 3 / 4 lines | 36 / 41 / 41 / 46 | lock to next piece 43 / 48 / 48 / 53, minus the entry delay |
+| Soft drop | 1.8 per row | 11 runs, 166 rows |
+| Natural fall | ~36 per row | pieces left alone at 149 s and 205 s; soft drop = 20 x this |
+| Auto-repeat | every 2 | 70 of 72 sweep steps |
+| Garbage | rises inside the entry delay, no extra time; 7 lines at most per piece | 7 then 4 lines on consecutive pieces |
+| Puyo attack on Tetris | 4 nuisance per line | three attacks read from both trays |
+
+The same figures are in the Hard Drop wiki's Puyo Puyo Tetris timing table to within a frame (entry delay 7,
+clears 35/40/40/45). Not visible on the footage and taken from the Guideline or that table: the 30-frame lock delay,
+15 move resets, the 10-frame auto-repeat delay and the 1-frame perfect-clear delay. The top player placed 1.48
+pieces per second.
+
+**Search AI** (`tsearch:<preset>`). A beam search over the pieces it knows (current, hold and the five next),
+with every placement reachable by shifts, rotations with kicks and soft drop (T-spins included) generated by the
+rules kernel. Positions are judged with Cold Clear's evaluation (MinusKelvin's Puyo Puyo Tetris bot): height,
+holes and overhangs, bumpiness, row transitions, the Tetris well, T-spin double and triple slots, back-to-back,
+plus rewards on the way for clears, T-spins, perfect clears, combos and wasted Ts; garbage due rises on the boards
+it searches. Maximum adds sampled pieces beyond the queue, using what is left of the current 7-bag. Presets:
+Beginner, Easy, Normal, Hard, Strong, Maximum, and Strong's search with a style: T-spin specialist, Tetris stacker,
+4-wide combo, Perfect-clear hunter, Aggressive, Defensive. Each level has a reaction time per piece that sets its
+pace: Hard plays at about the measured top human's 1.5 pieces per second, Strong about 1.9; Settings > Tetris
+> "AI piece delay" slows every Tetris AI further. AIs steer with real inputs (hold, kicks, soft drop into spin
+slots, hard drop), re-planned before every press.
+
+Measured (headless, 64 paired games: each piece sequence from both sides):
+
+| Match | Result |
+|---|---|
+| Easy vs Beginner, Normal vs Easy | 16-0, 16-0 |
+| Hard vs Normal, Strong vs Hard | 14-2, 13-3 |
+| Maximum vs Strong | 91% |
+| T-spin specialist vs Strong | 59% (6.7 T-spins a game against 4.8) |
+| Aggressive / Defensive vs Strong | 48% / 45% |
+| Perfect-clear hunter / Tetris stacker / 4-wide vs Strong | 41% / 33% / 27% |
+| Tetris Hard vs Puyo Strong | 52% |
+| Tetris Normal vs Puyo Normal | 41% |
+| Tetris Strong vs Puyo Strong | 83% |
+| Tetris Maximum vs Puyo Maximum | 94% |
+
+Against Puyo, pace decides the match: Puyo Strong scored 19%, 69% and 88% against Tetris Strong slowed to about
+1.9, 1.4 and 1.1 pieces per second. Without a pace limit (4 pieces per second) the Tetris AI won every game, and
+no Puyo strategy tried (harassment, earlier firing, letting the garbage fall on its searched boards, Aggressive)
+changed that; under Tsu rules every small Tetris attack falls after the next pair, and a Puyo AI placing under one
+pair a second cannot build fast enough. The Puyo AI knows a Tetris opponent: the nuisance that tops it out comes
+from the room left in its field, and while a chain resolves it expects the Tetris player to cancel about 0.6 lines
+per piece.
+
+**Personalities.** AI Personalities > Tetris: the same editor as for Puyo, over a Tetris level or style: search
+width, pieces searched, sampled futures, hold, reaction time, mistakes, and the value of every kind of clear,
+setup and defence. Built in: Spin Doctor, Tetris Purist, Combo King, Perfect-Clear Hunter, Turtle, Speed Demon,
+Casual. Saved in `data/tetris_personalities.json`, chosen as `tcustom:<id>`.
+
+**Neural bots.** New bot > Game: Tetris. Like the Puyo bots they score every placement's resulting position
+(with and without hold): a small residual CNN over the board it leaves, conditioned on the queue, hold,
+back-to-back, combo, garbage on its way, the opponent (Tetris or Puyo) and facts about the placement (lines,
+T-spin, attack, holes, T-slots, Cold Clear's evaluation). Training: imitation of a teacher (a Tetris search AI of
+your choice: Strong, T-spin specialist, 4-wide...) in games against Tetris and Puyo opponents, then self-play
+against itself, its current version, Tetris AIs and Puyo AIs (25%), with the teacher correcting a quarter of the
+positions; a candidate becomes a new version only when it beats the current one (55% of 48 games). Your recorded
+Tetris games can be learned from too. Bots play at Strong's pace.
+
+BOT_RESULTS
+
+Headless: `.venv\Scripts\python -m tools.train_cli --new "T-spin bot" --game tetris --teacher tspin --games 2000`;
+benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearch:strong`, `--tladder`.
+
 ## Code map
 
 | Path | Purpose |
@@ -287,11 +395,12 @@ against a simulated console only; the hardware side is still to be done. See
 | `chainbot/session.py` | a running game without GUI: input, AI control, hints, undo, pause, recording |
 | `chainbot/ai/` | search AI, input controller, agent interface |
 | `chainbot/nn/` | neural bots and training |
-| `chainbot/ui/` | PySide6 screens |
+| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities |
+| `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
 
-There is one rules implementation. The frame-by-frame engine, the headless simulator used for
-self-play and benchmarks, the search AI and the neural bots all call `core.py`; the tests also compare
+There is one rules implementation per game. The frame-by-frame engine, the headless simulator used for
+self-play and benchmarks, the search AI and the neural bots all call `core.py` (Puyo) or `tetris/core.py`; the tests also compare
 the compiled kernel against its plain-Python form and the headless simulator against the frame engine.
 
 ## Known limits
@@ -318,3 +427,9 @@ the compiled kernel against its plain-Python form and the headless simulator aga
   played even against their previous selves (48%, 51% over 128 games). The search-preset table
   above was measured with the earlier, faster timing.
 - The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).
+- Tetris: the AIs know no opening book (TKI, DT cannon, the PC opener); T-spin setups come from the evaluation
+  and the queue search. The 4-wide and Tetris-stacker styles are weaker than Strong (27%, 33%) and are the first
+  candidates for tuning. The lock delay and move-reset limit are the Guideline's, not measured.
+- Tetris against Puyo is decided by pace (see the Tetris section); the levels' reaction times were set from the
+  one measured top player and are adjustable.
+- The console link (`switchlink/`) reads and plays the Puyo field only.

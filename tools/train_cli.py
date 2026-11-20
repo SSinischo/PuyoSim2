@@ -23,6 +23,8 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--new", help="create a bot with this name and train it")
     ap.add_argument("--size", default="medium", choices=["small", "medium", "large"])
+    ap.add_argument("--game", default="puyo", choices=["puyo", "tetris"], help="what a new bot plays")
+    ap.add_argument("--teacher", help="Tetris bots: the search preset it imitates (strong, tspin, tetris, pc, ...)")
     ap.add_argument("--bot", help="id of an existing bot")
     ap.add_argument("--games", type=int, help="self-play games for this run (training budget)")
     ap.add_argument("--no-user", action="store_true", help="do not learn from the user's replays")
@@ -37,7 +39,7 @@ def main():
             print(f"{m['id']:32s} {m['name']:24s} rating {m.get('rating', 0):6.0f}  v{m['best']}  {m.get('games', 0):,} games")
         return
     if args.new:
-        bot = store.create(args.new, args.size)["id"]
+        bot = store.create(args.new, args.size, game=args.game)["id"]
         print("created", bot)
     elif args.bot:
         bot = args.bot
@@ -51,9 +53,19 @@ def main():
         s["learn_user"] = not args.no_user
         s["learn_search"] = not args.no_search
         s["selfplay"] = not args.no_selfplay
+        if args.teacher:
+            s["teacher"] = args.teacher
     store.update_meta(bot, upd)
 
-    from chainbot.nn.train import Trainer
+    meta = store.load_meta(bot)
+    if meta.get("game") == "tetris":
+        from chainbot.ai.search import warmup as w1
+        from chainbot.tetris.search import warmup as w2
+        from chainbot.tetris.train import TTrainer as Trainer
+        w1()
+        w2()
+    else:
+        from chainbot.nn.train import Trainer
     stop, pause = threading.Event(), threading.Event()
     opts = {"resume_budget": not args.games}
     tr = Trainer(base, bot, opts, pause, stop)

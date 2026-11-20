@@ -666,8 +666,9 @@ class Match:
         n_in = abs(x - SPAWN_X) + (0, 1, 2, 1)[rot]
         return 2 + t.ai_input_interval * n_in + t.soft_drop_interval * max(0, SPAWN_Y - land)
 
-    def apply_tmove(self, idx, mv):
-        """Headless: commit a falling-block player's placement (a TMove from its legal moves)."""
+    def apply_tmove(self, idx, mv, delay=0):
+        """Headless: commit a falling-block player's placement (a TMove from its legal moves). delay: the
+        agent's reaction time in frames."""
         from .tetris.engine import legal_moves
         p = self.players[idx]
         if not p.waiting():
@@ -680,7 +681,7 @@ class Match:
                 raise ValueError(f"illegal placement {mv}")
             mv = max(twins, key=lambda m: m.spin) if mv.spin else min(twins, key=lambda m: m.spin)
         p.planned = mv
-        p.phase_end = self.frame + p.place_frames(mv)
+        p.phase_end = self.frame + p.place_frames(mv, delay)
 
     def apply_move(self, idx, x, rot=None):
         """Headless: commit the waiting player's placement. Raises ValueError if it is not legal.
@@ -725,7 +726,7 @@ def play_headless(agents, rules=None, timing=None, seed=None, max_frames=60 * 60
         if getattr(obs, "kind", "puyo") == "tetris":
             if record is not None:
                 record(i, obs, res, None)
-            m.apply_tmove(i, res)
+            m.apply_tmove(i, res, getattr(agents[i], "delay_frames", 0))
             continue
         x, rot = res
         if record is not None:

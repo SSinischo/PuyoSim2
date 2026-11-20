@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QTabWidget, QDialog, Q
 
 from .. import APP_NAME, __version__
 from ..rules import Rules, Timing
+from ..tetris.rules import TetrisRules, TetrisTiming
 from ..settings import Settings, DEFAULTS
 from ..nn.store import BotStore
 from ..nn.manager import TrainingManager
@@ -19,8 +20,94 @@ from .play import PlayPage
 from .controls import ControlsDialog
 from .bots import BotsPage
 from .replays import ReplaysPage
-from .personalities import PersonalitiesPage
+from .personalities import PersonalitiesTabs
 from .widgets import Section
+
+
+# Falling-block settings: (source r=rules / t=timing, key, label, kind, lo, hi, step, suffix, tip).
+# Keys "clear_delay[n]" edit one entry of TetrisTiming.clear_delay.
+_COMBOS = [("ppt", "Puyo Puyo Tetris"), ("guideline", "Guideline (0,0,1,1,1,2,...)"), ("none", "None")]
+TETRIS_FIELDS = [
+    ("r", "next_count", "Next pieces shown", "int", 1, 6, 1, "", "How many pieces of the queue are shown."),
+    ("r", "hold", "Hold", "bool", 0, 0, 0, "", "Allow holding a piece (once per piece)."),
+    ("r", "randomizer", "Randomizer", "choice", [("bag", "7-bag"), ("random", "Random")], 0, 0, "",
+     "7-bag deals every piece once per seven; random can repeat."),
+    ("r", "combo_table", "Combo table", "choice", _COMBOS, 0, 0, "", "Extra lines for consecutive clears."),
+    ("r", "b2b_bonus", "Back-to-back bonus", "int", 0, 5, 1, " lines",
+     "Extra lines for a Tetris or T-spin right after another one."),
+    ("r", "pc_attack", "Perfect clear", "int", 0, 30, 1, " lines", "Lines sent by a perfect clear (PPT: 10)."),
+    ("r", "pc_combo", "Perfect clear adds the combo bonus", "bool", 0, 0, 0, "", ""),
+    ("r", "tspin_minis", "Mini T-spins", "bool", 0, 0, 0, "",
+     "Recognise mini T-spins (otherwise a twisted T without both front corners scores as a plain clear)."),
+    ("r", "lock_out", "Lock out", "bool", 0, 0, 0, "", "Locking a piece entirely above the field loses."),
+    ("r", "garbage_cap", "Garbage per piece", "int", 0, 40, 1, " lines",
+     "Most garbage lines that rise after one piece (0 = all). Measured on PPT2: 7."),
+    ("r", "hole_change_attack", "Hole moves between attacks", "float", 0, 1, 0.05, "",
+     "Chance the garbage hole column changes between two attacks."),
+    ("r", "hole_change_line", "Hole moves within an attack", "float", 0, 1, 0.05, "",
+     "Chance it changes between the lines of one attack."),
+    ("r", "pvt_gauge", "Attack gauge against Puyo", "bool", 0, 0, 0, "",
+     "Against a Puyo player, attacks are stored and sent (as nuisance) only when a piece clears nothing, as "
+     "in Puyo Puyo Tetris 2. Off: sent with every clear."),
+    ("r", "nuisance_per_line", "Nuisance per garbage line", "int", 1, 12, 1, "",
+     "How many nuisance puyo of a Puyo attack make one garbage line (measured on PPT2: 4)."),
+    ("r", "pvt_margin", "Margin time boosts Tetris attacks", "bool", 0, 0, 0, "",
+     "After Puyo margin time, Tetris attacks on Puyo grow as the Puyo target points shrink."),
+    ("t", "are", "Entry delay", "int", 0, 60, 1, " frames", "Lock to next piece (measured: 7)."),
+    ("t", "clear_delay[1]", "Single clear", "int", 0, 120, 1, " frames", "Line clear animation (measured: 36)."),
+    ("t", "clear_delay[2]", "Double clear", "int", 0, 120, 1, " frames", "Measured: 41."),
+    ("t", "clear_delay[3]", "Triple clear", "int", 0, 120, 1, " frames", "Measured: 41."),
+    ("t", "clear_delay[4]", "Tetris clear", "int", 0, 120, 1, " frames", "Measured: 46."),
+    ("t", "gravity", "Fall speed", "float", 0.5, 600, 1, " frames/row",
+     "Frames a piece takes to fall one row on its own (measured: about 36)."),
+    ("t", "soft_drop", "Soft drop speed", "float", 1, 100, 1, "x",
+     "Soft drop multiplies the fall speed (measured: 20, 1.8 frames per row)."),
+    ("t", "lock_delay", "Lock delay", "int", 1, 240, 1, " frames",
+     "Frames a grounded piece waits before locking (Guideline: 30)."),
+    ("t", "move_resets", "Lock resets", "int", 0, 100, 1, "",
+     "Moves or rotations on the ground that restart the lock delay (Guideline: 15)."),
+    ("t", "das", "Key repeat delay", "int", 1, 60, 1, " frames", "Held left/right: frames before repeating."),
+    ("t", "arr", "Key repeat rate", "int", 1, 30, 1, " frames", "Frames between repeats (measured: 2)."),
+    ("t", "ai_input_interval", "AI input speed", "int", 1, 30, 1, " frames", "Frames between the AIs' presses."),
+    ("t", "ai_delay", "AI piece delay", "int", 0, 240, 1, " frames",
+     "Extra frames every Tetris AI waits before moving a new piece, on top of its level's reaction time "
+     "(Hard plays at a top human's ~1.5 pieces/s). Against Puyo the pace decides the match."),
+]
+
+
+def _tget(obj, key):
+    if key.startswith("clear_delay["):
+        return obj.clear_delay[int(key[12:-1])]
+    return getattr(obj, key)
+
+
+def _tset(obj, key, val):
+    if key.startswith("clear_delay["):
+        cd = list(obj.clear_delay)
+        cd[int(key[12:-1])] = int(val)
+        obj.clear_delay = tuple(cd)
+    else:
+        cur = getattr(obj, key)
+        setattr(obj, key, type(cur)(val) if not isinstance(cur, bool) else bool(val))
+
+
+def _wget(w):
+    if isinstance(w, QCheckBox):
+        return w.isChecked()
+    if isinstance(w, QComboBox):
+        return w.currentData()
+    return w.value()
+
+
+def _wset(w, v):
+    if isinstance(w, QCheckBox):
+        w.setChecked(bool(v))
+    elif isinstance(w, QComboBox):
+        w.setCurrentIndex(max(0, w.findData(v)))
+    elif isinstance(w, QSpinBox):
+        w.setValue(int(v))
+    else:
+        w.setValue(float(v))
 
 
 class SettingsDialog(QDialog):
@@ -61,7 +148,7 @@ class SettingsDialog(QDialog):
                               "offsets what it can first and the rest falls when it ends.\n"
                               "On (Fever rules): garbage is held back as long as each placement pops "
                               "something, and falls only after one that pops nothing." + restart)
-        self.hard = QCheckBox("Allow instant drop")
+        self.hard = QCheckBox("Allow instant drop (Puyo)")
         self.hard.setChecked(r.hard_drop)
         self.hard.setToolTip("Let players drop a piece straight down with one key (Space by default)." + restart)
         self.sb = QCheckBox("Score battle")
@@ -123,14 +210,59 @@ class SettingsDialog(QDialog):
         bb.rejected.connect(self.reject)
         bb.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self.defaults)
         bb.button(QDialogButtonBox.Ok).setToolTip("Save the settings and start a new game")
-        cols = QHBoxLayout()
+        # falling blocks (Tetris): rules and timing, built from TETRIS_FIELDS
+        tr, tt = settings.trules(), settings.ttiming()
+        self.t_widgets = {}
+        g_trules = Section("Tetris rules")
+        g_ttime = Section("Tetris timing and controls")
+        forms = {"r": QFormLayout(g_trules), "t": QFormLayout(g_ttime)}
+        for src, key, label, kind, lo, hi, step, suffix, tip in TETRIS_FIELDS:
+            obj = tr if src == "r" else tt
+            val = _tget(obj, key)
+            if kind == "bool":
+                w = QCheckBox(label)
+                w.setChecked(bool(val))
+                w.setToolTip(tip + restart)
+                forms[src].addRow(w)
+            elif kind == "choice":
+                w = QComboBox()
+                for data, text in lo:
+                    w.addItem(text, data)
+                w.setCurrentIndex(max(0, w.findData(val)))
+                row(forms[src], label, w, tip + restart)
+            elif kind == "float":
+                w = QDoubleSpinBox()
+                w.setRange(lo, hi)
+                w.setSingleStep(step)
+                w.setDecimals(2)
+                w.setValue(float(val))
+                if suffix:
+                    w.setSuffix(suffix)
+                w.setMinimumWidth(170)
+                row(forms[src], label, w, tip + restart)
+            else:
+                w = spin(lo, hi, val, step, suffix)
+                row(forms[src], label, w, tip + restart)
+            self.t_widgets[(src, key)] = w
+
+        tabs = QTabWidget()
+        page = QWidget()
+        cols = QHBoxLayout(page)
         cols.addWidget(g_rules)
-        right = QVBoxLayout()
-        right.addWidget(g_time)
-        right.addWidget(g_misc)
-        cols.addLayout(right)
+        cols.addWidget(g_time)
+        tabs.addTab(page, "Puyo")
+        page = QWidget()
+        cols = QHBoxLayout(page)
+        cols.addWidget(g_trules)
+        cols.addWidget(g_ttime)
+        tabs.addTab(page, "Tetris")
+        page = QWidget()
+        cols = QHBoxLayout(page)
+        cols.addWidget(g_misc)
+        cols.addStretch(1)
+        tabs.addTab(page, "General")
         lay = QVBoxLayout(self)
-        lay.addLayout(cols)
+        lay.addWidget(tabs)
         lay.addWidget(bb)
 
     def defaults(self):
@@ -152,6 +284,9 @@ class SettingsDialog(QDialog):
         self.hint_s.setValue(DEFAULTS["hint_seconds"])
         self.replays.setChecked(True)
         self.device.setCurrentIndex(0)
+        tr, tt = TetrisRules(), TetrisTiming()
+        for (src, key), w in self.t_widgets.items():
+            _wset(w, _tget(tr if src == "r" else tt, key))
 
     def apply(self):
         s = self.s
@@ -176,6 +311,11 @@ class SettingsDialog(QDialog):
         s["hint_seconds"] = self.hint_s.value()
         s["save_replays"] = self.replays.isChecked()
         s["device"] = self.device.currentData()
+        tr, tt = s.trules(), s.ttiming()
+        for (src, key), w in self.t_widgets.items():
+            _tset(tr if src == "r" else tt, key, _wget(w))
+        s["trules"] = tr.to_dict()
+        s["ttiming"] = tt.to_dict()
         s.save()
 
 
@@ -191,7 +331,7 @@ class MainWindow(QMainWindow):
         self.play = PlayPage(self)
         self.bots = BotsPage(self)
         self.replays = ReplaysPage(self)
-        self.personalities = PersonalitiesPage(self)
+        self.personalities = PersonalitiesTabs(self)
         self.tabs.addTab(self.play, "Play")
         self.tabs.addTab(self.personalities, "AI Personalities")
         self.tabs.addTab(self.bots, "Bots && Training")

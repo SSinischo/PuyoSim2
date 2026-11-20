@@ -57,6 +57,15 @@ def _read_json(path: Path, default=None):
     return default
 
 
+def make_any_net(arch):
+    """The network of a Puyo bot (chainbot.nn.model) or a falling-block bot (chainbot.tetris.nn)."""
+    if isinstance(arch, dict) and arch.get("game") == "tetris":
+        from ..tetris.nn import make_net as make_tnet
+        return make_tnet(arch)
+    from .model import make_net
+    return make_net(arch)
+
+
 class BotStore:
     def __init__(self, base: Path | None = None):
         self.dir = bots_dir(base)
@@ -92,19 +101,27 @@ class BotStore:
         out.sort(key=lambda m: m.get("created", 0))
         return out
 
-    def create(self, name: str, arch="medium", settings: dict | None = None) -> dict:
+    def create(self, name: str, arch="medium", settings: dict | None = None, game: str = "puyo") -> dict:
+        """A new untrained bot. game: "puyo" (chain puzzle) or "tetris" (falling blocks)."""
         from .model import make_net, ARCHS, FEAT
         bot_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "bot"
         bot_id = f"{bot_id}-{uuid.uuid4().hex[:6]}"
         d = self.path(bot_id)
         (d / "versions").mkdir(parents=True)
-        arch_d = dict(ARCHS[arch]) if isinstance(arch, str) else dict(arch)
-        arch_d.setdefault("feat", FEAT)
-        meta = dict(id=bot_id, name=name, created=time.time(), arch=arch_d,
+        if game == "tetris":
+            from ..tetris import nn as tnn
+            from ..tetris.train import TETRIS_DEFAULTS
+            arch_d = dict(tnn.ARCHS[arch]) if isinstance(arch, str) else dict(arch)
+            arch_d["game"] = "tetris"
+            settings = {**TETRIS_DEFAULTS, **(settings or {})}
+        else:
+            arch_d = dict(ARCHS[arch]) if isinstance(arch, str) else dict(arch)
+            arch_d.setdefault("feat", FEAT)
+        meta = dict(id=bot_id, name=name, created=time.time(), arch=arch_d, game=game,
                     settings={**DEFAULT_SETTINGS, **(settings or {})}, best=0, versions=[],
                     games=0, steps=0, rating=0.0, ladder=1000.0, presets={}, vs_user=dict(w=0, l=0))
         self.save_meta(meta)
-        net = make_net(arch_d)
+        net = make_any_net(arch_d)
         self.save_version(bot_id, net.state_dict(), note="new bot (untrained)", rating=0.0)
         return self.load_meta(bot_id)
 
@@ -145,9 +162,8 @@ class BotStore:
         return ck, meta, v
 
     def load_net(self, bot_id: str, version: int | None = None, device="cpu"):
-        from .model import make_net
         ck, meta, v = self.load_state(bot_id, version)
-        net = make_net(ck["arch"])
+        net = make_any_net(ck["arch"])
         net.load_state_dict(ck["model"])
         net.to(device).eval()
         return net, meta, v
@@ -172,10 +188,10 @@ class BotStore:
     def reset(self, bot_id: str):
         """Start over with fresh random weights (kept as a new version; old versions remain). The new
         network uses the current feature set, so resetting an older bot upgrades it."""
-        from .model import make_net, FEAT
+        from .model import FEAT
         meta = self.load_meta(bot_id)
-        arch = {**meta["arch"], "feat": FEAT}
-        net = make_net(arch)
+        arch = dict(meta["arch"]) if meta.get("game") == "tetris" else {**meta["arch"], "feat": FEAT}
+        net = make_any_net(arch)
 
         def upd(m):
             m["arch"] = arch
@@ -287,9 +303,18 @@ class BotStore:
                 if len(cache) >= 6:
                     cache.pop(next(iter(cache)))
                 cache[key] = self.load_net(bot_id, v, dev)[0]
+            if meta.get("game") == "tetris":
+                from ..tetris.nn import TNeuralAgent
+                return TNeuralAgent(cache[key], dev, name=f"{name} v{v}", bot_id=bot_id, version=v)
             return NeuralAgent(cache[key], dev, name=f"{name} v{v}",
                                mode=mode or meta["settings"].get("play_mode", "balanced"), bot_id=bot_id, version=v)
         except Exception as e:
+            if meta is not None and meta.get("game") == "tetris":
+                from ..tetris.search import TetrisSearchAI
+                ag = TetrisSearchAI("normal")
+                ag.name = f"{name} (network unavailable: search AI stand-in)"
+                ag.fallback_reason = repr(e)
+                return ag
             from ..ai.search import SearchAI
             ag = SearchAI("normal")
             ag.name = f"{name} (network unavailable: search AI stand-in)"

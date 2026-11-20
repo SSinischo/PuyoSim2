@@ -203,6 +203,8 @@ class TetrisTiming:
     das: int = 10                       # held left/right: frames before auto-repeat
     arr: int = 2                        # frames between repeats
     ai_input_interval: int = 2          # frames between AI inputs
+    ai_delay: int = 0                   # extra frames every AI waits before moving a new piece (on top of
+                                        # its level's reaction time; a strong human places ~1.5 pieces/s)
     model: str = TETRIS_TIMING_MODEL
 
     def clear_frames(self, lines: int, pc: bool = False) -> int:

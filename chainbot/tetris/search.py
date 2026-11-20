@@ -77,6 +77,10 @@ class TPreset:
     noise: float = 0.0        # evaluation noise (weaker play)
     blunder: float = 0.0      # chance of a random move
     use_hold: bool = True
+    delay: int = 0            # reaction time: frames it waits before moving each new piece. Sets the pace:
+                              # a top human placed 1.48 pieces/s on the PPT2 replay; Hard plays at about that
+                              # pace, Strong ~1.9/s (against Puyo the pace decides the match: Puyo Strong scored
+                              # 19% / 69% / 88% against Tetris Strong at ~1.9 / 1.4 / 1.1 pieces/s)
     style: str = "standard"
     weights: dict = field(default_factory=dict)
 
@@ -86,28 +90,29 @@ class TPreset:
 
 PRESETS = {p.key: p for p in [
     TPreset("beginner", "Beginner", "Looks at the current piece only, never holds, makes mistakes.",
-            width=3, depth=1, think_ms=30, noise=250.0, blunder=0.15, use_hold=False),
+            width=3, depth=1, think_ms=30, noise=250.0, blunder=0.15, use_hold=False, delay=70),
     TPreset("easy", "Easy", "Two pieces ahead, slips now and then.", width=6, depth=2, think_ms=50, noise=110.0,
-            blunder=0.04),
+            blunder=0.04, delay=45),
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
-            noise=35.0, blunder=0.01),
-    TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins.", width=40, depth=5, think_ms=150),
+            noise=35.0, blunder=0.01, delay=32),
+    TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins, at a top human's pace "
+            "(~1.5 pieces/s).", width=40, depth=5, think_ms=150, delay=24),
     TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears.",
-            width=96, depth=6, think_ms=300),
+            width=96, depth=6, think_ms=300, delay=16),
     TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
-            "back-to-back.", width=96, depth=6, think_ms=300, style="tspin"),
+            "back-to-back.", width=96, depth=6, think_ms=300, delay=16, style="tspin"),
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
-            "Tetrises.", width=96, depth=6, think_ms=300, style="tetris"),
+            "Tetrises.", width=96, depth=6, think_ms=300, delay=16, style="tetris"),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
-            "combos down it.", width=96, depth=6, think_ms=300, style="fourwide"),
+            "combos down it.", width=96, depth=6, think_ms=300, delay=16, style="fourwide"),
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
-            "clears (10 lines against Tetris).", width=128, depth=6, think_ms=350, style="pc"),
+            "clears (10 lines against Tetris).", width=128, depth=6, think_ms=350, delay=16, style="pc"),
     TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=96, depth=6,
-            think_ms=300, style="aggressive"),
+            think_ms=300, delay=16, style="aggressive"),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
-            width=96, depth=6, think_ms=300, style="defensive"),
+            width=96, depth=6, think_ms=300, delay=16, style="defensive"),
     TPreset("max", "Maximum", "Widest search plus sampled pieces beyond the queue (7-bag aware); slow.",
-            width=160, depth=6, futures=4, extend=2, think_ms=900),
+            width=160, depth=6, futures=4, extend=2, think_ms=900, delay=10),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
                 "defensive", "max"]
@@ -388,6 +393,7 @@ class TetrisSearchAI(Agent):
         self.preset = PRESETS[preset] if isinstance(preset, str) else preset
         self.name = f"Tetris AI ({self.preset.label})"
         self.think_ms = self.preset.think_ms
+        self.delay_frames = int(self.preset.delay)
         self.rng = np.random.default_rng(seed)
         self.w = weight_vector({**self.preset.weights, **(weights or {})}, self.preset.style)
 

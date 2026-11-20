@@ -1,17 +1,24 @@
-"""Headless benchmarks: match two AIs, or measure one AI's solo chain building.
+"""Headless benchmarks: match two AIs (Puyo or falling-block, in any combination), or measure one AI's
+solo play. Games run in parallel on every core; each pair sequence is played from both sides.
 
 Examples (from the project folder):
   .venv\\Scripts\\python -m tools.benchmark --a search:strong --b search:normal --games 20
+  .venv\\Scripts\\python -m tools.benchmark --a tsearch:strong --b search:strong --games 64
+  .venv\\Scripts\\python -m tools.benchmark --a tsearch:tspin --b tsearch:strong --games 64
   .venv\\Scripts\\python -m tools.benchmark --solo search:builder --games 5
+  .venv\\Scripts\\python -m tools.benchmark --solo tsearch:strong --games 8 --seconds 120
   .venv\\Scripts\\python -m tools.benchmark --a bot:<bot id> --b search:easy --games 30
-  .venv\\Scripts\\python -m tools.benchmark --ladder            (every preset against the next one)
+  .venv\\Scripts\\python -m tools.benchmark --ladder            (every Puyo preset against the next one)
+  .venv\\Scripts\\python -m tools.benchmark --tladder           (every Tetris level against the next one)
   .venv\\Scripts\\python -m tools.benchmark --first-chain search:strong --games 64
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -22,10 +29,19 @@ from chainbot.engine import Match  # noqa: E402
 from chainbot.nn.store import BotStore  # noqa: E402
 from chainbot.rules import Rules  # noqa: E402
 from chainbot.session import make_agent  # noqa: E402
+from chainbot.settings import spec_game  # noqa: E402
+
+TETRIS_LEVELS = ["beginner", "easy", "normal", "hard", "strong"]
 
 
-def play(agents, seed, rules, max_frames):
-    m = Match(rules, n_players=len(agents), seed=seed)
+def _warm():
+    search.warmup()
+    from chainbot.tetris import search as tsearch
+    tsearch.warmup()
+
+
+def play(agents, kinds, seed, rules, max_frames):
+    m = Match(rules, n_players=len(agents), seed=seed, kinds=kinds)
     m.max_frames = max_frames
     think = [0.0] * len(agents)
     moves = [0] * len(agents)
@@ -38,57 +54,104 @@ def play(agents, seed, rules, max_frames):
         d = agents[i].decide(obs)
         think[i] += time.perf_counter() - t0
         moves[i] += 1
-        m.apply_move(i, d.x, d.rot)
+        if kinds[i] == "tetris":
+            m.apply_tmove(i, d.move, getattr(agents[i], "delay_frames", 0))
+        else:
+            m.apply_move(i, d.x, d.rot)
     return m, think, moves
 
 
-def versus(spec_a, spec_b, games, rules, store, seed0=1000, quiet=False):
-    wins = [0, 0, 0]
-    chains = [[], []]
-    think = [0.0, 0.0]
-    moves = [0, 0]
+def _side_stats(p):
+    if p.kind == "tetris":
+        return dict(chain=p.max_chain, lines=p.lines, tspins=p.tspins, tetrises=p.tetrises, pcs=p.pcs,
+                    attack=sum(p.chains), sent=p.sent)
+    return dict(chain=p.max_chain, sent=p.sent)
+
+
+def _game(args):
+    spec_a, spec_b, seed, swap, colors, max_frames = args
+    _warm()
+    store = BotStore()
+    ka, kb = spec_game(spec_a, store) or "puyo", spec_game(spec_b, store) or "puyo"
+    agents = [make_agent(spec_a, store, game=ka), make_agent(spec_b, store, game=kb)]
+    kinds = [ka, kb]
+    if swap:
+        agents.reverse()
+        kinds.reverse()
+    m, th, mv = play(agents, kinds, seed, Rules(colors=colors), max_frames)
+    w = m.winner
+    if w in (0, 1) and swap:
+        w = 1 - w
+    sides = [None, None]
+    for side in (0, 1):
+        real = 1 - side if swap else side
+        sides[real] = dict(think=th[side], moves=mv[side], **_side_stats(m.players[side]))
+    return w, m.frame, sides
+
+
+def versus(spec_a, spec_b, games, colors=4, seed0=1000, quiet=False, workers=None):
+    """Paired games: each seed is played with A on either side."""
     t0 = time.time()
-    for g in range(games):
-        agents = [make_agent(spec_a, store), make_agent(spec_b, store)]
-        swap = g % 2 == 1                       # alternate sides; both get the same pair sequence anyway
-        if swap:
-            agents.reverse()
-        m, th, mv = play(agents, seed0 + g, rules, 60 * 60 * 12)
-        w = m.winner
-        if w in (0, 1) and swap:
-            w = 1 - w
-        wins[w if w in (0, 1) else 2] += 1
-        for side in (0, 1):
-            real = 1 - side if swap else side
-            chains[real].append(m.players[side].max_chain)
-            think[real] += th[side]
-            moves[real] += mv[side]
-        if not quiet:
-            print(f"  game {g + 1}/{games}: {'A' if w == 0 else 'B' if w == 1 else 'draw'}  "
-                  f"({m.frame // 60}s, best chains {m.players[0].max_chain}/{m.players[1].max_chain})", flush=True)
+    jobs = [(spec_a, spec_b, seed0 + g // 2, g % 2 == 1, colors, 60 * 60 * 12) for g in range(games)]
+    wins = [0, 0, 0]
+    tot = [dict(), dict()]
+    with ProcessPoolExecutor(max_workers=workers or os.cpu_count()) as ex:
+        for k, (w, frames, sides) in enumerate(ex.map(_game, jobs)):
+            wins[w if w in (0, 1) else 2] += 1
+            for i in (0, 1):
+                for key, v in sides[i].items():
+                    tot[i][key] = tot[i].get(key, 0) + v
+            if not quiet:
+                print(f"  game {k + 1}/{games}: {'A' if w == 0 else 'B' if w == 1 else 'draw'}  ({frames // 60}s)",
+                      flush=True)
     n = max(1, games)
     print(f"A = {spec_a}   B = {spec_b}")
     print(f"A wins {wins[0]}  B wins {wins[1]}  draws {wins[2]}   (A score {100 * (wins[0] + 0.5 * wins[2]) / n:.0f}%)")
     for k, name in enumerate("AB"):
-        print(f"  {name}: avg best chain {sum(chains[k]) / n:.1f}, {1000 * think[k] / max(1, moves[k]):.1f} ms/move")
+        t = tot[k]
+        extra = ""
+        if "lines" in t:
+            extra = (f", {t['lines'] / n:.0f} lines, {t['attack'] / n:.0f} attack, {t['tspins'] / n:.1f} T-spins, "
+                     f"{t['tetrises'] / n:.1f} Tetrises, {t['pcs'] / n:.2f} PCs")
+        print(f"  {name}: avg best chain/combo {t.get('chain', 0) / n:.1f}{extra}, "
+              f"{1000 * t.get('think', 0) / max(1, t.get('moves', 1)):.1f} ms/move")
     print(f"{time.time() - t0:.0f}s total")
     return wins
 
 
-def solo(spec, games, rules, store, seconds):
+def _solo_game(args):
+    spec, seed, colors, seconds = args
+    _warm()
+    store = BotStore()
+    k = spec_game(spec, store) or "puyo"
+    m, th, mv = play([make_agent(spec, store, game=k)], [k], seed, Rules(colors=colors), 60 * seconds)
+    return m.players[0], th[0], mv[0]
+
+
+def solo(spec, games, colors, seconds):
     t0 = time.time()
-    best, scores, think, moves = [], [], 0.0, 0
-    for g in range(games):
-        m, th, mv = play([make_agent(spec, store)], 500 + g, rules, 60 * seconds)
-        p = m.players[0]
-        best.append(p.max_chain)
-        scores.append(p.score)
-        think += th[0]
-        moves += mv[0]
-        print(f"  game {g + 1}: score {p.score:,}, chains fired {p.chains}", flush=True)
+    with ProcessPoolExecutor() as ex:
+        res = list(ex.map(_solo_game, [(spec, 500 + g, colors, seconds) for g in range(games)]))
     n = max(1, games)
-    print(f"{spec}: avg best chain {sum(best) / n:.1f}, avg score {sum(scores) / n:,.0f} in {seconds}s of game time, "
-          f"{1000 * think / max(1, moves):.1f} ms/move  ({time.time() - t0:.0f}s total)")
+    for g, (p, th, mv) in enumerate(res):
+        if p.kind == "tetris":
+            print(f"  game {g + 1}: {p.moves} pieces, {p.lines} lines, attack {sum(p.chains)} "
+                  f"({sum(p.chains) / max(1, p.lines):.2f}/line), {p.tspins} T-spins, {p.tetrises} Tetrises, "
+                  f"{p.pcs} PCs, best combo {p.max_chain}, {'alive' if p.alive else 'topped out'}")
+        else:
+            print(f"  game {g + 1}: score {p.score:,}, chains fired {p.chains}", flush=True)
+    think = sum(r[1] for r in res)
+    moves = sum(r[2] for r in res)
+    if res and res[0][0].kind == "tetris":
+        att = sum(sum(r[0].chains) for r in res)
+        pcs = sum(r[0].moves for r in res)
+        print(f"{spec}: {att / max(1, pcs):.3f} attack per piece, {att / max(1, sum(r[0].lines for r in res)):.2f} per line, "
+              f"{sum(not r[0].alive for r in res)} topped out, {1000 * think / max(1, moves):.1f} ms/piece "
+              f"({time.time() - t0:.0f}s total)")
+    else:
+        print(f"{spec}: avg best chain {sum(r[0].max_chain for r in res) / n:.1f}, avg score "
+              f"{sum(r[0].score for r in res) / n:,.0f} in {seconds}s of game time, "
+              f"{1000 * think / max(1, moves):.1f} ms/move  ({time.time() - t0:.0f}s total)")
 
 
 def _first_chain(args):
@@ -116,7 +179,6 @@ def _first_chain(args):
 
 def first_chain(spec, games, colors):
     """How big the first main chain is, and which forms are on the board when it fires."""
-    from concurrent.futures import ProcessPoolExecutor
     t0 = time.time()
     with ProcessPoolExecutor() as ex:
         res = list(ex.map(_first_chain, [(spec, 900 + g, colors) for g in range(games)]))
@@ -131,28 +193,32 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--first-chain", metavar="SPEC", help="size of one AI's first main chain in solo play, "
                                                           "and the forms it used (runs games in parallel)")
-    ap.add_argument("--a", default="search:strong", help="search:<preset> or bot:<id>")
+    ap.add_argument("--a", default="search:strong", help="search:<preset>, tsearch:<preset> or bot:<id>")
     ap.add_argument("--b", default="search:normal")
-    ap.add_argument("--solo", help="measure solo chain building of one AI instead of a match")
-    ap.add_argument("--ladder", action="store_true", help="play every search preset against the next weaker one")
+    ap.add_argument("--solo", help="measure solo play of one AI instead of a match")
+    ap.add_argument("--ladder", action="store_true", help="play every Puyo search preset against the next weaker one")
+    ap.add_argument("--tladder", action="store_true", help="play every Tetris level against the next weaker one")
     ap.add_argument("--games", type=int, default=10)
     ap.add_argument("--seconds", type=int, default=180, help="game time per solo run")
     ap.add_argument("--colors", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
-    rules = Rules(colors=args.colors)
-    store = BotStore()
-    search.warmup()
+    _warm()
     if args.first_chain:
         first_chain(args.first_chain, args.games, args.colors)
     elif args.solo:
-        solo(args.solo, args.games, rules, store, args.seconds)
+        solo(args.solo, args.games, args.colors, args.seconds)
     elif args.ladder:
         for lo, hi in zip(PRESET_ORDER, PRESET_ORDER[1:]):
-            versus(f"search:{hi}", f"search:{lo}", args.games, rules, store, quiet=True)
+            versus(f"search:{hi}", f"search:{lo}", args.games, args.colors, quiet=True, workers=args.workers)
+            print()
+    elif args.tladder:
+        for lo, hi in zip(TETRIS_LEVELS, TETRIS_LEVELS[1:]):
+            versus(f"tsearch:{hi}", f"tsearch:{lo}", args.games, args.colors, quiet=True, workers=args.workers)
             print()
     else:
-        versus(args.a, args.b, args.games, rules, store, quiet=args.quiet)
+        versus(args.a, args.b, args.games, args.colors, quiet=args.quiet, workers=args.workers)
 
 
 if __name__ == "__main__":

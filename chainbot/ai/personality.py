@@ -17,7 +17,11 @@ from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
 from . import search_core as sc
-from .search import PRESETS, Preset, SearchAI
+from .search import PRESETS, PRESET_ORDER, Preset, SearchAI  # noqa: F401  (PRESET_ORDER: the page's base levels)
+
+SPEC = "custom"                 # player spec prefix ("custom:<id>")
+GAME = "puyo"
+WATCH_SPEC = "search:strong"    # the opponent of "Watch vs Strong"
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,7 @@ class Param:
 
 
 GROUPS = ("Thinking", "Mistakes", "When to fire", "Attack", "All clear", "Defence", "Building style")
+COLUMNS = [("Thinking", "Mistakes", "When to fire"), ("Attack", "All clear", "Defence"), ("Building style",)]
 
 PARAMS = [
     # -- thinking: the search budget

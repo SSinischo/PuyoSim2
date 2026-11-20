@@ -1067,7 +1067,15 @@ def train_main(base_dir, bot_id, opts=None, pause_ev=None, stop_ev=None):
     _lower_priority()
     try:
         torch.set_num_threads(max(1, (os.cpu_count() or 4) // 2))
-        Trainer(base_dir, bot_id, opts, pause_ev, stop_ev).run()
+        meta = store.load_meta(bot_id) or {}
+        if meta.get("game") == "tetris":
+            from ..tetris.train import TTrainer
+            from ..tetris.search import warmup as tetris_warmup
+            search_warmup()
+            tetris_warmup()
+            TTrainer(base_dir, bot_id, opts, pause_ev, stop_ev).run()
+        else:
+            Trainer(base_dir, bot_id, opts, pause_ev, stop_ev).run()
     except Exception as e:
         store.write_progress(bot_id, dict(status="error", stage="error", error=f"{e}\n{traceback.format_exc()}"))
         raise

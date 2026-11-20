@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, Q
                                QFormLayout, QAbstractItemView, QHeaderView, QScrollArea, QFrame)
 
 from ..ai.search import PRESETS, PRESET_ORDER
+from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER
 from ..nn import HAVE_TORCH
 from ..paths import replays_dir
 from ..replay import list_replays
@@ -84,6 +85,10 @@ CHARTS = {
     "gps": ("Games per second", "{:.2f}", 0.0, None, +1, None, False,
             "Speed of the practice rounds. A sudden drop with nothing else running can mean the GPU fell back "
             "to the CPU."),
+    "app": ("Attack per piece", "{:.2f}", 0.0, None, +1, None, False,
+            "Tetris bots: lines of attack it sent per piece placed in practice games (search AIs reach 0.5-0.75)."),
+    "pvt_win": ("Wins vs Puyo AIs", "{:.0%}", 0.0, 1.0, +1, 0.5, False,
+                "Tetris bots: share of practice games won against Puyo search AIs."),
     "search_flip": ("Moves changed by deep search", "{:.0%}", 0.0, 1.0, 0, None, False,
                     "Share of the deeply searched positions where the deeper search picked a different move "
                     "than its quick look. It falls as the instinct learns what the search finds."),
@@ -98,8 +103,26 @@ OPP_ORDER = ["best", "old", "planner"] + PRESET_ORDER + ["rush", "rush3"]
 
 
 def opp_label(key):
+    kind, _, arg = key.partition(":")
+    if kind == "tsearch":
+        return f"Tetris AI {TPRESETS[arg].label if arg in TPRESETS else arg}"
+    if kind == "search":
+        return f"Puyo AI {PRESETS[arg].label if arg in PRESETS else arg}"
     name = OPP_NAMES.get(key) or (PRESETS[key].label if key in PRESETS else key.capitalize())
     return name + (" (harasser)" if key in HARASSERS else "")
+
+
+def preset_label(key):
+    """Label of a rating opponent: Puyo presets by key, Tetris levels as 't:<key>'."""
+    if key.startswith("t:"):
+        k = key[2:]
+        return f"Tetris {TPRESETS[k].label}" if k in TPRESETS else key
+    return PRESETS[key].label if key in PRESETS else key
+
+
+def preset_order(keys):
+    order = PRESET_ORDER + [f"t:{k}" for k in TPRESET_ORDER]
+    return [k for k in order if k in keys] + [k for k in keys if k not in order]
 
 
 def fmt_dur(s):
@@ -135,8 +158,53 @@ def _stage_step(stage: str) -> int:
     return 0
 
 
+def tetris_pipeline_steps(meta, prog, n_replays):
+    """The training explanation for a falling-block (Tetris) bot."""
+    from ..tetris.train import DEFAULT_OPTS as TO
+    st = meta["settings"]
+    alive = prog.get("alive") and prog.get("status") not in ("paused", "pausing")
+    now = _stage_step(prog.get("stage", "")) if alive else 0
+    exp_n, usr_n = int(prog.get("expert_samples", 0) or 0), int(prog.get("user_samples", 0) or 0)
+    teacher = st.get("teacher", "strong")
+    tl = TPRESETS[teacher].label if teacher in TPRESETS else teacher
+    s1 = "It copies the placements of its teachers to get a sensible style before practising."
+    if st["learn_search"]:
+        s1 += (f"<br>From the search AI: {exp_n:,} positions." if exp_n else
+               f"<br>From the search AI: {TO['bootstrap_games']} games of the Tetris AI ({tl}) against Tetris and "
+               f"Puyo opponents are recorded first.")
+    if st["learn_user"]:
+        s1 += (f"<br>From you: {n_replays} saved replays" + (f", {usr_n:,} placements read" if usr_n else "")
+               + ". Your Tetris placements are copied.")
+    s2 = (f"It plays rounds of {TO['games_per_cycle']} games: {TO['mirror_frac'] * 100:.0f}% against itself, "
+          f"{float(st.get('pvt_share', 0.25)) * 100:.0f}% against Puyo search AIs, and the rest against its current "
+          f"version and Tetris search AIs. Every game's result trains its win estimate; its instinct learns the "
+          f"placements its win estimate rates highest, and on {TO['teacher_frac'] * 100:.0f}% of the positions it "
+          f"reaches the teacher shows it its own placement.")
+    if prog.get("sp_win") is not None:
+        s2 += (f"<br>Last round: won {pct(prog.get('sp_win'))} against Tetris opponents, "
+               f"{pct(prog.get('pvt_win'))} against Puyo AIs; {prog.get('app') or 0:.2f} attack per piece.")
+    s3 = (f"Every {TO['eval_every']} rounds the trainee plays the current version on identical piece sequences "
+          f"({TO['eval_games']} games). It becomes a new version only with at least {TO['gate'] * 100:.0f}%.")
+    if prog.get("eval_wr") is not None and prog.get("eval_n"):
+        s3 += f"<br>Last test: the trainee scored {pct(prog['eval_wr'])} over {prog['eval_n']} games."
+    s4 = (f"Each new version plays the Tetris AI levels (Easy, Normal, Hard, Strong); those results give its "
+          f"rating (now {meta.get('rating', 0):.0f}).")
+    intro = ("A Tetris bot scores every placement it can make (with and without hold): the rules simulate each "
+             "one, and the network sees the board it leaves, the queue, back-to-back, combo, the garbage on its "
+             "way, the opponent, and facts about the placement (lines, T-spin, attack, holes, T-slots and the "
+             "search AI's evaluation). It learns an <b>instinct</b> for the right placement and a <b>win "
+             "estimate</b>, and plays the placement that combines them best.")
+    steps = [(1, "Learn from examples", "Examples", st["learn_search"] or st["learn_user"], s1),
+             (2, "Practice", "Practice", st["selfplay"], s2),
+             (3, "Test against the current version", "Test", st["selfplay"], s3),
+             (4, "Measure the rating", "Rating", True, s4)]
+    return intro, steps, now
+
+
 def pipeline_steps(meta, prog, n_replays):
     """(intro, [(number, title, short title, enabled, body)], step running now) for this bot's training."""
+    if meta.get("game") == "tetris":
+        return tetris_pipeline_steps(meta, prog, n_replays)
     o = {**dict(games_per_cycle=64, mirror_frac=0.35, harass_frac=0.2, search_frac=0.3, search_depth=3,
                 eval_every=4, eval_games=64, eval_max_games=256, bootstrap_games=600, teacher_frac=0.2),
          **TRAIN_OPTS}
@@ -522,9 +590,23 @@ class NewBotDialog(QDialog):
                              "run, slow to train.")
         self.name.setToolTip("The bot starts untrained. Choose what it learns from in Training setup, then "
                              "press Start training.")
+        self.game = QComboBox()
+        self.game.addItem("Puyo (chain puzzle)", "puyo")
+        self.game.addItem("Tetris (falling blocks)", "tetris")
+        self.game.setToolTip("What the bot plays. Either kind can play against Puyo and Tetris players.")
+        self.teacher = QComboBox()
+        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "max"):
+            self.teacher.addItem(f"Tetris AI - {TPRESETS[k].label}", k)
+            self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
+        self.teacher.setToolTip("The search AI whose games a Tetris bot copies first: its style is where the bot "
+                                "starts from.")
+        self.teacher.setEnabled(False)
+        self.game.currentIndexChanged.connect(lambda _: self.teacher.setEnabled(self.game.currentData() == "tetris"))
         form = QFormLayout(self)
         form.addRow("Name", self.name)
+        form.addRow("Game", self.game)
         form.addRow("Network size", self.size)
+        form.addRow("Teacher (Tetris)", self.teacher)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Create")
         bb.accepted.connect(self.accept)
@@ -654,6 +736,14 @@ class BotsPage(QWidget):
         self.play_mode.addItem("Strong", "strong")
         self.play_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.play_mode.setMinimumContentsLength(10)
+        self.teacher = QComboBox()
+        for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "max"):
+            self.teacher.addItem(TPRESETS[k].label, k)
+            self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
+        self.teacher.setToolTip("Tetris bots: the search AI it copies in its first games and that corrects some\n"
+                                "of its placements during practice. Changing it affects games recorded from now on.")
+        self.teacher.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.teacher.setMinimumContentsLength(10)
         self.learn_search.setToolTip("Before practising, copy the moves of recorded search-AI games:\n"
                                      "a sensible starting style.")
         self.learn_user.setToolTip("Learn from games you played (live play and saved replays).\n"
@@ -686,6 +776,8 @@ class BotsPage(QWidget):
         f.addRow("Budget", self.budget)
         f.addRow("My games share", mix_row)
         f.addRow("When playing", self.play_mode)
+        f.addRow("Teacher", self.teacher)
+        self.setup_form = f
 
         # ---- strength
         g_str = Section("Strength", help_html=STRENGTH_HELP, help_tip="What the strength numbers mean")
@@ -823,6 +915,7 @@ class BotsPage(QWidget):
         self.budget.valueChanged.connect(self.save_settings)
         self.mix.valueChanged.connect(self.save_settings)
         self.play_mode.activated.connect(self.save_settings)
+        self.teacher.activated.connect(self.save_settings)
         self.span_combo.activated.connect(self._window_changed)
 
         self.timer = QTimer(self)
@@ -855,7 +948,8 @@ class BotsPage(QWidget):
         tag = {"training": "● training", "paused": "‖ paused", "pausing": "‖ pausing",
                "interrupted": "interrupted", "error": "⚠ error"}.get(st, "")
         line2 = f"rating {meta.get('rating', 0):.0f}  ·  v{meta['best']}  ·  {meta.get('games', 0):,} games"
-        return f"{meta['name']}" + (f"   {tag}" if tag else "") + f"\n{line2}"
+        game = "Tetris · " if meta.get("game") == "tetris" else ""
+        return f"{game}{meta['name']}" + (f"   {tag}" if tag else "") + f"\n{line2}"
 
     def on_select(self, cur, _prev=None):
         self.bot_id = cur.data(Qt.UserRole) if cur is not None else None
@@ -875,9 +969,21 @@ class BotsPage(QWidget):
         st = meta["settings"]
         feat = int(meta["arch"].get("feat", 1))
         facts = feat >= 2
+        tetris = meta.get("game") == "tetris"
         self.title.setText(meta["name"])
         self.arch.setText(f"{meta['arch']['channels']} ch × {meta['arch']['blocks']} blocks · "
-                          + ("search + survival facts" if feat >= 3 else "search facts" if facts else "own lookahead"))
+                          + ("Tetris, placement facts" if tetris else
+                             "search + survival facts" if feat >= 3 else "search facts" if facts else "own lookahead"))
+        for w in (self.play_mode, self.keep_open):
+            w.setVisible(not tetris)
+        lab = self.setup_form.labelForField(self.play_mode)
+        if lab is not None:
+            lab.setVisible(not tetris)
+        self.teacher.setVisible(tetris)
+        lab = self.setup_form.labelForField(self.teacher)
+        if lab is not None:
+            lab.setVisible(tetris)
+        self.teacher.setCurrentIndex(max(0, self.teacher.findData(st.get("teacher", "strong"))))
         self.arch.setToolTip("Network size (channels x residual blocks) and how it looks ahead:\n"
                              + ("search facts: an exact search reports facts about every move, the network weighs "
                                 "them" if facts else "own lookahead: the network looks a move or two ahead itself")
@@ -934,6 +1040,8 @@ class BotsPage(QWidget):
                     learn_search=self.learn_search.isChecked(), selfplay=self.selfplay.isChecked(),
                     search_opponents=self.search_opp.isChecked(), keep_opening=self.keep_open.isChecked(),
                     user_mix=self.mix.value() / 100.0, play_mode=self.play_mode.currentData())
+        if self._meta is not None and self._meta.get("game") == "tetris":
+            vals["teacher"] = self.teacher.currentData()
         self.store.update_meta(self.bot_id, lambda m: m["settings"].update(vals))
 
     def fill_versions(self, meta):
@@ -1096,7 +1204,7 @@ class BotsPage(QWidget):
             self.vs_prev.setText(f"Beat the previous version {theme.span(pct(vp['wr']), theme.GOOD, True)} "
                                  f"over {vp['games']} games")
         pres = meta.get("presets") or {}
-        keys = [k for k in PRESET_ORDER if k in pres] + [k for k in pres if k not in PRESET_ORDER and k in PRESETS]
+        keys = preset_order(list(pres))
         self.vs_head.setText("vs search AI" if keys else "vs search AI: not measured yet")
         role = "section" if keys else "muted"
         if self.vs_head.property("role") != role:
@@ -1110,8 +1218,8 @@ class BotsPage(QWidget):
             if i < len(keys):
                 r = pres[keys[i]]
                 wr = r["w"] / max(1, r["n"])
-                row.set(PRESETS[keys[i]].label, wr, f"{wr * 100:.0f}%  ({r['n']})",
-                        f"Won {r['w']:g} of {r['n']} games against {PRESETS[keys[i]].label}")
+                row.set(preset_label(keys[i]), wr, f"{wr * 100:.0f}%  ({r['n']})",
+                        f"Won {r['w']:g} of {r['n']} games against {preset_label(keys[i])}")
             self.vs_bars.set_visible(row, i < len(keys))
         vu = meta.get("vs_user", dict(w=0, l=0))
         n_user = vu["w"] + vu["l"]
@@ -1145,6 +1253,8 @@ class BotsPage(QWidget):
             chart.set_data(xs, ys, marks)
             always = CHARTS[key][6]
             if key == "search_flip" and int(meta["arch"].get("feat", 1)) >= 2:
+                show = False
+            elif meta.get("game") == "tetris" and key in ("chain", "harass_win"):
                 show = False
             else:
                 show = always or chart.has_data()
@@ -1194,7 +1304,9 @@ class BotsPage(QWidget):
         if dlg.exec() != QDialog.Accepted:
             return
         name = dlg.name.text().strip() or "Bot"
-        meta = self.store.create(name, dlg.size.currentData())
+        game = dlg.game.currentData()
+        settings = dict(teacher=dlg.teacher.currentData()) if game == "tetris" else None
+        meta = self.store.create(name, dlg.size.currentData(), settings=settings, game=game)
         self.reload_list(select=meta["id"])
 
     def rename_bot(self):

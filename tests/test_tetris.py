@@ -332,3 +332,31 @@ def test_replay_roundtrip():
     assert len(samples) == n
     ov, mv, z, mn = samples[3]
     assert mv in legal_moves(ov) or any((x.x, x.y, x.rot) == (mv.x, mv.y, mv.rot) for x in legal_moves(ov))
+
+
+# ----------------------------------------------------------------------------- neural bots
+def test_tetris_bot_create_play_and_train(tmp_path):
+    torch = pytest.importorskip("torch")
+    import threading
+    from chainbot.nn.store import BotStore
+    from chainbot.tetris import nn as tnn
+    from chainbot.tetris.train import TTrainer
+    store = BotStore(tmp_path)
+    meta = store.create("T", "small", settings=dict(budget_games=4, teacher="normal"), game="tetris")
+    assert meta["game"] == "tetris" and meta["arch"]["game"] == "tetris"
+    ag = store.load_agent(meta["id"], device="cpu")
+    assert isinstance(ag, tnn.TNeuralAgent)
+    m = Match(kinds=["tetris", "puyo"], seed=3)
+    assert m.advance() == 0
+    o = m.observe(0)
+    c = tnn.candidates(o)
+    assert len(c.moves) == len(legal_moves(o)) and c.vec.shape == (len(c.moves), tnn.VEC)
+    d = ag.decide(o)
+    assert d.move in legal_moves(o) and d.win is not None
+    tr = TTrainer(tmp_path, meta["id"], dict(bootstrap_games=2, pretrain_max_steps=10, games_per_cycle=2,
+                                            eval_every=1, eval_games=2, preset_games=2, reuse=0.1, device="cpu"),
+                  threading.Event(), threading.Event())
+    tr.run()
+    prog = store.read_progress(meta["id"])
+    assert prog["status"] == "finished", prog.get("error")
+    assert store.load_meta(meta["id"])["games"] >= 2

@@ -182,6 +182,11 @@ class AIController:
             self.job = ThinkJob(self.agent, match.observe(self.idx), budget)
             self.steer.clear()
             self.decision = None
+        if self.kind == "tetris":
+            # reaction time of the AI's level plus the timing's AI delay
+            wait = int(getattr(self.agent, "delay_frames", 0)) + int(match.ttiming.ai_delay)
+            if match.frame - getattr(p, "spawn_frame", 0) < wait:
+                return
         if self.steer.target is None:
             if self.job is None or not self.job.done:
                 return
