@@ -525,3 +525,35 @@ def test_bots_can_follow_the_openers():
     assert mv is not None and fits == []                   # an empty field: an opener starts
     fp = fact_preset("strong")                              # the facts stay without the opener term
     assert weight_vector(fp.weights, fp.style)[WEIGHT_NAMES.index("opener")] == 0
+
+
+def test_empty_hold_not_penalized_at_full_depth():
+    from chainbot.tetris.search import TetrisSearchAI, run_beam
+    m = Match(kinds=["tetris"], seed=42)
+    i = m.advance()
+    o = m.observe(i)
+    assert o.hold == -1
+    ai = TetrisSearchAI("strong", seed=1)
+    moves, vals, _, reached = run_beam(o, [o.piece] + list(o.queue), 6, 32, ai.w)
+    hold_vals = [float(v) for mv, v in zip(moves, vals) if mv.hold]
+    nohold_vals = [float(v) for mv, v in zip(moves, vals) if not mv.hold]
+    assert hold_vals and nohold_vals
+    assert reached == 5
+    assert max(hold_vals) > -1e6 and abs(max(hold_vals) - max(nohold_vals)) < 2000.0
+
+
+def test_beam_search_uses_b2b_weight_and_known_bag_piece():
+    from chainbot.tetris.search import TetrisSearchAI, run_beam, weight_vector
+    m = Match(kinds=["tetris"], seed=7)
+    i = m.advance()
+    o = m.observe(i)
+    o.b2b = 1
+    w0 = weight_vector(dict(back_to_back=0.0))
+    w1 = weight_vector(dict(back_to_back=500.0))
+    _, v0, _, _ = run_beam(o, [o.piece] + list(o.queue), 1, 16, w0)
+    _, v1, _, _ = run_beam(o, [o.piece] + list(o.queue), 1, 16, w1)
+    assert float(v1.max()) > float(v0.max()) + 400.0
+    o.bag_left = [0]
+    s = TetrisSearchAI("strong", seed=1).start(o)
+    assert len(s.pieces) == 7 and s.pieces[-1] == 0 and s.depth == 7
+

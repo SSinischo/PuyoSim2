@@ -286,23 +286,25 @@ def movegen(b, piece, minis, px, py, prot, pspin, pkey, qx, qy, qr, qf, seen):
     """Every placement reachable from the spawn with left/right, rotations and soft drop (to the
     floor). Fills px, py, prot, pspin (and a dedupe key) and returns the count (0 = blocked spawn).
     Placements that cover the same cells with the same spin kind are reported once.
-    qx..qf (int16, NSTATE) and seen (int8, NSTATE) are scratch arrays."""
-    sp = np.zeros(2, np.int32)
-    if not spawn_state(b, piece, sp):
+    qx..qf (int16, NSTATE) and seen (int8, NSTATE, initially zeroed) are scratch arrays."""
+    sx = SPAWN_X
+    sy = SPAWN_Y
+    if not fits(b, piece, 0, sx, sy):
         return 0
-    for i in range(NSTATE):
-        seen[i] = 0
+    if fits(b, piece, 0, sx, sy - 1):
+        sy -= 1
     rb = np.zeros(4, np.int32)
     head = 0
     tail = 0
-    qx[tail] = sp[0]
-    qy[tail] = sp[1]
+    qx[tail] = sx
+    qy[tail] = sy
     qr[tail] = 0
     qf[tail] = 0
     tail += 1
-    seen[_sidx(sp[0], sp[1], 0, 0)] = 1
+    seen[_sidx(sx, sy, 0, 0)] = 1
     n = 0
     is_t = piece == T
+    is_o = piece == O
     while head < tail:
         x = int(qx[head])
         y = int(qy[head])
@@ -314,15 +316,22 @@ def movegen(b, piece, minis, px, py, prot, pspin, pkey, qx, qy, qr, qf, seen):
             spin = TS_NONE
             if is_t and f > 0:
                 spin = tspin_kind(b, piece, r, x, y, True, 4 if f == 2 else 0, minis)
-            # dedupe on the cells covered
-            key = 0
-            cells = np.empty(4, np.int64)
-            for k in range(4):
-                cells[k] = (y + CELLS[piece, r, k, 1]) * W + x + CELLS[piece, r, k, 0]
-            cells.sort()
-            for k in range(4):
-                key = key * 1024 + cells[k]
-            key = key * 4 + spin
+            # dedupe on the 4 sorted cells covered (5-comparator network, no heap allocation)
+            c0 = (y + int(CELLS[piece, r, 0, 1])) * W + x + int(CELLS[piece, r, 0, 0])
+            c1 = (y + int(CELLS[piece, r, 1, 1])) * W + x + int(CELLS[piece, r, 1, 0])
+            c2 = (y + int(CELLS[piece, r, 2, 1])) * W + x + int(CELLS[piece, r, 2, 0])
+            c3 = (y + int(CELLS[piece, r, 3, 1])) * W + x + int(CELLS[piece, r, 3, 0])
+            if c0 > c1:
+                c0, c1 = c1, c0
+            if c2 > c3:
+                c2, c3 = c3, c2
+            if c0 > c2:
+                c0, c2 = c2, c0
+            if c1 > c3:
+                c1, c3 = c3, c1
+            if c1 > c2:
+                c1, c2 = c2, c1
+            key = ((((c0 * 1024 + c1) * 1024 + c2) * 1024 + c3) * 4) + spin
             dup = False
             for j in range(n):
                 if pkey[j] == key:
@@ -345,6 +354,8 @@ def movegen(b, piece, minis, px, py, prot, pspin, pkey, qx, qy, qr, qf, seen):
                 if not fits(b, piece, r, nx, ny):
                     continue
             elif a == 2 or a == 3:
+                if is_o:
+                    continue
                 if not rotate(b, piece, r, x, y, a - 2, rb):
                     continue
                 nx = int(rb[0])
@@ -369,6 +380,8 @@ def movegen(b, piece, minis, px, py, prot, pspin, pkey, qx, qy, qr, qf, seen):
             qr[tail] = nr
             qf[tail] = nf
             tail += 1
+    for k in range(tail):
+        seen[_sidx(int(qx[k]), int(qy[k]), int(qr[k]), int(qf[k]))] = 0
     return n
 
 

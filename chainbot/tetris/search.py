@@ -124,27 +124,27 @@ PRESETS = {p.key: p for p in [
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=32),
     TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins, at a top human's pace "
-            "(~1.5 pieces/s).", width=40, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON)),
+            "(~1.5 pieces/s).", width=56, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON)),
     TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears, "
-            "and the named openers.", width=96, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON)),
+            "and the named openers.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON)),
     TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
-            "back-to-back.", width=96, depth=6, think_ms=300, delay=16, style="tspin",
+            "back-to-back.", width=128, depth=6, think_ms=300, delay=16, style="tspin",
             weights=dict(opener=OPENERS_ON)),
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
-            "Tetrises.", width=96, depth=6, think_ms=300, delay=16, style="tetris"),
+            "Tetrises.", width=128, depth=6, think_ms=300, delay=16, style="tetris"),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
-            "combos down it.", width=96, depth=6, think_ms=300, delay=16, style="fourwide"),
+            "combos down it.", width=128, depth=6, think_ms=300, delay=16, style="fourwide"),
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
             "clears (10 lines against Tetris), opening with the PC opener.", width=128, depth=6, think_ms=350,
             delay=16, style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
                                                 if "PCO" in topen.NAMES else 0.0)),
-    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=96, depth=6,
+    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=128, depth=6,
             think_ms=300, delay=16, style="aggressive"),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
-            width=96, depth=6, think_ms=300, delay=16, style="defensive"),
+            width=128, depth=6, think_ms=300, delay=16, style="defensive"),
     TPreset("openers", "Opener master", "Strong search that opens with the named openers its first bags suit "
             "(TKI, DT Cannon, PCO, MKO, Albatross and 16 more, from four.lol and the Hard Drop wiki) and follows "
-            "their continuations.", width=96, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE)),
+            "their continuations.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE)),
     TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
             "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
             "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
@@ -262,11 +262,12 @@ def run_beam(o, pieces, depth, width, w, params=None, use_hold=True, noise=0.0, 
     res = np.zeros(4, np.int32)
     hold_ok = bool(use_hold and o.rules.hold)
     incoming = int(o.pending) if not o.solo else 0
+    opp_eff = (int(o.opp_height or 0) + int(o.opp_pending or 0)) if (not o.solo and o.opp_kind == "tetris") else 0
     sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
                    bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), params,
                    w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(noise),
                    int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res, topen.ALLOW, topen.REQ, topen.IDS,
-                   topen.fresh(o))
+                   topen.fresh(o), opp_eff)
     n = int(fn[0])
     moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
     pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])
@@ -291,7 +292,14 @@ class TSearchSession(Session):
         self.width = max(1, width)
         self.futures = max(self.p.futures, 3 if deep else 0)
         self.pieces = [int(o.piece)] + [int(q) for q in o.queue]
-        self.depth = min(self.p.depth, len(self.pieces)) if self.p.depth > 0 else len(self.pieces)
+        # in 7-bag, when only one piece remains in the current bag it is known for certain
+        self.known_extra = ([int(o.bag_left[0])]
+                            if (o.bag_left is not None and len(o.bag_left) == 1
+                                and self.p.depth >= len(self.pieces))
+                            else [])
+        self.pieces = self.pieces + self.known_extra
+        self.depth = (min(self.p.depth + len(self.known_extra), len(self.pieces))
+                      if self.p.depth > 0 else len(self.pieces))
         self.legal = None
 
     def _run(self, pieces, depth, width, seed):
@@ -303,7 +311,7 @@ class TSearchSession(Session):
     def _sample_extension(self):
         o = self.o
         ext = []
-        bag = list(o.bag_left) if o.bag_left is not None else None
+        bag = ([] if self.known_extra else list(o.bag_left)) if o.bag_left is not None else None
         while len(ext) < self.p.extend:
             if bag is None:
                 ext.append(int(self.rng.integers(7)))

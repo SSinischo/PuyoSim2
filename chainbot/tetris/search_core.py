@@ -145,23 +145,38 @@ def tslots(b, hs):
 
 
 @njit(**JIT)
-def evaluate(b, w, t_avail, incoming):
-    """Transient value of a position (higher is better)."""
-    hs = np.zeros(W, np.int32)
+def _eval_hs(b, hs, w, t_avail, incoming, grise):
+    """Transient value of a position (higher is better), reusing caller's hs scratch array."""
     heights(b, hs)
     maxh = 0
     for x in range(W):
         if hs[x] > maxh:
             maxh = hs[x]
+    eff_maxh = maxh + grise
     v = 0.0
-    v += w[W_HEIGHT] * maxh
-    if maxh > TOP_HALF:
-        v += w[W_TOP_HALF] * (maxh - TOP_HALF)
-    if maxh > TOP_QUARTER:
-        v += w[W_TOP_QUARTER] * (maxh - TOP_QUARTER)
-    eff = maxh + incoming
+    v += w[W_HEIGHT] * eff_maxh
+    if eff_maxh > TOP_HALF:
+        v += w[W_TOP_HALF] * (eff_maxh - TOP_HALF)
+    if eff_maxh > TOP_QUARTER:
+        v += w[W_TOP_QUARTER] * (eff_maxh - TOP_QUARTER)
+    # spawn-zone (columns 3-6) height protection against block-out
+    ch = hs[3]
+    if hs[4] > ch:
+        ch = hs[4]
+    if hs[5] > ch:
+        ch = hs[5]
+    if hs[6] > ch:
+        ch = hs[6]
+    ch += grise
+    if ch > 11:
+        v -= 60.0 * (ch - 11)
+    if ch > 15:
+        v -= 220.0 * (ch - 15)
+    eff = eff_maxh + incoming
     if eff > TOP_HALF:
         v += w[W_JEOPARDY] * (eff - TOP_HALF) * (eff - TOP_HALF)
+    if grise > 0:
+        v -= 60.0 * grise
     # well: the lowest column; its depth = rows above it that are full everywhere else
     well = 0
     for x in range(1, W):
@@ -249,9 +264,9 @@ def evaluate(b, w, t_avail, incoming):
         for k in range(ww):
             inside |= 1 << (c0 + k)
         outside = FULL & ~inside
-        # the well's floor: rows where the well itself is completely filled (garbage under it) do not count
+        # the well's floor: garbage rows (filled outside and at least ww-1 inside) sit below the combo well
         floor = 0
-        while floor < H and (b[floor] & inside) == inside:
+        while floor < H and (b[floor] & outside) == outside and count_bits(b[floor] & inside) >= ww - 1:
             floor += 1
         rows = 0
         for y in range(floor, H):
@@ -270,6 +285,13 @@ def evaluate(b, w, t_avail, incoming):
             if cnt > 3:
                 v += w[W_WIDE_INSIDE] * (cnt - 3)
     return v
+
+
+@njit(**JIT)
+def evaluate(b, w, t_avail, incoming):
+    """Transient value of a position (higher is better)."""
+    hs = np.zeros(W, np.int32)
+    return _eval_hs(b, hs, w, t_avail, incoming, 0)
 
 
 @njit(**JIT)
@@ -348,7 +370,7 @@ def opener_mask(b, op_allow, op_req, op_id, opset, fresh, out):
 def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming, ghole, params, w, width,
                 depth, use_hold, minis, noise, seed,
                 first_x, first_y, first_r, first_s, first_h, first_val, first_n, plan, result,
-                op_allow, op_req, op_id, fresh0):
+                op_allow, op_req, op_id, fresh0, opp_eff=0):
     """Beam search over the known pieces. pieces[0] is the current piece, pieces[1:] the queue.
     incoming: ready garbage lines that rise after the first placement unless cancelled (hole column
     ghole). Fills the first-move arrays (every legal first move with the best value found under it),
@@ -357,6 +379,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     op_allow / op_req / op_id: the opener templates (openers.py); each placement that keeps the field
     fitting one of them (with its required cells filled) earns w[W_OPENER]."""
     np.random.seed(seed)
+    eff_depth = depth
+    if hold0 < 0 and use_hold and npieces >= 2 and eff_depth >= npieces:
+        eff_depth = npieces - 1
     maxc = width * 2 * MAX_PLACEMENTS
     # opener templates: a mask of the ones each node's field still fits
     nwd = (op_allow.shape[0] + OP_BITS - 1) // OP_BITS
@@ -379,6 +404,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     cb2b = np.zeros(width, np.int32)
     ccombo = np.zeros(width, np.int32)
     cq = np.zeros(width, np.int32)
+    crem = np.zeros(width, np.int32)
+    cgrise = np.zeros(width, np.int32)
+    csent = np.zeros(width, np.int32)
     cacc = np.zeros(width, np.float64)
     cfirst = np.zeros(width, np.int32)
     cpath = np.zeros((width, 16, 5), np.int32)
@@ -388,6 +416,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     cb2b[0] = b2b0
     ccombo[0] = combo0
     cq[0] = 0
+    crem[0] = incoming if incoming > 0 else 0
+    cgrise[0] = 0
+    csent[0] = 0
     cacc[0] = 0.0
     cfirst[0] = -1
     # children (flat) - we keep only scores and parents, then rebuild the top ones
@@ -396,11 +427,18 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     kb2b = np.zeros(maxc, np.int32)
     kcombo = np.zeros(maxc, np.int32)
     kq = np.zeros(maxc, np.int32)
+    krem = np.zeros(maxc, np.int32)
+    kgrise = np.zeros(maxc, np.int32)
+    ksent = np.zeros(maxc, np.int32)
     kacc = np.zeros(maxc, np.float64)
     kval = np.zeros(maxc, np.float64)
     kfirst = np.zeros(maxc, np.int32)
     kpar = np.zeros(maxc, np.int32)
     kmove = np.zeros((maxc, 5), np.int32)
+    hsize = 64
+    while hsize < width * 4:
+        hsize *= 2
+    htable = np.zeros(hsize, np.int64)
     px = np.zeros(MAX_PLACEMENTS, np.int32)
     py = np.zeros(MAX_PLACEMENTS, np.int32)
     pr = np.zeros(MAX_PLACEMENTS, np.int32)
@@ -415,12 +453,14 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     sp = np.zeros(2, np.int32)
     sp0 = np.zeros(2, np.int32)
     tmp = np.zeros(H, np.uint16)
+    ehs = np.zeros(W, np.int32)
+    newpath = np.zeros((width, 16, 5), np.int32)
     nfirst = 0
     dval = np.zeros(first_val.shape[0], np.float64)
     for i in range(first_val.shape[0]):
         first_val[i] = -1e18
     reached = 0
-    for d in range(depth):
+    for d in range(eff_depth):
         nk = 0
         for i in range(dval.shape[0]):
             dval[i] = -1e18
@@ -530,33 +570,59 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     if timed and not direct_drop(cb[ni], pp, pr[j], px[j], py[j], ps[j], sp0[0], sp0[1]):
                         rw += w[W_SOFTDROP_BASE] + w[W_SOFTDROP] * max(0, sp0[1] - py[j])
                     dead = False
-                    # garbage due rises after the first placement, minus what this one cancels
-                    if d == 0 and incoming > 0:
-                        g = incoming - (att if lines > 0 else 0)
-                        if g > 0 and op_on:
-                            for wd in range(nwd):
-                                kmask[nk, wd] = 0          # garbage under the field: no opener fits
+                    # ready garbage rises after the placement (up to 7 lines per piece), minus what this one cancels;
+                    # track unknown-hole rise as height offset `ngrise` rather than fabricating a fake hole column
+                    nrem = crem[ni]
+                    ngrise = cgrise[ni]
+                    net_att = att if lines > 0 else 0
+                    if nrem > 0:
+                        cancel = nrem if net_att >= nrem else net_att
+                        if cancel > 0:
+                            rw += w[W_GARBAGE_CANCEL] * cancel
+                        net_att -= cancel
+                        g = nrem - cancel
                         if g > 0:
-                            if g < incoming:
-                                rw += w[W_GARBAGE_CANCEL] * (incoming - g)
-                            if add_garbage(tmp, min(g, 7), ghole):
-                                dead = True
+                            if op_on:
+                                for wd in range(nwd):
+                                    kmask[nk, wd] = 0          # garbage under the field: no opener fits
+                            rise = g if g < 7 else 7
+                            ngrise += rise
+                            nrem = g - rise
                         else:
-                            rw += w[W_GARBAGE_CANCEL] * incoming
-                    # lock out / block out for the next piece
+                            nrem = 0
+                    nsent = csent[ni] + net_att
+                    # finish off a critically high opponent (height + pending >= 15) with immediate attack
+                    if opp_eff >= 15 and net_att > 0:
+                        press = (opp_eff - 14) * 20.0
+                        if press > 100.0:
+                            press = 100.0
+                        if d == 0:
+                            rw += press * net_att
+                            if opp_eff + nsent >= 20 and opp_eff + csent[ni] < 20:
+                                rw += 2000.0
+                        elif d == 1:
+                            rw += 0.6 * press * net_att
+                            if opp_eff + nsent >= 20 and opp_eff + csent[ni] < 20:
+                                rw += 900.0
+                    # lock out / block out for the next piece (accounting for risen unknown-hole garbage)
                     if lines == 0:
                         low = H
                         for c in range(4):
                             cy = py[j] + CELLS[pp, pr[j], c, 1]
                             if cy < low:
                                 low = cy
-                        if low >= VIS:
+                        if low + cgrise[ni] >= VIS:
                             dead = True
                     if not dead and nq < npieces:
-                        if not spawn_state(tmp, pieces[nq], sp):
-                            dead = True
+                        if ngrise == 0:
+                            if not spawn_state(tmp, pieces[nq], sp):
+                                dead = True
+                        else:
+                            sy_eff = 20 - ngrise
+                            if sy_eff < 0 or not fits(tmp, pieces[nq], 0, 4, sy_eff):
+                                dead = True
                     acc = cacc[ni] + rw
-                    val = acc + evaluate(tmp, w, tav, incoming if d == 0 else 0)
+                    val = acc + _eval_hs(tmp, ehs, w, tav, nrem, ngrise) + w[W_B2B] * nb2b
                     if noise > 0:
                         val += np.random.normal() * noise
                     if dead:
@@ -566,6 +632,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     kb2b[nk] = nb2b
                     kcombo[nk] = ncombo
                     kq[nk] = nq
+                    krem[nk] = nrem
+                    kgrise[nk] = ngrise
+                    ksent[nk] = nsent
                     kacc[nk] = acc + (w[W_DEATH] if dead else 0.0)
                     kval[nk] = val
                     kpar[nk] = ni
@@ -601,34 +670,64 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                 first_val[i] = dval[i]
             elif first_val[i] > -1e17:
                 first_val[i] = first_val[i] - 1e9
-        # keep the best `width` children (dead ones only if nothing else is left)
+        # keep the best `width` unique children (deduplicated by board, hold, b2b, combo, queue index)
         order = np.argsort(-kval[:nk])
-        keep = min(width, nk)
-        newpath = np.zeros((keep, 16, 5), np.int32)
-        for t in range(keep):
-            c = order[t]
+        for k in range(hsize):
+            htable[k] = 0
+        n_new = 0
+        for oi in range(nk):
+            if n_new >= width:
+                break
+            c = order[oi]
+            hv = 1469598103934665603
+            for r in range(H):
+                rv = int(kb[c, r])
+                if rv != 0:
+                    hv = ((hv ^ (rv + r * 65537)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(khold[c]) + 2)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(kb2b[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(kcombo[c]) + 2)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(kq[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(krem[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            hv = ((hv ^ (int(kgrise[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            if hv == 0:
+                hv = 1
+            slot = hv & (hsize - 1)
+            dup = False
+            while htable[slot] != 0:
+                if htable[slot] == hv:
+                    dup = True
+                    break
+                slot = (slot + 1) & (hsize - 1)
+            if dup:
+                continue
+            htable[slot] = hv
             par = kpar[c]
             for dd in range(min(d, 15)):
                 for e in range(5):
-                    newpath[t, dd, e] = cpath[par, dd, e]
+                    newpath[n_new, dd, e] = cpath[par, dd, e]
             if d < 16:
                 for e in range(5):
-                    newpath[t, d, e] = kmove[c, e]
-            cb[t, :] = kb[c]
-            chold[t] = khold[c]
-            cb2b[t] = kb2b[c]
-            ccombo[t] = kcombo[c]
-            cq[t] = kq[c]
-            cacc[t] = kacc[c]
-            cfirst[t] = kfirst[c]
+                    newpath[n_new, d, e] = kmove[c, e]
+            cb[n_new, :] = kb[c]
+            chold[n_new] = khold[c]
+            cb2b[n_new] = kb2b[c]
+            ccombo[n_new] = kcombo[c]
+            cq[n_new] = kq[c]
+            crem[n_new] = krem[c]
+            cgrise[n_new] = kgrise[c]
+            csent[n_new] = ksent[c]
+            cacc[n_new] = kacc[c]
+            cfirst[n_new] = kfirst[c]
             if op_on:
                 for wd in range(nwd):
-                    cmask[t, wd] = kmask[c, wd]
-        for t in range(keep):
+                    cmask[n_new, wd] = kmask[c, wd]
+            n_new += 1
+        for t in range(n_new):
             for dd in range(16):
                 for e in range(5):
                     cpath[t, dd, e] = newpath[t, dd, e]
-        n_cur = keep
+        n_cur = n_new
     first_n[0] = nfirst
     if nfirst == 0:
         result[0] = -1
