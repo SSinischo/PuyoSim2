@@ -104,25 +104,29 @@ PRESETS = {p.key: p for p in [
            blunder=0.04, kill=False, crowd=50),
     Preset("normal", "Normal", "Sees all three pairs and waits for its moment, but searches shallowly and slips.",
            lookahead=3, width=6, depth=3, futures=0, think_ms=80, noise=600.0, blunder=0.08, crowd=46,
-           verify=True, resp_width=8, resp_samples=2, tetris_defence=True),
+           verify=True, resp_width=8, resp_samples=2, garbage_sim=True, tetris_defence=True),
     Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
-           lookahead=3, width=12, depth=5, futures=2, think_ms=120, crowd=58, verify=True, noise=120.0,
-           resp_width=10, resp_samples=2, tetris_defence=True),
+           lookahead=3, width=16, depth=6, futures=3, think_ms=120, grow_ratio=1.1, crowd=60, verify=True,
+           noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True),
     Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
-           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True, tetris_defence=True),
+           lookahead=3, width=48, depth=8, futures=8, think_ms=300, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True),
     Preset("aggressive", "Aggressive", "Strong search that harasses with quick small chains.",
-           lookahead=3, width=32, depth=6, futures=5, think_ms=250, fire_score=9000, harass=0.8,
-           grow_ratio=1.25, crowd=52, verify=True, tetris_defence=True),
+           lookahead=3, width=36, depth=7, futures=6, think_ms=250, fire_score=9000, harass=0.8,
+           grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True),
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
-           lookahead=3, width=48, depth=8, futures=6, think_ms=350, grow_ratio=1.04, crowd=68, verify=True, tetris_defence=True),
+           lookahead=3, width=56, depth=9, futures=8, think_ms=350, grow_ratio=1.04, crowd=68, verify=True,
+           garbage_sim=True, tetris_defence=True),
     Preset("max", "Maximum", "Widest and deepest search; slow.",
-           lookahead=3, width=96, depth=9, futures=10, think_ms=900, grow_ratio=1.1, crowd=64, verify=True, tetris_defence=True),
+           lookahead=3, width=96, depth=10, futures=10, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True),
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
     # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
     # fresh seeds - openers change the style, not the strength, so the other levels do not use them
     Preset("openers", "Opener master", "Strong's search that opens with a different named form every game: "
            "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
-           lookahead=3, width=40, depth=7, futures=6, think_ms=300, crowd=62, verify=True, tetris_defence=True,
+           lookahead=3, width=48, depth=8, futures=8, think_ms=300, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True,
            openers=("New GTR", "Sullen GTR", "Misuken GTR", "Raised GTR", "Yayoi", "Meri", "Fron", "LLR",
                     "L-shaped base", "Kamaitachi", "Kanto", "DT base", "Flat stacking", "Submarine")),
 ]}
@@ -266,18 +270,28 @@ class SearchSession(Session):
         self.cur_pot = (int(s.pot[0]), int(s.pot[1]), int(s.pot[2]))
         self.count = int(core.count_blobs(self.board))
         # the incoming garbage, placement by placement, if the searched boards should receive it
+        # use conservative move duration (1.25x nominal: actual turns average ~60 frames vs 48 nominal)
+        # so we never overestimate how many moves remain before incoming garbage lands
+        def_move = max(1, int(round(pace(o)[1] * 1.25)))
         self.gdrop = None
         if p.garbage_sim and not o.solo and not o.score_battle and o.incoming_final > 0:
-            self.gdrop = sc.garbage_schedule(o.pending_ready, o.incoming_final, o.opp_eta, pace(o)[1],
+            self.gdrop = sc.garbage_schedule(o.pending_ready, o.incoming_final, o.opp_eta, def_move,
                                              MAX_DROP)
+        # garbage on its way: the moves left before it lands bound how far ahead it is worth looking
+        if not o.solo and not o.score_battle and o.incoming_final > 0 and p.counter:
+            self.deadline = 1 if o.pending_ready > 0 else 1 + o.opp_eta // def_move
         # visible pairs, exactly
         self.vis = _Beam()
         self.vis.run(self.board, self.pairs, self.la, max(p.width, 24 if self.la > 1 else 1), self.wts, colors,
                      self.gdrop)
+        # if garbage lands before the last visible pair, also capture counters that fire in time
+        # (a bigger chain at depth 2 would otherwise overwrite an in-time depth-1 counter in vis.fire)
+        self.vis_urgent = None
+        if 1 < self.deadline < self.la:
+            self.vis_urgent = _Beam()
+            self.vis_urgent.run(self.board, self.pairs[:self.deadline], self.deadline, max(p.width, 24),
+                                self.wts, colors, self.gdrop)
         self._unseen()
-        # garbage on its way: the moves left before it lands bound how far ahead it is worth looking
-        if not o.solo and not o.score_battle and o.incoming_final > 0 and p.counter:
-            self.deadline = 1 if o.pending_ready > 0 else 1 + o.opp_eta // pace(o)[1]
         # the opponent
         self.opp_need = 999
         self.opp_counter = 0
@@ -321,12 +335,14 @@ class SearchSession(Session):
         samples = 1 if turns <= len(known) else max(1, self.p.resp_samples)
         width = max(4, self.p.resp_width)
         bm = _Beam()
+        opp_wts = self.wts.copy()
+        opp_wts[24] = 0.0
         best = 0
         for _ in range(samples):
             seq = self.rng.integers(1, o.colors + 1, size=(turns, 2)).astype(np.int8)
             for i in range(min(turns, len(known))):
                 seq[i] = known[i]
-            bm.run(ob, seq, turns, width, self.wts, o.colors)
+            bm.run(ob, seq, turns, width, opp_wts, o.colors)
             best = max(best, int(bm.fire.max()))
         if o.opp_all_clear and best > 0:
             best += ALL_CLEAR_POINTS
@@ -418,9 +434,13 @@ class SearchSession(Session):
         bonus = ALL_CLEAR_POINTS if o.all_clear else 0
         rs, rc = self.r_score, self.r_chain
         vis = self.vis
+        vu = self.vis_urgent
         now = [(m, int(rs[m]) + bonus, int(rc[m]), 0) for m in safe if rc[m] >= 1]
-        later = [(m, int(vis.fire[m]), int(vis.fchain[m]), int(vis.fdepth[m]))
+        later = [(m, int(vis.fire[m]) + (bonus if rc[m] == 0 else 0), int(vis.fchain[m]), int(vis.fdepth[m]))
                  for m in safe if vis.fire[m] > 0 and vis.fdepth[m] >= 1]
+        urgent_later = ([(m, int(vu.fire[m]) + (bonus if rc[m] == 0 else 0), int(vu.fchain[m]), int(vu.fdepth[m]))
+                         for m in safe if vu.fire[m] > 0 and vu.fdepth[m] >= 1]
+                        if vu is not None else [])
         best_now = max(now, key=lambda t: t[1]) if now else None
         best_later = max(later, key=lambda t: t[1]) if later else None
 
@@ -442,11 +462,20 @@ class SearchSession(Session):
             # single pair type
             bval = bval + self.wts[14] * self.x_fire
         build = [m for m in safe if rc[m] < 2 and bval[m] > -1e17]
+        if bonus > 0:
+            # do not accidentally spend an all-clear bonus on a 1-chain building move
+            clean = [m for m in build if rc[m] == 0]
+            if clean:
+                build = clean
         best_build = max(build, key=lambda m: bval[m]) if build else None
 
         def fire(opt, intent, note):
             m, s, c, d = opt
-            plan = [int(v) for v in (vis.fpath[m] if d > 0 else [m]) if v >= 0] or [m]
+            if d > 0:
+                fp = vu.fpath[m] if (vu is not None and d < self.deadline and int(vis.fdepth[m]) != d) else vis.fpath[m]
+                plan = [int(v) for v in fp if v >= 0] or [m]
+            else:
+                plan = [m]
             return Decision(move=m, intent=intent, chain=c, score=s, garbage=s // tp, plan=plan, value=float(s),
                             note=note + (f" (fires in {d + 1} moves)" if d > 0 else ""), work=work,
                             source=self.ai.name, candidates=self._cands(bval, build))
@@ -464,6 +493,7 @@ class SearchSession(Session):
             # their next chain, however small, carries the all-clear bonus (30 garbage)
             threat = max(threat, self.opp_pot[0] + p.ac_caution * ALL_CLEAR_POINTS)
         if threat >= 1500 and build:
+            log_cap = float(self.wts[17])
             for m in build:
                 ready = self.r_pot[m, 0] * (1.0 if self.r_pot[m, 2] <= 1 else 0.7)
                 if self.x_ok and self.wts[15] > 0.0:
@@ -471,7 +501,11 @@ class SearchSession(Session):
                     # the first unseen one on average
                     real = max(float(vis.fire[m]) if vis.fdepth[m] >= 1 else 0.0, float(self.x_fire[m]))
                     ready = max(real, 0.5 * ready)
-                bval[m] += 0.6 * min(ready, 1.25 * threat)
+                rval = min(ready, 1.25 * threat)
+                # keep fire-readiness on the same log scale as bval so it does not swamp chain growth
+                if log_cap > 0.0 and rval > log_cap:
+                    rval = log_cap * (1.0 + float(np.log(rval / log_cap)))
+                bval[m] += 0.6 * rval
             best_build = max(build, key=lambda m: bval[m])
 
         # -- score battle: win outright if a chain reaches the margin
@@ -489,7 +523,7 @@ class SearchSession(Session):
             # absorbing: a small attack on a low field is cheaper to take than to answer with chain
             absorb = not lethal and rows <= p.absorb_rows and int(self.hs[2]) + rows <= 9
             if (lethal or heavy or inc >= 6) and not absorb:
-                opts = list(now) + [t for t in later if t[3] < turns]
+                opts = list(now) + [t for t in later if t[3] < turns] + [t for t in urgent_later if t[3] < turns]
                 full = [t for t in opts if t[1] // tp >= inc]
                 if full:
                     small = min(full, key=lambda t: (t[1], t[3]))
@@ -598,7 +632,7 @@ class SearchSession(Session):
         # -- crowded board
         hard = int(self.hs[2]) >= 10 or best_build is None
         crowded = hard or self.count >= p.crowd
-        if crowded and not (waiting and best_build is not None and int(self.hs[2]) < 10):
+        if crowded and not (waiting and best_build is not None and int(self.hs[2]) < 11):
             cand = None
             if best_now is not None and (best_later is None or best_now[1] >= 0.7 * best_later[1] or int(self.hs[2]) >= 10):
                 cand = best_now

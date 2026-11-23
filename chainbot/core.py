@@ -140,12 +140,8 @@ def group_size_at(b, x, y, grp):
 
 
 @njit(**JIT)
-def find_pops(b, mark, chain_no):
-    """Mark every group of 4+ (mark=1) and the garbage next to it (mark=2) without removing them.
-
-    chain_no is 1 for the first step of a chain. Returns (score of this step, blobs popped).
-    """
-    grp = np.empty(W * H, dtype=np.int16)
+def _find_pops_g(b, mark, chain_no, grp):
+    """find_pops reusing caller's grp scratch array (no heap allocation)."""
     total = 0
     cmask = 0
     gbonus = 0
@@ -156,6 +152,10 @@ def find_pops(b, mark, chain_no):
         for y in range(VIS):
             c = b[x, y]
             if c <= 0 or c == GARBAGE or mark[x, y] != 0:
+                continue
+            # quick isolated-cell check: a cell with no same-colour neighbour has group size 1
+            if not ((x > 0 and b[x - 1, y] == c) or (x < W - 1 and b[x + 1, y] == c)
+                    or (y > 0 and b[x, y - 1] == c) or (y < VIS - 1 and b[x, y + 1] == c)):
                 continue
             n = group_size_at(b, x, y, grp)
             if n >= 4:
@@ -201,6 +201,16 @@ def find_pops(b, mark, chain_no):
 
 
 @njit(**JIT)
+def find_pops(b, mark, chain_no):
+    """Mark every group of 4+ (mark=1) and the garbage next to it (mark=2) without removing them.
+
+    chain_no is 1 for the first step of a chain. Returns (score of this step, blobs popped).
+    """
+    grp = np.empty(W * H, dtype=np.int16)
+    return _find_pops_g(b, mark, chain_no, grp)
+
+
+@njit(**JIT)
 def remove_marked(b, mark):
     for x in range(W):
         for y in range(H):
@@ -230,16 +240,53 @@ def gravity(b, fall):
 
 
 @njit(**JIT)
+def resolve_fast(b, mark, grp, info, start_chain):
+    """Allocation-free resolve for search (does not track per-cell fall distances)."""
+    chain = start_chain
+    total = 0
+    popped = 0
+    while True:
+        s, n = _find_pops_g(b, mark, chain + 1, grp)
+        if n == 0:
+            break
+        chain += 1
+        total += s
+        popped += n
+        for x in range(W):
+            w = 0
+            for y in range(H):
+                if mark[x, y] != 0:
+                    b[x, y] = 0
+                    mark[x, y] = 0
+                else:
+                    c = b[x, y]
+                    if c != 0:
+                        if w != y:
+                            b[x, w] = c
+                            b[x, y] = 0
+                        w += 1
+    info[0] = chain
+    info[1] = popped
+    empty = 1
+    for x in range(W):
+        if b[x, 0] != 0:
+            empty = 0
+    info[2] = empty
+    return total
+
+
+@njit(**JIT)
 def resolve(b, mark, fall, info, start_chain):
     """Run a whole chain. info[0]=chain length reached, info[1]=blobs popped, info[2]=board empty.
 
     start_chain is the number of steps already done this turn (0 normally). Returns the score.
     """
+    grp = np.empty(W * H, dtype=np.int16)
     chain = start_chain
     total = 0
     popped = 0
     while True:
-        s, n = find_pops(b, mark, chain + 1)
+        s, n = _find_pops_g(b, mark, chain + 1, grp)
         if n == 0:
             break
         chain += 1

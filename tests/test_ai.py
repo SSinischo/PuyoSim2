@@ -209,3 +209,39 @@ def test_ai_controller_plays_through_real_inputs():
     assert locks >= 20
     assert mismatches == 0
     assert not any(c.steer.failed for c in ctrls)
+
+
+def test_resolve_fast_matches_resolve():
+    rng = np.random.default_rng(123)
+    mark = np.zeros((6, 13), dtype=np.int8)
+    fall = np.zeros((6, 13), dtype=np.int8)
+    grp = np.empty(78, dtype=np.int16)
+    info1 = np.zeros(4, dtype=np.int32)
+    info2 = np.zeros(4, dtype=np.int32)
+    for _ in range(40):
+        b1 = core.new_board()
+        for x in range(6):
+            h = int(rng.integers(0, 11))
+            b1[x, :h] = rng.choice([1, 2, 3, 4, 6], size=h, p=[0.23, 0.23, 0.23, 0.23, 0.08])
+        b2 = b1.copy()
+        s1 = core.resolve(b1, mark, fall, info1, 0)
+        s2 = core.resolve_fast(b2, mark, grp, info2, 0)
+        assert s1 == s2 and np.array_equal(b1, b2) and np.array_equal(info1[:3], info2[:3])
+
+
+def test_beam_dead_move_cannot_outrank_survivor():
+    """A first move whose continuations all top out at ply 1 must get DEAD_VAL, not keep its ply-0 score."""
+    from chainbot.ai import search_core as sc
+    from chainbot.ai.search import _Beam
+    b = core.new_board()
+    b[0, :6] = 6       # safe escape column
+    b[1, :10] = 6      # playing vertical here seals off col 0, leaving only col 2 (height 10)
+    b[2, :10] = 6      # any move into col 2 at ply 1 fills (2, 11) -> top out
+    for x in (3, 4, 5):
+        b[x, :12] = 6
+    pairs = np.array([[1, 2], [3, 4]], dtype=np.int8)
+    bm = _Beam()
+    bm.run(b, pairs, 2, 22, sc.default_weights(), 4)
+    assert bm.val[1] == sc.DEAD_VAL
+    assert bm.val[0] > sc.DEAD_VAL
+

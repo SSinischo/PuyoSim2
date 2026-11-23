@@ -48,6 +48,7 @@ PLAY_FUTURES = {"fast": 2, "balanced": 3, "strong": 6}
 
 def fact_weights():
     w = sc.default_weights()
+    w[10] = 0.5
     w[24] = EFFICIENCY_WEIGHT
     return w
 
@@ -55,6 +56,8 @@ def fact_weights():
 # The opponent's answers are searched with the plain evaluation: links of 5-6 blobs make a chain
 # shorter but score more per link, so the efficiency term would underestimate what they can send.
 OPP_WEIGHTS = sc.default_weights()
+OPP_WEIGHTS[10] = 0.5
+OPP_WEIGHTS[24] = 0.0
 
 
 def _g(score, tp):
@@ -114,7 +117,7 @@ class FactSearch:
             o = self.obs
             self._opp = (0.0, 0.0)
             self._near = np.zeros(4)            # best chain the opponent fires within t = 1..3 moves
-            if not o.solo and not o.score_battle:
+            if not o.solo and not o.score_battle and getattr(o, "opp_kind", "puyo") != "tetris":
                 bm = _Beam()
                 pairs = np.array(o.opp_pairs[:3], dtype=np.int8)
                 bm.run(np.ascontiguousarray(o.opp_board, dtype=np.int8), pairs, len(pairs), 12, OPP_WEIGHTS,
@@ -148,6 +151,15 @@ class FactSearch:
             return self._answers
         o = self.obs
         best = np.zeros(RESPONSE_DEPTH + 1)
+        if getattr(o, "opp_kind", "puyo") == "tetris":
+            from ..ai.search import TETRIS_PIECE_FRAMES, TETRIS_ATTACK_PER_PIECE, NUISANCE_PER_LINE
+            tp = max(1, o.target_points)
+            mf = pace(o)[1]
+            for t in range(1, RESPONSE_DEPTH + 1):
+                pieces = t * mf / TETRIS_PIECE_FRAMES
+                best[t] = int(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * tp
+            self._answers = best
+            return best
         ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
         known = [tuple(p) for p in o.opp_pairs[:3]]
         rng = self.ai.rng

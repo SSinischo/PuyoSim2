@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import (njit, JIT, get_heights, place, resolve, group_size_at, legal_moves, drop_garbage)
-from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT
+from ..core import (njit, JIT, get_heights, place, resolve, resolve_fast, group_size_at, legal_moves, drop_garbage)
+from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT, GROUP_BONUS
 from .forms import F_T, F_CELLS, F_N, F_W, F_KIND, N_KINDS
 
 N_WTS = 29
@@ -30,7 +30,7 @@ def default_weights() -> np.ndarray:
     w[7] = 120.0   # any column above 10
     w[8] = 25.0    # deep wells
     w[9] = 5.0     # edges higher than the centre
-    w[10] = 0.5    # score already banked by small pops
+    w[10] = 0.0    # score banked by small pops (<= 0 penalises unproductive 1-chain pops while building)
     w[11] = 1.0    # how far the potential is judged by what the unseen pairs can fire before the board fills
     w[12] = 0.0    # latent links: blobs that fall next to their own colour (stairs, sandwich)
     w[13] = 30.0   # corner form (GTR), per matched template cell
@@ -44,7 +44,7 @@ def default_weights() -> np.ndarray:
     w[21] = 1.0    # decision layer: check a kill against what the opponent can build while it resolves
     w[22] = 1.0    # decision layer: safety factor on the opponent's expected answer
     w[23] = 1.0    # decision layer: under attack, wait only while the sampled futures promise more
-    w[24] = 0.0    # per blob the potential chain pops beyond four per link (fat links, double pops)
+    w[24] = 250.0  # per blob the potential chain pops beyond four per link (fat links, double pops)
     w[25] = 0.0    # value of a line that clears the whole field (all clear), in points; 0 = not sought
     w[26] = 0.0    # opener: value per matched cell of the chosen opener (forms.OPENERS); 0 = none
     w[27] = -1.0   # opener: which one (index into forms.OPENERS)
@@ -95,27 +95,114 @@ def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, ou
         h = hs[x]
         if h >= VIS:
             continue
+        # Only colours touching (x, h)..(x, h+max_extra-1) can form a group of 4 when max_extra <= 3.
+        adj0 = 0
+        if h > 0:
+            c0 = b[x, h - 1]
+            if c0 > 0 and c0 < GARBAGE:
+                adj0 |= 1 << c0
+        if x > 0:
+            c0 = b[x - 1, h]
+            if c0 > 0 and c0 < GARBAGE:
+                adj0 |= 1 << c0
+        if x < W - 1:
+            c0 = b[x + 1, h]
+            if c0 > 0 and c0 < GARBAGE:
+                adj0 |= 1 << c0
+        adj1 = 0
+        if max_extra >= 2 and h + 1 < VIS:
+            if x > 0:
+                c0 = b[x - 1, h + 1]
+                if c0 > 0 and c0 < GARBAGE:
+                    adj1 |= 1 << c0
+            if x < W - 1:
+                c0 = b[x + 1, h + 1]
+                if c0 > 0 and c0 < GARBAGE:
+                    adj1 |= 1 << c0
+        adj2 = 0
+        if max_extra >= 3 and h + 2 < VIS:
+            if x > 0:
+                c0 = b[x - 1, h + 2]
+                if c0 > 0 and c0 < GARBAGE:
+                    adj2 |= 1 << c0
+            if x < W - 1:
+                c0 = b[x + 1, h + 2]
+                if c0 > 0 and c0 < GARBAGE:
+                    adj2 |= 1 << c0
+        adj_all = adj0 | adj1 | adj2
+        if adj_all == 0 and max_extra < 4:
+            continue
         for c in range(1, ncolors + 1):
+            bit = 1 << c
+            if max_extra < 4 and (adj_all & bit) == 0:
+                continue
             placed = 0
             for k in range(1, max_extra + 1):
                 if h + k > VIS:
                     break
                 b[x, h + k - 1] = c
                 placed = k
+                if k == 1 and (adj0 & bit) == 0:
+                    continue
+                if k == 2 and ((adj0 | adj1) & bit) == 0:
+                    continue
                 n = group_size_at(b, x, h, grp)
                 if n >= 4:
+                    # Link 1 pops grp[0..n-1] directly (avoids a full-board find_pops scan on every probe)
                     for xx in range(W):
                         for yy in range(H):
                             wb[xx, yy] = b[xx, yy]
-                    s = resolve(wb, mark, fall, info, 0)
+                    dirty = 0
+                    for j in range(n):
+                        gx = grp[j] // 16
+                        gy = grp[j] % 16
+                        wb[gx, gy] = 0
+                        dirty |= 1 << gx
+                    for j in range(n):
+                        gx = grp[j] // 16
+                        gy = grp[j] % 16
+                        if gx > 0 and wb[gx - 1, gy] == GARBAGE:
+                            wb[gx - 1, gy] = 0
+                            dirty |= 1 << (gx - 1)
+                        if gx < W - 1 and wb[gx + 1, gy] == GARBAGE:
+                            wb[gx + 1, gy] = 0
+                            dirty |= 1 << (gx + 1)
+                        if gy > 0 and wb[gx, gy - 1] == GARBAGE:
+                            wb[gx, gy - 1] = 0
+                        if gy < VIS - 1 and wb[gx, gy + 1] == GARBAGE:
+                            wb[gx, gy + 1] = 0
+                    moved = False
+                    for xx in range(W):
+                        if (dirty & (1 << xx)) == 0:
+                            continue
+                        ww = 0
+                        for yy in range(H):
+                            cc = wb[xx, yy]
+                            if cc != 0:
+                                if ww != yy:
+                                    wb[xx, ww] = cc
+                                    wb[xx, yy] = 0
+                                    moved = True
+                                ww += 1
+                    gb = GROUP_BONUS[n if n < 11 else 11]
+                    s1 = 10 * n * (gb if gb > 1 else 1)
+                    if moved:
+                        s2 = resolve_fast(wb, mark, grp, info, 1)
+                        s = s1 + s2
+                        ch = info[0]
+                        pop = n + info[1]
+                    else:
+                        s = s1
+                        ch = 1
+                        pop = n
                     if k <= 2 and s > pc[(k - 1) * 8 + c]:
                         pc[(k - 1) * 8 + c] = s
                     v = s * (1.0 if k == 1 else (0.8 if k == 2 else 0.6))
                     if v > best_v:
                         best_v = v
-                        best_pop = info[1]
+                        best_pop = pop
                         out[0] = s
-                        out[1] = info[0]
+                        out[1] = ch
                         out[2] = k
                         out[3] = x
                         out[4] = c
@@ -127,22 +214,12 @@ def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, ou
 
 
 @njit(**JIT)
-def expected_fire(pc, ncolors, w2, k):
-    """Expected value of the best chain that k random blobs (the unseen pairs still to come before
-    the board is full) have the colour for.
-
-    pc[c] is what one blob of colour c fires and pc[8 + c] what two fire. With the colours ranked
-    by value, the best one that shows up is rank i with probability
-    ((n-i+1)/n)^k - ((n-i)/n)^k. A chain several colours can start keeps nearly all its value; a
-    chain waiting for one colour keeps 1 - (3/4)^k of it. A trigger that needs two blobs of a colour
-    is further scaled by the chance of drawing a second one.
-    """
+def _expected_fire_s(pc, ncolors, w2, k, vals):
     n = ncolors
     miss = ((n - 1.0) / n) ** k
     p1 = 1.0 - miss
     p2 = p1 - k * (1.0 / n) * ((n - 1.0) / n) ** (k - 1.0)
     rho = p2 / p1 if p2 > 0.0 else 0.0
-    vals = np.zeros(8)
     for c in range(1, n + 1):
         v1 = float(pc[c])
         v2 = w2 * rho * pc[8 + c]
@@ -161,6 +238,14 @@ def expected_fire(pc, ncolors, w2, k):
         e += vals[i] * (prev - q)
         prev = q
     return e
+
+
+@njit(**JIT)
+def expected_fire(pc, ncolors, w2, k):
+    """Expected value of the best chain that k random blobs (the unseen pairs still to come before
+    the board is full) have the colour for."""
+    vals = np.zeros(8)
+    return _expected_fire_s(pc, ncolors, w2, k, vals)
 
 
 @njit(**JIT)
@@ -222,15 +307,13 @@ def latent_links(b, hs):
 
 
 @njit(**JIT)
-def form_score(b, out):
-    """Best match among the known form templates, per family: out[0] for the corner forms (GTR),
-    out[1] for stairs and sandwiches, out[2 + k] for opener k. A match scores weight * filled^2 / cells,
-    0 if contradicted."""
+def _form_score_s(b, out, lc):
     for k in range(out.shape[0]):
         out[k] = 0.0
-    lc = np.zeros(8, dtype=np.int8)
     for t in range(F_T):
-        if F_KIND[t] >= out.shape[0]:              # a shorter out array only asks for the first families
+        if F_KIND[t] >= out.shape[0]:              # openers follow FORMS; stop early when not requested
+            if out.shape[0] <= 2 and F_KIND[t] >= 2:
+                break
             continue
         n = F_N[t]
         for i in range(8):
@@ -266,6 +349,15 @@ def form_score(b, out):
 
 
 @njit(**JIT)
+def form_score(b, out):
+    """Best match among the known form templates, per family: out[0] for the corner forms (GTR),
+    out[1] for stairs and sandwiches, out[2 + k] for opener k. A match scores weight * filled^2 / cells,
+    0 if contradicted."""
+    lc = np.zeros(8, dtype=np.int8)
+    _form_score_s(b, out, lc)
+
+
+@njit(**JIT)
 def all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info):
     """1.0 if one blob of some colour dropped in some column would set off pops that clear the
     whole field, 0.6 if two blobs would, 0 otherwise (an all clear within reach)."""
@@ -283,7 +375,7 @@ def all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info):
                     for xx in range(W):
                         for yy in range(H):
                             wb[xx, yy] = b[xx, yy]
-                    resolve(wb, mark, fall, info, 0)
+                    resolve_fast(wb, mark, grp, info, 0)
                     empty = True
                     for xx in range(W):
                         if wb[xx, 0] != 0:
@@ -301,13 +393,7 @@ def all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info):
 
 
 @njit(**JIT)
-def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
-    """Static value of a settled board, in score points.
-
-    pot (length N_POT) receives the potential() output, then pot[5] = the potential after the
-    unseen-pair discount, pot[6] = latent links x100, pot[7] = form score x100.
-    """
-    pc = np.zeros(16, dtype=np.int32)
+def _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc):
     potential_by_colour(b, hs, ncolors, 2, grp, wb, mark, fall, info, pot, pc)
     # blobs the potential chain pops beyond four per link: fat links and double pops spend blobs
     # that could have been further links
@@ -334,7 +420,7 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
         if k < 1.0:
             k = 1.0
         if k < 24.0:
-            e = expected_fire(pc, ncolors, wts[1], k)
+            e = _expected_fire_s(pc, ncolors, wts[1], k, vals)
             main = (1.0 - wts[11]) * main + wts[11] * e
     pot[5] = int(main)
     if wts[17] > 0.0 and main > wts[17]:
@@ -359,8 +445,8 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
         ofade = 1.0 - ob / wts[28] if wts[28] > 0.0 else 1.0
     if wts[13] > 0.0 or wts[19] > 0.0 or ofade > 0.0:
         # the opener templates are scored only while an opener is in play (they cost time)
-        fo = np.zeros(N_KINDS if ofade > 0.0 else 2)
-        form_score(b, fo)
+        fo = fo_all if ofade > 0.0 else fo2
+        _form_score_s(b, fo, lc)
         fs = wts[13] * fo[0] + wts[19] * fo[1]
         if ofade > 0.0:
             fs += wts[26] * fo[2 + int(wts[27])] * ofade
@@ -407,6 +493,21 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
             v -= wts[8] * (dep - 2)
     v += wts[9] * ((hs[0] + hs[5]) - (hs[2] + hs[3]))
     return v
+
+
+@njit(**JIT)
+def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
+    """Static value of a settled board, in score points.
+
+    pot (length N_POT) receives the potential() output, then pot[5] = the potential after the
+    unseen-pair discount, pot[6] = latent links x100, pot[7] = form score x100.
+    """
+    pc = np.zeros(16, dtype=np.int32)
+    vals = np.zeros(8)
+    fo2 = np.zeros(2)
+    fo_all = np.zeros(N_KINDS)
+    lc = np.zeros(8, dtype=np.int8)
+    return _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
 
 
 @njit(**JIT)
@@ -514,6 +615,11 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     fall = np.zeros((W, H), dtype=np.int8)
     info = np.zeros(4, dtype=np.int32)
     pot = np.zeros(N_POT, dtype=np.int32)
+    pc = np.zeros(16, dtype=np.int32)
+    vals = np.zeros(8)
+    fo2 = np.zeros(2)
+    fo_all = np.zeros(N_KINDS)
+    lc = np.zeros(8, dtype=np.int8)
 
     for m in range(22):
         out_val[m] = -1e18
@@ -533,9 +639,15 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     expanded = 0
     if depth > MAX_DEPTH:
         depth = MAX_DEPTH
+    in_beam = np.zeros(22, dtype=np.int8)
     for d in range(depth):
         ca = pairs[d, 0]
         cc = pairs[d, 1]
+        for fm in range(22):
+            in_beam[fm] = 0
+        if d > 0:
+            for i in range(n_cur):
+                in_beam[cur_first[i]] = 1
         n_cand = 0
         for i in range(n_cur):
             pb = cur[i]
@@ -550,7 +662,31 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     for y in range(H):
                         cb[x, y] = pb[x, y]
                 place(cb, hs, MOVE_X[m], MOVE_ROT[m], ca, cc)
-                s = resolve(cb, mark, fall, info, 0)
+                # quick pop check on the two newly dropped blobs: ~90% of placements pop nothing
+                mx0 = MOVE_X[m]
+                mrot = MOVE_ROT[m]
+                may_pop = False
+                if mrot == 0 or mrot == 2:
+                    h_top = hs[mx0]
+                    if h_top >= 1 and h_top - 1 < VIS and group_size_at(cb, mx0, h_top - 1, grp) >= 4:
+                        may_pop = True
+                    elif h_top >= 2 and h_top - 2 < VIS and group_size_at(cb, mx0, h_top - 2, grp) >= 4:
+                        may_pop = True
+                else:
+                    mx1 = mx0 + 1 if mrot == 1 else mx0 - 1
+                    h0 = hs[mx0] - 1
+                    h1 = hs[mx1] - 1
+                    if h0 >= 0 and h0 < VIS and group_size_at(cb, mx0, h0, grp) >= 4:
+                        may_pop = True
+                    elif h1 >= 0 and h1 < VIS and group_size_at(cb, mx1, h1, grp) >= 4:
+                        may_pop = True
+                if may_pop:
+                    s = resolve_fast(cb, mark, grp, info, 0)
+                else:
+                    s = 0
+                    info[0] = 0
+                    info[1] = 0
+                    info[2] = 0
                 expanded += 1
                 first = m if d == 0 else cur_first[i]
                 if info[0] >= 2:
@@ -567,13 +703,27 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 if cb[2, 11] != 0:
                     continue
                 cleared = False
-                if info[0] > 0:
+                popped_chain = info[0]
+                pop_pen = 0.0
+                if popped_chain > 0:
                     get_heights(cb, hs)
                     if wts[25] > 0.0:
                         cleared = True
                         for x in range(W):
                             if hs[x] != 0:
                                 cleared = False
+                    # penalise unproductive 1-chain pops that clear no garbage and do not all-clear
+                    if wts[10] <= 0.0 and popped_chain == 1 and not cleared and s <= 120:
+                        g_before = 0
+                        g_after = 0
+                        for x in range(W):
+                            for y in range(VIS):
+                                if pb[x, y] == GARBAGE:
+                                    g_before += 1
+                                if cb[x, y] == GARBAGE:
+                                    g_after += 1
+                        if g_after >= g_before:
+                            pop_pen = -350.0
                 acc = cur_acc[i] + s
                 dead = False
                 if gdrop[d] > 0:
@@ -586,8 +736,9 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     pot[1] = 0
                     pot[5] = 0
                 else:
-                    cand_val[n_cand] = evaluate(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot) + wts[10] * acc
-                acb = cur_acb[i] + (wts[25] if cleared else 0.0)
+                    ev = _eval_s(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
+                    cand_val[n_cand] = ev + wts[10] * acc
+                acb = cur_acb[i] + (wts[25] if cleared else 0.0) + pop_pen
                 if not dead:
                     cand_val[n_cand] += acb
                 cand_acb[n_cand] = acb
@@ -599,11 +750,16 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 cand_pot[n_cand, 2] = pot[5]
                 n_cand += 1
         if n_cand == 0:
+            if d > 0:
+                for fm in range(22):
+                    if in_beam[fm] != 0:
+                        out_val[fm] = DEAD_VAL
             break
         order = np.argsort(-cand_val[:n_cand])
         for k in range(hsize):
             table[k] = 0
         seen = np.zeros(22, dtype=np.int8)
+        worst_surv = 1e18
         n_new = 0
         for oi in range(n_cand):
             ci = order[oi]
@@ -614,6 +770,8 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 # best continuation of this first move at this ply (candidates are sorted)
                 seen[first] = 1
                 out_val[first] = cand_val[ci]
+                if cand_val[ci] < worst_surv:
+                    worst_surv = cand_val[ci]
                 out_pot[first, 0] = cand_pot[ci, 0]
                 out_pot[first, 1] = cand_pot[ci, 1]
                 out_pot[first, 2] = cand_pot[ci, 2]
@@ -643,6 +801,15 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 nxt_path[n_new, k] = cur_path[par, k]
             nxt_path[n_new, d] = m
             n_new += 1
+        if d > 0:
+            for fm in range(22):
+                if seen[fm] == 0:
+                    if in_beam[fm] != 0:
+                        # every continuation of this first move topped out or fired at ply d
+                        out_val[fm] = DEAD_VAL
+                    elif worst_surv < 1e17 and out_val[fm] > DEAD_VAL and out_val[fm] >= worst_surv:
+                        # pruned at an earlier ply: never outrank a move that survived to ply d
+                        out_val[fm] = worst_surv - 1.0
         cur, nxt = nxt, cur
         cur_first, nxt_first = nxt_first, cur_first
         cur_acc, nxt_acc = nxt_acc, cur_acc

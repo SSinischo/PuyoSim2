@@ -396,6 +396,7 @@ def test_efficiency_term_penalises_wasted_blobs():
     scr = (np.empty(78, np.int16), np.empty((6, 13), np.int8), np.zeros((6, 13), np.int8),
            np.zeros((6, 13), np.int8), np.zeros(4, np.int32), np.zeros(sc.N_POT, np.int32))
     w0 = sc.default_weights()
+    w0[24] = 0.0
     w1 = w0.copy()
     w1[24] = 100.0
     seen = 0
