@@ -112,6 +112,10 @@ PARAMS = [
     Param("garbage_sim", "See garbage landing", "Defence", "bool",
           tip="Let the incoming garbage fall on the boards it searches when it is due, so it sees when "
               "waiting gets its chain buried."),
+    Param("risk_aversion", "Risk aversion", "Defence", "float", 0, 1, 0.05,
+          "0 = pure average across sampled futures (risk-neutral). Higher blends in the worst third of "
+          "futures (CVaR), preferring moves that hold up under unlucky draws and avoiding risky waits "
+          "under attack."),
     Param("tetris_defence", "Against Tetris: build vertically", "Defence", "bool",
           tip="Against a Tetris player (faster, many small attacks): build towers up the sides with the "
               "edges higher than the centre, keep the spawn column well clear and see the garbage landing. "

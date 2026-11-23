@@ -132,3 +132,45 @@ def test_custom_specs_make_agents():
     assert a.preset.crush_moves == 40 and a.name == "Custom AI (Crusher)"
     assert spec_label("custom:builtin-crusher") == "Custom AI (Crusher)"
     assert make_agent("custom:nope").preset.key == "normal"      # a missing personality falls back
+
+
+def test_risk_aversion_prefers_reliable_move():
+    """With risk_aversion > 0, lower-tail CVaR penalises high-variance moves that fail in bad futures."""
+    assert "risk_aversion" in pers.PARAM_BY_KEY
+    m = Match(seed=9)
+    m.advance()
+    obs = m.observe(0)
+    # Build two sessions on the same observation and inject controlled future outcomes:
+    # move 0: high mean (1000) but crashes to -5000 in 2 of 6 futures
+    # move 1: steady 900 in all 6 futures
+    s0 = _with("hard", risk_aversion=0.0).start(obs)
+    s0.step()
+    s1 = _with("hard", risk_aversion=0.5).start(obs)
+    s1.step()
+    for s in (s0, s1):
+        s.x_ok = False
+        s.noise[:] = 0.0
+        s.fut_cnt[:] = 0
+        s.fut_sum[:] = 0
+        s.fut_pot[:] = 0
+        s.fut_chain[:] = 0
+        s.fut_adj[:] = 0
+        s.fut_fire[:] = 0
+        s.fut_vals.clear()
+        s.fut_fires.clear()
+        vals_0 = [-5000.0, -5000.0, 4000.0, 4000.0, 4000.0, 4000.0]  # mean = 1000, worst-2 CVaR = -5000
+        vals_1 = [900.0] * 6                                         # mean = 900,  worst-2 CVaR = 900
+        for v0, v1 in zip(vals_0, vals_1):
+            row = np.full(22, -1e18)
+            row[0] = v0
+            row[1] = v1
+            s.fut_vals.append(row)
+            s.fut_fires.append(np.zeros(22))
+            s.fut_sum[0] += v0
+            s.fut_sum[1] += v1
+            s.fut_cnt[0] += 1
+            s.fut_cnt[1] += 1
+        s.n_fut = 6
+    assert s0._decide().move == 0
+    assert s1._decide().move == 1
+
