@@ -70,12 +70,30 @@ All accepted changes were validated in paired head-to-head simulations (swapped 
 
 ---
 
+## Completed & Committed: Phase 3 — Cross-Play (Tetris vs Puyo & Puyo vs Tetris)
+
+### Tetris vs Puyo Gauge-Aware Play (`5c5f9f3`)
+- Added `pvt_on` gauge & unready-incoming tracking in `chainbot/tetris/search_core.py` and `chainbot/tetris/search.py` (strictly scoped to `opp_kind == "puyo"` so Tetris-vs-Tetris is untouched):
+  - Tracks `cgauge` across plies and rewards marginal super-linear `GAUGE_NUISANCE` (`26.0 * dnuis`), encouraging multi-clear gauge charging and favouring Tetrises/PCs over isolated TSDs.
+  - Rewards releasing a lethal stored gauge (`lines == 0`) when Puyo is high (`opp_height >= 8`).
+  - Tracks unready incoming Puyo chain lines (`o.incoming + o.opp_threat`) and `o.opp_eta`, cancelling unready lines in exact rule order and including them in `jeopardy`.
+- **Validated results (identical seeds vs `549ef7d` Puyo Strong)**:
+  - `tsearch:strong` vs Puyo Strong (256 paired games, seeds 100000 & 110000): **172–84 (67.2%) -> 185–71 (72.3%, +5.1pp)**, PCs `0.57 -> 0.72`, attack `43.0 -> 46.7`
+  - `tsearch:hard` vs Puyo Strong (64 paired games, seed 112000): **16–48 (25.0%) -> 27–37 (42.2%, +17.2pp)**, PCs `0.27 -> 0.55`
+
+### Puyo vs Tetris Tuning
+- Fixed unreleased-gauge countering bug in `chainbot/ai/search.py`: against Tetris, `o.incoming_final` includes unreleased gauge that `Match.on_pop()` cannot offset, so countering now keys on `o.pending_ready` while keeping `o.incoming_final` for `threat`/`gdrop`/`kill`.
+- Tuned `TETRIS_PIECE_FRAMES = 32`, `TETRIS_ATTACK_PER_PIECE = 0.55`, `VS_TETRIS_WEIGHTS` (`w5=3000, w6=60, w9=30`), and `VS_TETRIS_PRESET` (`absorb_rows=2, fire_score=4500, crowd=50, grow_ratio=1.20, followup=True`), strictly scoped to `opp_kind == "tetris"` (Puyo-vs-Puyo untouched).
+- **Validated results (384 paired games on identical seeds)**:
+  - `search:strong` vs NEW gauge-aware `tsearch:strong` (256 games, seeds 100000 & 110000): **71–185 (27.7%) -> 82–174 (32.0%, +4.3pp)**, avg maxChain `3.84 -> 4.15`, faster (`87.2 vs 96.2 ms/mv`)
+  - `search:strong` vs OLD (`549ef7d`) `tsearch:strong` (128 games, seed 100000): **39–89 (30.5%) -> 44–84 (34.4%, +3.9pp)**, sent `80.7 -> 96.9` (+20%), faster (`87.6 vs 98.6 ms/mv`)
+
+---
+
 ## Verification & Remaining Optional Next Steps
 
-- **Full test suite**: All 165 tests pass (`.venv\Scripts\python.exe -m pytest -q`), including updated `test_puyo_ai_against_tetris` in `tests/test_tetris.py`.
+- **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).
 - **Optional future work**:
   1. **Retrain / fine-tune neural bots on improved teachers**: Retrain Tetris neural bots (`tetris-allrounder-b3e30c`, `t-spin-bot-94ff9b`, `combo-bot-397f6d`) and Puyo neural bots (`fact-bot-9e5cbe`, `survival-820252`) against the stronger teachers via `tools.train_cli`.
   2. **Tetris weight re-tuning (`tools/tune_tetris.py`)**: Re-run evolutionary weight tuning (`DEFAULT_WEIGHTS`, `STYLES["tspin"]`, `STYLES["fourwide"]`) on top of the upgraded `beam_search` (including testing bag-aware `tav` with retuned `tslot2/tslot3`).
-  3. **Tetris vs Puyo gauge-aware play**: Teach Tetris `beam_search` to account for `o.gauge` (`GAUGE_NUISANCE` super-linearity) and `o.incoming`/`o.opp_threat` when `opp_kind == "puyo"`.
-  4. **Puyo vs Tetris tuning**: Tune `VS_TETRIS_WEIGHTS` and fast-counter thresholds specifically against the upgraded `tsearch:strong`.
-  5. **Update `README.md` / `HANDOFF_TETRIS.md`**: Record updated benchmark numbers once any optional retraining is done.
+  3. **Update `README.md` / `HANDOFF_TETRIS.md`**: Record updated benchmark numbers once any optional retraining is done.

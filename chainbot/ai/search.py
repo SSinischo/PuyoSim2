@@ -35,17 +35,20 @@ def resolve_turns(o, chain, wait=0):
     return int(wait + 1 + (int(chain) * link) // move)
 WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
 # a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames (clears
-# included) and sends about TETRIS_ATTACK_PER_PIECE lines per piece (search AIs measured 0.5-0.75 in
-# solo play), NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
-TETRIS_PIECE_FRAMES = 24
-TETRIS_ATTACK_PER_PIECE = 0.6
+# included; measured ~31 frames/piece at Strong's delay=16) and cancels/sends about TETRIS_ATTACK_PER_PIECE
+# lines per piece, NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
+TETRIS_PIECE_FRAMES = 32
+TETRIS_ATTACK_PER_PIECE = 0.55
 NUISANCE_PER_LINE = 4
 # Defence against a falling-block (Tetris) player, who is faster and sends many small attacks: build
-# vertically (towers up the sides, edges higher than the centre, tall columns tolerated) and keep the spawn
-# column well clear, and let the garbage due fall on the searched boards. Applied when the opponent plays
-# Tetris and the preset's tetris_defence is on; a weight a personality has changed itself is kept.
-VS_TETRIS_WEIGHTS = {4: 4.0, 7: 40.0, 8: 0.0, 9: 20.0, 5: 2400.0}
-VS_TETRIS_PRESET = dict(garbage_sim=True)
+# vertically (towers up the sides, edges higher than the centre, tall columns tolerated), keep the spawn
+# column well clear, dig out garbage (w6), allow fast powered 4-6 chains (w24=0), absorb small 1-2 row
+# pokes when low, and fire big 5-6 chains promptly before incoming garbage buries the trigger.
+# Applied when the opponent plays Tetris and the preset's tetris_defence is on; a weight a personality
+# has changed itself is kept.
+VS_TETRIS_WEIGHTS = {4: 4.0, 5: 3000.0, 6: 60.0, 7: 40.0, 8: 0.0, 9: 30.0}
+VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=4500, crowd=50, grow_ratio=1.20,
+                        followup=True)
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -515,23 +518,25 @@ class SearchSession(Session):
                 return fire(best_now, "kill", "this chain wins the score battle")
 
         # -- incoming garbage: counter or survive
-        if versus and inc > 0 and p.counter:
-            rows = min(5, -(-inc // 6))
-            lethal = int(self.hs[2]) + rows >= 12 or inc >= 30
-            heavy = inc >= 12
+        # against Tetris, unreleased gauge cannot be offset by popping before it is sent (pending_ready)
+        c_inc = int(o.pending_ready) if getattr(o, "opp_kind", "puyo") == "tetris" else inc
+        if versus and c_inc > 0 and p.counter:
+            rows = min(5, -(-c_inc // 6))
+            lethal = int(self.hs[2]) + rows >= 12 or c_inc >= 30
+            heavy = c_inc >= 12
             turns = max(1, self.deadline)
             # absorbing: a small attack on a low field is cheaper to take than to answer with chain
             absorb = not lethal and rows <= p.absorb_rows and int(self.hs[2]) + rows <= 9
-            if (lethal or heavy or inc >= 6) and not absorb:
+            if (lethal or heavy or c_inc >= 6) and not absorb:
                 opts = list(now) + [t for t in later if t[3] < turns] + [t for t in urgent_later if t[3] < turns]
-                full = [t for t in opts if t[1] // tp >= inc]
+                full = [t for t in opts if t[1] // tp >= c_inc]
                 if full:
                     small = min(full, key=lambda t: (t[1], t[3]))
                     big = max(full, key=lambda t: (t[1], -t[3]))
                     keeps = small[3] == 0 and self.r_pot[small[0], 0] >= 0.6 * max(1, self.cur_pot[0])
                     if keeps and small[1] < 0.5 * big[1] and not lethal:
-                        return fire(small, "counter", f"small chain cancels {inc} incoming and keeps the main chain")
-                    return fire(big, "counter", f"offsets {inc} incoming, sends {max(0, big[1] // tp - inc)} back")
+                        return fire(small, "counter", f"small chain cancels {c_inc} incoming and keeps the main chain")
+                    return fire(big, "counter", f"offsets {c_inc} incoming, sends {max(0, big[1] // tp - c_inc)} back")
                 if turns > self.la:
                     waiting = True      # their chain is still running: keep extending ours first
                     if self.n_fut > 0 and build and (lethal or heavy) and self.wts[23] > 0.0:
@@ -544,7 +549,7 @@ class SearchSession(Session):
                         if (big is not None and big[1] // tp > 0 and turns <= p.depth
                                 and big[1] >= WAIT_GAIN * best_wait):
                             return fire(big, "survive" if lethal else "counter",
-                                        f"cannot cancel all {inc} incoming; waiting is expected to bring only "
+                                        f"cannot cancel all {c_inc} incoming; waiting is expected to bring only "
                                         f"{int(best_wait):,} pts before it lands")
                         for m in build:
                             bval[m] = exp_later[m] + 0.02 * bval[m]
@@ -553,14 +558,14 @@ class SearchSession(Session):
                     # Tsu rules: what the chain does not cancel falls right after it, so it has to
                     # take off enough to matter
                     big = max(opts, key=lambda t: (t[1], -t[3]))
-                    if big[1] // tp > 0 and (lethal or big[1] // tp * 2 >= inc):
+                    if big[1] // tp > 0 and (lethal or big[1] // tp * 2 >= c_inc):
                         return fire(big, "survive" if lethal else "counter",
-                                    f"cannot cancel all {inc} incoming; reduces it by {big[1] // tp}")
+                                    f"cannot cancel all {c_inc} incoming; reduces it by {big[1] // tp}")
                     if fever and o.pending_ready > 0 and now and int(self.hs[2]) + rows >= 12:
                         # Fever rules: a placement that pops holds the garbage back for another move;
                         # pop whatever spends least of the chain being built
                         stall = max(now, key=lambda t: (self.r_pot[t[0], 0], -t[1]))
-                        return fire(stall, "survive", f"{inc} incoming would bury us; popping holds it back "
+                        return fire(stall, "survive", f"{c_inc} incoming would bury us; popping holds it back "
                                                       "for another move (Fever rules)")
                 if lethal and not opts and not waiting:
                     # nothing pops: keep the spawn column as low as possible
@@ -570,7 +575,7 @@ class SearchSession(Session):
                         return (int(hs[2]), -float(self.r_eval[m]))
                     m = min(safe, key=danger)
                     return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name,
-                                    note=f"{inc} incoming and no chain available; keeping the spawn column low")
+                                    note=f"{c_inc} incoming and no chain available; keeping the spawn column low")
 
         # -- kill (with follow-up: the garbage already on its way to them counts too)
         pend = int(o.opp_pending) if (versus and p.followup) else 0

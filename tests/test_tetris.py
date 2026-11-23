@@ -379,7 +379,13 @@ def test_puyo_ai_against_tetris():
     for i, v in search.VS_TETRIS_WEIGHTS.items():
         assert defend.wts[i] == v
     assert defend.p.garbage_sim and not plain.p.garbage_sim
-    d = SearchAI(replace(PRESETS["normal"], tetris_defence=True)).decide(o)
+    assert defend.p.absorb_rows == search.VS_TETRIS_PRESET["absorb_rows"]
+    # unreleased Tetris gauge (pending_ready=0) must not trigger a premature counter pop
+    m.players[1].gauge = 4
+    o2 = m.observe(0)
+    assert o2.pending_ready == 0 and o2.incoming_final > 0
+    d = SearchAI(replace(PRESETS["normal"], tetris_defence=True)).decide(o2)
+    assert d.intent != "counter"
     assert d.move in __import__("chainbot.ai.base", fromlist=["legal_list"]).legal_list(o.board, o.pairs[0])
 
 
