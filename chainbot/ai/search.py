@@ -99,6 +99,8 @@ class Preset:
     risk_aversion: float = 0.0    # -1..1: 0 = pure average over sampled futures; >0 blends in the worst
                                   # third (lower-tail CVaR, cautious); <0 blends in the best third
                                   # (upper-tail CVaR, risk-seeking / chases high-upside futures)
+    nn_bot: str = ""              # optional trained Puyo NN bot ID (BotStore) for hybrid leaf/value guidance
+    nn_weight: float = 0.0        # eval points per unit of NN value guidance added to building moves (0 = off)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
 
     def to_dict(self):
@@ -239,6 +241,42 @@ class _Frontier:
 
 
 _FUT_POOL: ThreadPoolExecutor | None = None
+_NN_CACHE: dict[str, tuple | None] = {}
+
+
+def _load_nn_evaluator(bot_id: str):
+    """Lazily load and cache (net, device, feat) for a trained Puyo NN bot, or None if unavailable."""
+    if not bot_id:
+        return None
+    if bot_id in _NN_CACHE:
+        return _NN_CACHE[bot_id]
+    try:
+        import torch
+        from ..nn.store import BotStore
+        from ..nn.model import make_net, pick_device
+        store = BotStore()
+        meta = store.load_meta(bot_id)
+        if not meta or meta.get("arch", {}).get("game") == "tetris":
+            _NN_CACHE[bot_id] = None
+            return None
+        best = int(meta.get("best", 0))
+        if best <= 0:
+            _NN_CACHE[bot_id] = None
+            return None
+        wpath = store.path(bot_id) / "versions" / f"v{best:04d}.pt"
+        if not wpath.exists():
+            _NN_CACHE[bot_id] = None
+            return None
+        dev = pick_device()
+        net = make_net(meta["arch"]).to(dev).eval()
+        ckpt = torch.load(wpath, map_location=dev, weights_only=False)
+        net.load_state_dict(ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt)
+        val = (net, dev, int(net.feat))
+        _NN_CACHE[bot_id] = val
+        return val
+    except Exception:
+        _NN_CACHE[bot_id] = None
+        return None
 
 
 def _default_threads() -> int:
@@ -289,6 +327,8 @@ class SearchSession(Session):
         self.fut_fire = np.zeros(22)
         self.fut_vals = []
         self.fut_fires = []
+        self.fut_dead = np.zeros(22)
+        self._nn_bonus = None
         self.deadline = 0
         self.fut_cnt = np.zeros(22)
         self.noise = self.rng.normal(0.0, self.p.noise, 22) if self.p.noise > 0 else np.zeros(22)
@@ -509,6 +549,8 @@ class SearchSession(Session):
         self.fut_fire += later
         self.fut_vals.append(val)
         self.fut_fires.append(later)
+        if self.gdrop is not None:
+            self.fut_dead += (val <= sc.DEAD_VAL + 1.0) & ok
         self.fut_cnt[ok] += 1
         self.n_fut += 1
 
@@ -614,6 +656,11 @@ class SearchSession(Session):
             # a chain that many of the unseen pairs can fire is worth more than one waiting for a
             # single pair type
             bval = bval + self.wts[14] * self.x_fire
+        if self.ai.nn_eval is not None and p.nn_weight > 0.0 and self.n_fut >= self.max_futures:
+            if self._nn_bonus is None:
+                self._nn_bonus = self._eval_nn_bonus()
+            if self._nn_bonus is not None:
+                bval = bval + float(p.nn_weight) * self._nn_bonus
         build = [m for m in safe if rc[m] < 2 and bval[m] > -1e17]
         if bonus > 0:
             # do not accidentally spend an all-clear bonus on a 1-chain building move
@@ -875,6 +922,38 @@ class SearchSession(Session):
                         plan=plan, value=float(bval[m]), note=note, work=work, source=self.ai.name,
                         candidates=self._cands(bval, build))
 
+    def _eval_nn_bonus(self):
+        """One batched forward pass of the attached NN bot over all legal root moves."""
+        nn_eval = self.ai.nn_eval
+        if nn_eval is None:
+            return None
+        net, dev, feat = nn_eval
+        from ..nn.features import Featurizer
+        from ..nn.model import infer
+        from ..nn.agent import stack_children
+        fz = Featurizer(feat=feat)
+        st = fz.state(self.o)
+        facts = None
+        if feat >= 2:
+            from ..nn.facts import FactSearch
+            facts = FactSearch.from_session(self, feat=feat).table()
+        exp = fz.expand(st, facts)
+        if exp is None or len(exp.moves) == 0:
+            return None
+        _, vl, pf = infer(net, dev, *stack_children(fz.arrays(st), exp))
+        vl = np.where(exp.dead, -1.0, vl).astype(np.float64)
+        pf = np.where(exp.dead, -30.0, pf).astype(np.float64)
+        alive = ~exp.dead
+        bonus = np.zeros(22, dtype=np.float64)
+        if np.any(alive):
+            v_rel = vl - float(vl[alive].mean())
+            p_rel = pf - float(pf[alive].mean())
+            score = v_rel + 0.1 * p_rel
+            for j, m in enumerate(exp.moves):
+                if alive[j]:
+                    bonus[int(m)] = float(score[j])
+        return bonus
+
     def _cands(self, bval, build):
         top = sorted(build, key=lambda m: -bval[m])[:5]
         return [(int(m), float(bval[m]), f"col {int(MOVE_X[m]) + 1} rot {int(MOVE_ROT[m])}") for m in top]
@@ -890,6 +969,7 @@ class SearchAI(Agent):
         self.name = f"Search AI ({preset.label})"
         self.think_ms = preset.think_ms
         self.threads = threads
+        self.nn_eval = _load_nn_evaluator(preset.nn_bot) if preset.nn_bot and preset.nn_weight > 0 else None
         self.rng = np.random.default_rng(seed)
         self.weights = sc.default_weights() if weights is None else np.array(weights, dtype=np.float64)
         if preset.all_clear_value > 0:

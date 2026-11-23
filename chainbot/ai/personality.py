@@ -46,6 +46,20 @@ class Param:
 GROUPS = ("Thinking", "Mistakes", "When to fire", "Attack", "All clear", "Defence", "Building style")
 COLUMNS = [("Thinking", "Mistakes", "When to fire"), ("Attack", "All clear", "Defence"), ("Building style",)]
 
+def _nn_bot_options():
+    opts = [("", "None")]
+    try:
+        from ..nn.store import BotStore
+        for meta in BotStore().list():
+            if meta.get("arch", {}).get("game") == "tetris":
+                continue
+            if int(meta.get("best", 0)) > 0:
+                opts.append((meta["id"], f"{meta['name']} (v{meta['best']})"))
+    except Exception:
+        pass
+    return tuple(opts)
+
+
 PARAMS = [
     # -- thinking: the search budget
     Param("width", "Search width", "Thinking", "int", 2, 160, 2,
@@ -59,6 +73,11 @@ PARAMS = [
           "Upper bound on its thinking time per placement in a live game.", " ms"),
     Param("lookahead", "Visible pairs used", "Thinking", "int", 1, 3, 1,
           "How many of the three visible pairs it takes into account."),
+    Param("nn_bot", "NN evaluator", "Thinking", "choice",
+          tip="Optional trained Puyo neural bot used as a hybrid value/leaf evaluator alongside beam search.",
+          options=_nn_bot_options()),
+    Param("nn_weight", "NN guidance weight", "Thinking", "float", 0, 5000, 100,
+          "Evaluation points per unit of NN value guidance added to building moves. 0 = off.", " pts"),
     # -- mistakes: weaker, more human play
     Param("noise", "Judgement noise", "Mistakes", "float", 0, 3000, 50,
           "Random error added to how it rates each move, in points. 0 = exact.", " pts"),
@@ -203,7 +222,14 @@ class Personality:
             if k == "opener":
                 kw["openers"] = tuple(OPENER_NAMES) if v == "random" else ((v,) if v in OPENER_NAMES else ())
                 continue
-            kw[k] = bool(v) if prm.kind == "bool" else (int(round(v)) if prm.kind == "int" else float(v))
+            if prm.kind == "choice":
+                kw[k] = str(v)
+            elif prm.kind == "bool":
+                kw[k] = bool(v)
+            elif prm.kind == "int":
+                kw[k] = int(round(v))
+            else:
+                kw[k] = float(v)
         return replace(p, key=f"custom:{self.id}", label=self.name, about=self.about or p.about, **kw)
 
     def weights(self):

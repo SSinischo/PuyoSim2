@@ -69,14 +69,6 @@ class _FactSession(SearchSession):
     def _decide(self):           # facts only: the decision layer is not used
         return None
 
-    def _future(self):
-        super()._future()
-        if self.gdrop is not None:
-            # futures in which a move's best line is buried before it fires
-            if not hasattr(self, "fut_dead"):
-                self.fut_dead = np.zeros(22)
-            self.fut_dead += (self.last_val <= sc.DEAD_VAL + 1.0) & (self.last_val > -1e17)
-
 
 class FactSearch:
     """Incremental: step() adds one sampled future; table() gives the facts found so far.
@@ -94,6 +86,18 @@ class FactSearch:
         self.s = _FactSession(self.ai, obs)
         self.started = False
         self._opp = None
+
+    @classmethod
+    def from_session(cls, session: SearchSession, feat: int = 3) -> "FactSearch":
+        """Wrap an already-run SearchSession so table() extracts facts without re-searching."""
+        fs = cls.__new__(cls)
+        fs.feat = int(feat)
+        fs.ai = session.ai
+        fs.obs = session.o
+        fs.s = session
+        fs.started = True
+        fs._opp = None
+        return fs
 
     def step(self) -> bool:
         s = self.s

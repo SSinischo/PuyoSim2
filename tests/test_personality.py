@@ -175,3 +175,22 @@ def test_risk_aversion_prefers_reliable_move():
     assert s_av._decide().move == 1     # cautious picks steady 1050 over risky 1100/1000
     assert s_seek._decide().move == 0   # risk-seeking chases move 0's 4000 upside (2500 > 1350 > 1050)
 
+
+def test_nn_guidance_params_and_fact_bridge():
+    assert "nn_bot" in pers.PARAM_BY_KEY and "nn_weight" in pers.PARAM_BY_KEY
+    p = pers.Personality("p1", "Hybrid", "hard", values=dict(nn_bot="nonexistent-bot", nn_weight=1500.0))
+    ag = p.agent(seed=1)
+    assert ag.preset.nn_bot == "nonexistent-bot" and ag.preset.nn_weight == 1500.0
+    assert ag.nn_eval is None           # missing bot degrades gracefully
+    m = Match(seed=5)
+    m.advance()
+    obs = m.observe(0)
+    s = ag.start(obs)
+    while s.step():
+        pass
+    assert s.best().move in legal_list(obs.board, obs.pairs[0])
+    from chainbot.nn.facts import FactSearch, N_FACTS
+    tbl = FactSearch.from_session(s, feat=3).table()
+    assert tbl.shape == (22, N_FACTS) and np.isfinite(tbl).all()
+
+
