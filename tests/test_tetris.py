@@ -582,3 +582,49 @@ def test_tetris_vs_puyo_gauge_and_unready_incoming():
     assert moves and reached == 5 and float(vals.max()) > -1e6
 
 
+def test_tetris_cheater_peeks_extended_queue():
+    from chainbot.session import make_agent
+    from chainbot.tetris.engine import legal_moves
+    m = Match(kinds=["tetris"], seed=19)
+    m.advance()
+    o = m.observe(0)
+    assert len(o.queue) == o.rules.next_count
+    assert len(o.cheat_queue) == 15 and o.cheat_queue[:len(o.queue)] == o.queue
+
+    ai = make_agent("tsearch:cheater", game="tetris")
+    assert ai.preset.cheat and ai.delay_frames == 0
+    s = ai.start(o)
+    assert s.cheating and s.depth == 14 and len(s.pieces) == 16
+    s.step()
+    d = s.best()
+    assert d.move in set(legal_moves(o))
+    assert "peeking 14 pieces ahead" in d.note
+
+    # Without cheat_queue, it falls back to the standard visible queue
+    o.cheat_queue = None
+    s2 = ai.start(o)
+    assert not s2.cheating and s2.depth <= len(o.queue) + 2
+
+
+def test_fourwide_deep_stack_and_combo_momentum():
+    from chainbot.tetris import search_core as sc, tpersonality as tp
+    from chainbot.tetris.search import weight_vector
+    assert "w:wide_target" in tp.PARAM_BY_KEY and "w:combo_keep" in tp.PARAM_BY_KEY
+    w = weight_vector(style="fourwide")
+    # Build a clean 14-row centre 4-wide (cols 0-2 and 7-9 filled, cols 3-6 empty)
+    b14 = tc.new_board()
+    b14[:14] = 0b1110000111
+    b10 = tc.new_board()
+    b10[:10] = 0b1110000111
+    hs = np.zeros(W, np.int32)
+    # Taller centre 4-wide should outscore a shallow 10-row one even with incoming garbage
+    assert sc._eval_hs(b14, hs, w, 1, 6, 0, 0) > sc._eval_hs(b10, hs, w, 1, 6, 0, 0)
+    # Active combo momentum at the horizon rewards staying mid-combo when fuel remains
+    assert sc._eval_hs(b10, hs, w, 1, 0, 0, 5) > sc._eval_hs(b10, hs, w, 1, 0, 0, 0) + 1500.0
+    # Standard bots also value combo momentum when mid-combo
+    ws = weight_vector()
+    assert sc._eval_hs(b10, hs, ws, 1, 0, 0, 4) > sc._eval_hs(b10, hs, ws, 1, 0, 0, 0)
+
+
+
+

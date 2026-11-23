@@ -23,7 +23,7 @@ WEIGHT_NAMES = [
     "tspin3", "mini1", "mini2", "perfect_clear", "b2b_clear", "combo_garbage", "wasted_t", "attack",
     "wide_well", "wide_col", "wide_width", "death", "garbage_cancel",
 ] + [f"well_col{x}" for x in range(W)] + ["softdrop", "softdrop_base", "wide_inside", "tst_shape", "wasted_t_strict",
-                                          "wide_target", "opener", "opener_set"]
+                                          "wide_target", "opener", "opener_set", "combo_keep"]
 assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
@@ -45,6 +45,8 @@ DEFAULT_WEIGHTS = dict(
     # openers (openers.py): value of each placement that keeps the field fitting a named opener's board,
     # and which openers (0 = all of them, else a bit per opener)
     opener=0, opener_set=0,
+    # active-combo continuation value at the search horizon (keeps combos alive across the depth limit)
+    combo_keep=40,
 )
 
 # playing styles: overrides of the default weights
@@ -58,16 +60,17 @@ STYLES = {
                    wasted_t=-40, clear1=-200, clear2=-170, clear3=-120,
                    well_col0=90, well_col1=10, well_col2=0, well_col3=0, well_col4=0, well_col5=0, well_col6=0,
                    well_col7=0, well_col8=10, well_col9=90),
-    # centre 4-wide: build the six outer columns to the target height first (each side row is worth a lot,
-    # up to the target), keep the well clear but for a 3-cell residual, then combo down it. Measured: 100% /
-    # 98% against Easy / Normal, 48% against the previous 4-wide style (which barely built one), combos of ~10
-    "fourwide": dict(wide_well=450, wide_target=15, wide_col=3, wide_width=4, wide_inside=-320, combo_garbage=600,
-                     clear1=0, clear2=60, clear3=0, well_depth=0, tslot1=0, tslot2=0, tslot3=0, bumpiness=-6,
-                     bumpiness_sq=-2, height=-4, top_half=-25, top_quarter=-250, wasted_t=0, back_to_back=0,
-                     b2b_clear=0, row_transitions=-3, softdrop=-1, softdrop_base=-10),
+    # centre 4-wide: stack the six outer columns tall (target 17, spawn-safe) while keeping the 4-wide
+    # centre well clear except for a 3-cell residual, then unleash a deep combo down it. T-spins and
+    # Tetrises stay lightly rewarded so it takes them when opportune without abandoning the combo tower.
+    "fourwide": dict(wide_well=680, wide_target=17, wide_col=3, wide_width=4, wide_inside=-340,
+                     combo_garbage=650, combo_keep=200, clear1=0, clear2=40, clear3=0, clear4=120,
+                     tspin1=20, tspin2=120, tspin3=180, perfect_clear=600, well_depth=0, tslot1=0, tslot2=0,
+                     tslot3=0, bumpiness=-6, bumpiness_sq=-2, height=-4, top_half=-20, top_quarter=-250,
+                     wasted_t=0, back_to_back=0, b2b_clear=0, row_transitions=-3, softdrop=-1, softdrop_base=-10),
     "pc": dict(perfect_clear=6000, height=-90, top_half=-400, cavity=-320, overhang=-120, clear1=-40,
                clear2=-20, clear3=-20, clear4=200, well_depth=10, tslot2=60, tslot3=80),
-    "aggressive": dict(attack=70, b2b_clear=150, clear1=-180, combo_garbage=220),
+    "aggressive": dict(attack=70, b2b_clear=150, clear1=-180, combo_garbage=220, combo_keep=60),
     "defensive": dict(jeopardy=-45, height=-70, top_half=-260, garbage_cancel=120, clear1=-40, clear2=-20,
                       clear3=0),
 }
@@ -111,6 +114,7 @@ class TPreset:
     weights: dict = field(default_factory=dict)
     variety: float = 0.005    # picks at random among placements within this share of the best value, so two
                               # equal AIs do not play the same game move for move
+    cheat: bool = False       # desktop only: peek further ahead in the real queue (o.cheat_queue)
 
     def to_dict(self):
         return asdict(self)
@@ -151,9 +155,12 @@ PRESETS = {p.key: p for p in [
             noise=35.0, blunder=0.01, delay=8),
     TPreset("max", "Maximum", "Widest search plus sampled pieces beyond the queue (7-bag aware); slow.",
             width=160, depth=6, futures=4, extend=2, think_ms=900, delay=10),
+    TPreset("cheater", "Cheater", "Desktop only: peeks 14 pieces (two full bags) ahead in the real queue "
+            "with zero reaction delay and no guesswork.",
+            width=128, depth=14, futures=0, think_ms=900, delay=0, variety=0.0, cheat=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
-                "defensive", "openers", "max", "replay"]
+                "defensive", "openers", "max", "cheater", "replay"]
 
 INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
 
@@ -299,11 +306,14 @@ class TSearchSession(Session):
         self.first = None
         width = self.p.width * (2 if deep else 1)
         self.width = max(1, width)
-        self.futures = max(self.p.futures, 3 if deep else 0)
-        self.pieces = [int(o.piece)] + [int(q) for q in o.queue]
+        cheat_q = getattr(o, "cheat_queue", None) if self.p.cheat else None
+        self.cheating = bool(cheat_q)
+        self.futures = 0 if self.cheating else max(self.p.futures, 3 if deep else 0)
+        queue = cheat_q if self.cheating else o.queue
+        self.pieces = [int(o.piece)] + [int(q) for q in queue]
         # in 7-bag, when only one piece remains in the current bag it is known for certain
         self.known_extra = ([int(o.bag_left[0])]
-                            if (o.bag_left is not None and len(o.bag_left) == 1
+                            if (not self.cheating and o.bag_left is not None and len(o.bag_left) == 1
                                 and self.p.depth >= len(self.pieces))
                             else [])
         self.pieces = self.pieces + self.known_extra
@@ -426,9 +436,10 @@ class TSearchSession(Session):
                 if op:
                     bits.append(f"opener: {op}")
             if len(plan) > 1:
-                follow = [simulate_plan_text(o, plan)]
+                follow = [simulate_plan_text(o, plan, self.pieces)]
                 bits += [f for f in follow if f]
-            bits.append(f"looked {self.reached} piece{'s' if self.reached != 1 else ''} ahead"
+            verb = "peeking" if self.cheating else "looked"
+            bits.append(f"{verb} {self.reached} piece{'s' if self.reached != 1 else ''} ahead"
                         + (f", {self.n_runs - 1} sampled futures" if self.n_runs > 1 else ""))
             note = "; ".join(bits)
         cands = [(self.first[k], float(vals[k]), move_label(o, self.first[k])) for k in order[:5]]
@@ -438,13 +449,13 @@ class TSearchSession(Session):
                                   garbage=att)
 
 
-def simulate_plan_text(o, plan) -> str:
+def simulate_plan_text(o, plan, pieces=None) -> str:
     """What the planned line does after this move ('then T-spin double, Tetris')."""
     from .engine import TObs
     st = o
     words = []
     b, b2b, combo, hold = np.array(o.board, dtype=np.uint16).copy(), o.b2b, o.combo, o.hold
-    pieces = [o.piece] + list(o.queue)
+    pieces = ([o.piece] + list(o.queue)) if pieces is None else list(pieces)
     qi = 0
     params = tc.attack_params(o.rules)
     for k, mv in enumerate(plan):

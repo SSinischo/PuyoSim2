@@ -33,7 +33,8 @@ W_WASTED_STRICT = W_SOFTDROP + 4      # > 0: a T that clears no lines is wasted 
 W_WIDE_TARGET = W_SOFTDROP + 5        # wide-well rows count up to this many (0 = 16): the build target
 W_OPENER = W_SOFTDROP + 6             # per placement that keeps the field fitting an opener (openers.py)
 W_OPENER_SET = W_SOFTDROP + 7         # which openers: 0 = all, else a bit per opener index
-N_WEIGHTS = W_SOFTDROP + 8
+W_COMBO_KEEP = W_SOFTDROP + 8         # leaf value for staying mid-combo with fuel remaining
+N_WEIGHTS = W_SOFTDROP + 9
 OP_BITS = 63                          # opener templates per mask word
 TOP_HALF = 10
 TOP_QUARTER = 15
@@ -147,7 +148,7 @@ def tslots(b, hs):
 
 
 @njit(**JIT)
-def _eval_hs(b, hs, w, t_avail, incoming, grise):
+def _eval_hs(b, hs, w, t_avail, incoming, grise, combo=0):
     """Transient value of a position (higher is better), reusing caller's hs scratch array."""
     heights(b, hs)
     maxh = 0
@@ -155,12 +156,6 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise):
         if hs[x] > maxh:
             maxh = hs[x]
     eff_maxh = maxh + grise
-    v = 0.0
-    v += w[W_HEIGHT] * eff_maxh
-    if eff_maxh > TOP_HALF:
-        v += w[W_TOP_HALF] * (eff_maxh - TOP_HALF)
-    if eff_maxh > TOP_QUARTER:
-        v += w[W_TOP_QUARTER] * (eff_maxh - TOP_QUARTER)
     # spawn-zone (columns 3-6) height protection against block-out
     ch = hs[3]
     if hs[4] > ch:
@@ -170,11 +165,30 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise):
     if hs[6] > ch:
         ch = hs[6]
     ch += grise
+    ww = int(w[W_WIDE_W])
+    c0 = int(w[W_WIDE_COL])
+    # a centre wide well keeps the spawn zone open, so tall outer walls up to row 18 are safe
+    centre_wide = ww > 0 and w[W_WIDE_WELL] != 0.0 and c0 <= 3 and c0 + ww >= 7
+    v = 0.0
+    v += w[W_HEIGHT] * eff_maxh
+    if centre_wide:
+        if ch > TOP_HALF:
+            v += w[W_TOP_HALF] * (ch - TOP_HALF)
+        if ch > TOP_QUARTER:
+            v += w[W_TOP_QUARTER] * (ch - TOP_QUARTER)
+        if eff_maxh > 18:
+            v += w[W_TOP_QUARTER] * (eff_maxh - 18)
+        eff = ch + incoming
+    else:
+        if eff_maxh > TOP_HALF:
+            v += w[W_TOP_HALF] * (eff_maxh - TOP_HALF)
+        if eff_maxh > TOP_QUARTER:
+            v += w[W_TOP_QUARTER] * (eff_maxh - TOP_QUARTER)
+        eff = eff_maxh + incoming
     if ch > 11:
         v -= 60.0 * (ch - 11)
     if ch > 15:
         v -= 220.0 * (ch - 15)
-    eff = eff_maxh + incoming
     if eff > TOP_HALF:
         v += w[W_JEOPARDY] * (eff - TOP_HALF) * (eff - TOP_HALF)
     if grise > 0:
@@ -259,9 +273,8 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise):
         elif ts == 3:
             v += w[W_TSLOT3]
     # a wide well (combo style): rows from the bottom where everything outside the well is filled
-    ww = int(w[W_WIDE_W])
+    wide_rows = 0
     if ww > 0 and w[W_WIDE_WELL] != 0.0:
-        c0 = int(w[W_WIDE_COL])
         inside = 0
         for k in range(ww):
             inside |= 1 << (c0 + k)
@@ -270,14 +283,13 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise):
         floor = 0
         while floor < H and (b[floor] & outside) == outside and count_bits(b[floor] & inside) >= ww - 1:
             floor += 1
-        rows = 0
         for y in range(floor, H):
             if (b[y] & outside) == outside:
-                rows += 1
+                wide_rows += 1
             else:
                 break
         target = int(w[W_WIDE_TARGET]) if w[W_WIDE_TARGET] > 0 else 16
-        v += w[W_WIDE_WELL] * min(rows, target)
+        v += w[W_WIDE_WELL] * min(wide_rows, target)
         if w[W_WIDE_INSIDE] != 0.0:
             cnt = 0
             for y in range(floor, H):
@@ -286,6 +298,16 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise):
                     cnt += count_bits(r)
             if cnt > 3:
                 v += w[W_WIDE_INSIDE] * (cnt - 3)
+    # active-combo continuation value at the search horizon: values staying mid-combo with fuel left
+    if combo > 0 and w[W_COMBO_KEEP] > 0.0:
+        if ww > 0 and w[W_WIDE_WELL] != 0.0:
+            fuel = wide_rows if wide_rows < 10 else 10
+            c_eff = combo if combo < 10 else 10
+            v += w[W_COMBO_KEEP] * c_eff * fuel * 0.25
+        else:
+            fuel = maxh if maxh < 6 else 6
+            c_eff = combo if combo < 6 else 6
+            v += w[W_COMBO_KEEP] * c_eff * fuel / 6.0
     return v
 
 
@@ -669,7 +691,7 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                             if sy_eff < 0 or not fits(tmp, pieces[nq], 0, 4, sy_eff):
                                 dead = True
                     acc = cacc[ni] + rw
-                    val = acc + _eval_hs(tmp, ehs, w, tav, nrem + nunready, ngrise) + w[W_B2B] * nb2b
+                    val = acc + _eval_hs(tmp, ehs, w, tav, nrem + nunready, ngrise, ncombo) + w[W_B2B] * nb2b
                     if noise > 0:
                         val += np.random.normal() * noise
                     if dead:
