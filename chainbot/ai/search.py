@@ -96,8 +96,9 @@ class Preset:
     tetris_defence: bool = False  # against a Tetris opponent: vertical, spawn-safe building (VS_TETRIS_*).
                                   # Measured with Strong: 53% -> 66% against Tetris Hard, 33% -> 35% against
                                   # Tetris Strong (and games last ~40% longer); on from Normal up
-    risk_aversion: float = 0.0    # 0-1: blend mean over sampled futures with lower-tail CVaR (worst third)
-                                  # for building and under-attack waiting; 0 = pure average (risk-neutral)
+    risk_aversion: float = 0.0    # -1..1: 0 = pure average over sampled futures; >0 blends in the worst
+                                  # third (lower-tail CVaR, cautious); <0 blends in the best third
+                                  # (upper-tail CVaR, risk-seeking / chases high-upside futures)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
 
     def to_dict(self):
@@ -580,19 +581,23 @@ class SearchSession(Session):
         best_later = max(later, key=lambda t: t[1]) if later else None
 
         # building values
-        risk = max(0.0, min(1.0, float(p.risk_aversion)))
+        risk = max(-1.0, min(1.0, float(p.risk_aversion)))
         if self.n_fut > 0:
             cnt = np.maximum(self.fut_cnt, 1)
             bval = np.where(self.fut_cnt > 0, self.fut_sum / cnt, -1e18)
-            if risk > 0.0 and self.n_fut >= 2:
+            if risk != 0.0 and self.n_fut >= 2:
                 vals_mat = np.stack(self.fut_vals, axis=0)
+                a = abs(risk)
                 for m in range(22):
                     if self.fut_cnt[m] >= 2:
                         col = vals_mat[:, m]
                         valid = col[col > -1e17]
                         k = max(1, len(valid) // 3)
-                        cvar = float(np.partition(valid, k - 1)[:k].mean())
-                        bval[m] = (1.0 - risk) * bval[m] + risk * cvar
+                        if risk > 0.0:
+                            tail = float(np.partition(valid, k - 1)[:k].mean())
+                        else:
+                            tail = float(np.partition(valid, len(valid) - k)[-k:].mean())
+                        bval[m] = (1.0 - a) * bval[m] + a * tail
             bpot = self.fut_pot / cnt
             bchain = self.fut_chain / cnt
             badj = self.fut_adj / cnt
@@ -689,11 +694,15 @@ class SearchSession(Session):
                         # Wait only while that is expected to beat what can be fired right now:
                         # a trigger that depends on pairs that may not come is not worth the risk.
                         exp_later = self.fut_fire / self.n_fut
-                        if risk > 0.0 and self.n_fut >= 2:
+                        if risk != 0.0 and self.n_fut >= 2:
                             fmat = np.stack(self.fut_fires, axis=0)
                             k = max(1, self.n_fut // 3)
-                            cvar_f = np.partition(fmat, k - 1, axis=0)[:k].mean(axis=0)
-                            exp_later = (1.0 - risk) * exp_later + risk * cvar_f
+                            a = abs(risk)
+                            if risk > 0.0:
+                                tail_f = np.partition(fmat, k - 1, axis=0)[:k].mean(axis=0)
+                            else:
+                                tail_f = np.partition(fmat, self.n_fut - k, axis=0)[-k:].mean(axis=0)
+                            exp_later = (1.0 - a) * exp_later + a * tail_f
                         best_wait = max(float(exp_later[m]) for m in build)
                         big = max(opts, key=lambda t: (t[1], -t[3])) if opts else None
                         if (big is not None and big[1] // tp > 0 and turns <= p.depth

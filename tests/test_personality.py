@@ -135,19 +135,19 @@ def test_custom_specs_make_agents():
 
 
 def test_risk_aversion_prefers_reliable_move():
-    """With risk_aversion > 0, lower-tail CVaR penalises high-variance moves that fail in bad futures."""
-    assert "risk_aversion" in pers.PARAM_BY_KEY
+    """Positive risk_aversion (lower-tail CVaR) prefers reliable moves; negative (upper-tail CVaR)
+    prefers high-upside moves even when unlucky futures are worse."""
+    prm = pers.PARAM_BY_KEY["risk_aversion"]
+    assert prm.lo == -1 and prm.hi == 1
     m = Match(seed=9)
     m.advance()
     obs = m.observe(0)
-    # Build two sessions on the same observation and inject controlled future outcomes:
-    # move 0: high mean (1000) but crashes to -5000 in 2 of 6 futures
-    # move 1: steady 900 in all 6 futures
-    s0 = _with("hard", risk_aversion=0.0).start(obs)
-    s0.step()
-    s1 = _with("hard", risk_aversion=0.5).start(obs)
-    s1.step()
-    for s in (s0, s1):
+    # move 0: mean = 1000, worst-2 = -5000, best-2 = 4000 (highest upside, worst downside)
+    # move 1: mean = 1050, worst-2 = 1050,  best-2 = 1050 (most reliable)
+    # move 2: mean = 1100, worst-2 = 100,   best-2 = 1600 (highest mean)
+    sessions = [_with("hard", risk_aversion=r).start(obs) for r in (0.0, 0.5, -0.5)]
+    for s in sessions:
+        s.step()
         s.x_ok = False
         s.noise[:] = 0.0
         s.fut_cnt[:] = 0
@@ -158,19 +158,20 @@ def test_risk_aversion_prefers_reliable_move():
         s.fut_fire[:] = 0
         s.fut_vals.clear()
         s.fut_fires.clear()
-        vals_0 = [-5000.0, -5000.0, 4000.0, 4000.0, 4000.0, 4000.0]  # mean = 1000, worst-2 CVaR = -5000
-        vals_1 = [900.0] * 6                                         # mean = 900,  worst-2 CVaR = 900
-        for v0, v1 in zip(vals_0, vals_1):
+        vals_0 = [-5000.0, -5000.0, 4000.0, 4000.0, 4000.0, 4000.0]
+        vals_1 = [1050.0] * 6
+        vals_2 = [100.0, 100.0, 1600.0, 1600.0, 1600.0, 1600.0]
+        for v0, v1, v2 in zip(vals_0, vals_1, vals_2):
             row = np.full(22, -1e18)
-            row[0] = v0
-            row[1] = v1
+            row[0], row[1], row[2] = v0, v1, v2
             s.fut_vals.append(row)
             s.fut_fires.append(np.zeros(22))
-            s.fut_sum[0] += v0
-            s.fut_sum[1] += v1
-            s.fut_cnt[0] += 1
-            s.fut_cnt[1] += 1
+            for idx, vv in ((0, v0), (1, v1), (2, v2)):
+                s.fut_sum[idx] += vv
+                s.fut_cnt[idx] += 1
         s.n_fut = 6
-    assert s0._decide().move == 0
-    assert s1._decide().move == 1
+    s_neu, s_av, s_seek = sessions
+    assert s_neu._decide().move == 2    # highest mean (1100)
+    assert s_av._decide().move == 1     # cautious picks steady 1050 over risky 1100/1000
+    assert s_seek._decide().move == 0   # risk-seeking chases move 0's 4000 upside (2500 > 1350 > 1050)
 
