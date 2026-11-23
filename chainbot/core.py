@@ -111,31 +111,33 @@ def group_size_at(b, x, y, grp):
     if c <= 0 or c == GARBAGE or y >= VIS:
         return 0
     n = 1
-    grp[0] = x * 16 + y
+    grp[0] = (x << 4) | y
     b[x, y] = -c
     i = 0
     while i < n:
-        cx = grp[i] // 16
-        cy = grp[i] % 16
+        g = grp[i]
+        cx = g >> 4
+        cy = g & 15
         i += 1
         if cx > 0 and b[cx - 1, cy] == c:
             b[cx - 1, cy] = -c
-            grp[n] = (cx - 1) * 16 + cy
+            grp[n] = ((cx - 1) << 4) | cy
             n += 1
         if cx < W - 1 and b[cx + 1, cy] == c:
             b[cx + 1, cy] = -c
-            grp[n] = (cx + 1) * 16 + cy
+            grp[n] = ((cx + 1) << 4) | cy
             n += 1
         if cy > 0 and b[cx, cy - 1] == c:
             b[cx, cy - 1] = -c
-            grp[n] = cx * 16 + cy - 1
+            grp[n] = (cx << 4) | (cy - 1)
             n += 1
         if cy < VIS - 1 and b[cx, cy + 1] == c:
             b[cx, cy + 1] = -c
-            grp[n] = cx * 16 + cy + 1
+            grp[n] = (cx << 4) | (cy + 1)
             n += 1
     for j in range(n):
-        b[grp[j] // 16, grp[j] % 16] = c
+        g = grp[j]
+        b[g >> 4, g & 15] = c
     return n
 
 
@@ -160,13 +162,15 @@ def _find_pops_g(b, mark, chain_no, grp):
             n = group_size_at(b, x, y, grp)
             if n >= 4:
                 for j in range(n):
-                    mark[grp[j] // 16, grp[j] % 16] = 1
+                    g = grp[j]
+                    mark[g >> 4, g & 15] = 1
                 total += n
                 cmask |= 1 << c
                 gbonus += GROUP_BONUS[min(n, 11)]
             else:
                 for j in range(n):
-                    mark[grp[j] // 16, grp[j] % 16] = 3   # visited, not popping
+                    g = grp[j]
+                    mark[g >> 4, g & 15] = 3   # visited, not popping
     if total == 0:
         for x in range(W):
             for y in range(VIS):

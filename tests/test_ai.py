@@ -245,3 +245,56 @@ def test_beam_dead_move_cannot_outrank_survivor():
     assert bm.val[1] == sc.DEAD_VAL
     assert bm.val[0] > sc.DEAD_VAL
 
+
+def test_cheater_peeks_extended_queue_only_when_available():
+    from chainbot.session import make_agent
+    m = Match(seed=42)
+    m.advance()
+    o = m.observe(0)
+    assert len(o.pairs) == 3
+    assert len(o.cheat_pairs) == 12 and o.cheat_pairs[:3] == o.pairs
+    assert len(o.opp_cheat_pairs) == 12 and o.opp_cheat_pairs[:3] == o.opp_pairs
+
+    ai = make_agent("search:cheater")
+    assert ai.preset.cheat
+    s = ai.start(o)
+    s.step()
+    assert s.la == 12
+    d = s.best()
+    assert d.move in legal_list(o.board, o.pairs[0])
+
+    # Without cheat_pairs (e.g. console/Switch observations), cheater cannot see beyond 3 pairs
+    o.cheat_pairs = None
+    o.opp_cheat_pairs = None
+    s2 = ai.start(o)
+    s2.step()
+    assert s2.la == 3
+
+
+def test_beam_prefix_resume_matches_beam_search():
+    from chainbot.ai import search_core as sc
+    from chainbot.ai.search import _Beam, _Frontier
+    rng = np.random.default_rng(7)
+    w = sc.default_weights()
+    for _ in range(8):
+        b = core.new_board()
+        hs = np.zeros(6, dtype=np.int32)
+        for _ in range(int(rng.integers(0, 16))):
+            core.drop_blob(b, hs, int(rng.integers(0, 6)), int(rng.integers(1, 5)))
+        pairs = rng.integers(1, 5, size=(6, 2), dtype=np.int8)
+        bm1 = _Beam()
+        bm1.run(b, pairs, 6, 16, w, 4)
+        fr = _Frontier(16)
+        fr.build(b, pairs[:3], 3, w, 4)
+        bm2 = _Beam()
+        bm2.resume(fr, pairs, 3, 6, 16, w, 4)
+        assert np.allclose(bm1.val, bm2.val)
+        assert np.array_equal(bm1.pot, bm2.pot)
+        assert np.array_equal(bm1.path, bm2.path)
+        assert np.array_equal(bm1.fire, bm2.fire)
+        assert np.array_equal(bm1.fchain, bm2.fchain)
+        assert np.array_equal(bm1.fdepth, bm2.fdepth)
+        assert np.array_equal(bm1.fpath, bm2.fpath)
+
+
+

@@ -93,6 +93,7 @@ class Preset:
     tetris_defence: bool = False  # against a Tetris opponent: vertical, spawn-safe building (VS_TETRIS_*).
                                   # Measured with Strong: 53% -> 66% against Tetris Hard, 33% -> 35% against
                                   # Tetris Strong (and games last ~40% longer); on from Normal up
+    cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
 
     def to_dict(self):
         return asdict(self)
@@ -132,8 +133,12 @@ PRESETS = {p.key: p for p in [
            garbage_sim=True, tetris_defence=True,
            openers=("New GTR", "Sullen GTR", "Misuken GTR", "Raised GTR", "Yayoi", "Meri", "Fron", "LLR",
                     "L-shaped base", "Kamaitachi", "Kanto", "DT base", "Flat stacking", "Submarine")),
+    Preset("cheater", "Cheater", "Desktop only: peeks 12 pairs ahead in the real queue (and the opponent's "
+           "queue) for exact chain planning with no guesswork.",
+           lookahead=12, width=128, depth=12, futures=0, think_ms=900, grow_ratio=1.04, crowd=64, verify=True,
+           resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True),
 ]}
-PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max"]
+PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"]
 
 
 class _Scratch:
@@ -193,6 +198,39 @@ class _Beam:
                               self.fire, self.fchain, self.fdepth, self.fpath,
                               sc.NO_GARBAGE if gdrop is None else gdrop, sc.GPERM if gperm is None else gperm)
 
+    def resume(self, front, pairs, start_d, end_d, width, wts, colors, gdrop=None, gperm=None):
+        return sc.beam_resume(front.boards, front.first, front.acc, front.acb, front.path, front.n,
+                              front.beam.val, front.beam.pot, front.beam.path, front.beam.fire,
+                              front.beam.fchain, front.beam.fdepth, front.beam.fpath,
+                              pairs, start_d, end_d, width, wts, colors,
+                              self.val, self.pot, self.path, self.fire, self.fchain, self.fdepth, self.fpath,
+                              sc.NO_GARBAGE if gdrop is None else gdrop, sc.GPERM if gperm is None else gperm)
+
+
+class _Frontier:
+    """Saved beam state after the deterministic visible plies, reused across all sampled futures."""
+
+    def __init__(self, width, beam=None):
+        self.boards = np.empty((width, W, H), dtype=np.int8)
+        self.first = np.zeros(width, dtype=np.int8)
+        self.acc = np.zeros(width, dtype=np.int32)
+        self.acb = np.zeros(width)
+        self.path = np.full((width, sc.MAX_DEPTH), -1, dtype=np.int8)
+        self.beam = _Beam() if beam is None else beam
+        self.n = 0
+        self.depth = 0
+        self.width = width
+
+    def build(self, board, pairs, depth, wts, colors, gdrop=None, gperm=None):
+        self.depth = depth
+        _, self.n = sc.beam_prefix(board, pairs, depth, self.width, wts, colors,
+                                   self.beam.val, self.beam.pot, self.beam.path, self.beam.fire,
+                                   self.beam.fchain, self.beam.fdepth, self.beam.fpath,
+                                   sc.NO_GARBAGE if gdrop is None else gdrop,
+                                   sc.GPERM if gperm is None else gperm,
+                                   self.boards, self.first, self.acc, self.acb, self.path)
+        return self.n
+
 
 class SearchSession(Session):
     def __init__(self, ai, obs, deep=False):
@@ -214,6 +252,9 @@ class SearchSession(Session):
         self.stage = 0
         self.strata = None
         self._resp = {}
+        self._front = None
+        self._front_ok = False
+        self._fut_bm = _Beam()
         self.n_fut = 0
         self.fut_sum = np.zeros(22)
         self.fut_pot = np.zeros(22)
@@ -253,9 +294,12 @@ class SearchSession(Session):
         o, p = self.o, self.p
         colors = o.colors
         s = _Scratch()
-        self.la = max(1, min(p.lookahead, 3))
-        self.pairs = np.array(o.pairs[:self.la], dtype=np.int8)
-        ca, cc = o.pairs[0]
+        cheat_pairs = getattr(o, "cheat_pairs", None) if p.cheat else None
+        src_pairs = cheat_pairs if cheat_pairs else o.pairs
+        max_la = min(len(src_pairs), sc.MAX_DEPTH) if cheat_pairs else min(len(src_pairs), 3)
+        self.la = max(1, min(p.lookahead, max_la))
+        self.pairs = np.array(src_pairs[:self.la], dtype=np.int8)
+        ca, cc = self.pairs[0]
         self.r_legal = np.zeros(22, dtype=np.int8)
         self.r_score = np.zeros(22, dtype=np.int32)
         self.r_chain = np.zeros(22, dtype=np.int32)
@@ -283,10 +327,21 @@ class SearchSession(Session):
         # garbage on its way: the moves left before it lands bound how far ahead it is worth looking
         if not o.solo and not o.score_battle and o.incoming_final > 0 and p.counter:
             self.deadline = 1 if o.pending_ready > 0 else 1 + o.opp_eta // def_move
-        # visible pairs, exactly
+        # visible pairs, exactly (and reuse the depth-vis frontier across sampled futures whenever
+        # no random partial-row garbage lands during the visible plies)
         self.vis = _Beam()
-        self.vis.run(self.board, self.pairs, self.la, max(p.width, 24 if self.la > 1 else 1), self.wts, colors,
-                     self.gdrop)
+        vis_w = max(p.width, 24 if self.la > 1 else 1)
+        fdepth = min(p.depth, sc.MAX_DEPTH)
+        if self.deadline:
+            fdepth = max(min(fdepth, self.deadline), min(3, fdepth))
+        fvis = min(self.la, fdepth)
+        self._front_ok = (self.max_futures > 0 and fvis > 0 and fdepth > fvis
+                          and (self.gdrop is None or all(int(self.gdrop[d]) % W == 0 for d in range(fvis))))
+        if self._front_ok and fvis == self.la and p.width == vis_w:
+            self._front = _Frontier(p.width, beam=self.vis)
+            self._front.build(self.board, self.pairs, self.la, self.wts, colors, self.gdrop)
+        else:
+            self.vis.run(self.board, self.pairs, self.la, vis_w, self.wts, colors, self.gdrop)
         # if garbage lands before the last visible pair, also capture counters that fire in time
         # (a bigger chain at depth 2 would otherwise overwrite an in-time depth-1 counter in vis.fire)
         self.vis_urgent = None
@@ -334,7 +389,11 @@ class SearchSession(Session):
             self._resp[turns] = best
             return best
         ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
-        known = [tuple(pr) for pr in o.opp_pairs[:3]]
+        opp_cheat = getattr(o, "opp_cheat_pairs", None) if self.p.cheat else None
+        if opp_cheat:
+            known = [tuple(pr) for pr in opp_cheat[:RESPONSE_DEPTH]]
+        else:
+            known = [tuple(pr) for pr in o.opp_pairs[:3]]
         samples = 1 if turns <= len(known) else max(1, self.p.resp_samples)
         width = max(4, self.p.resp_width)
         bm = _Beam()
@@ -392,9 +451,9 @@ class SearchSession(Session):
         if self.deadline:
             depth = max(min(depth, self.deadline), min(3, depth))
         seq = np.zeros((depth, 2), dtype=np.int8)
-        vis = min(3, depth)                       # pairs the player can really see
+        vis = min(self.la, depth)                 # pairs this AI knows for certain
         for i in range(vis):
-            seq[i] = o.pairs[i]
+            seq[i] = self.pairs[i]
         if depth > vis:
             seq[vis:] = self.rng.integers(1, o.colors + 1, size=(depth - vis, 2))
             # the first unseen pair is stratified: successive futures walk through every pair type
@@ -402,9 +461,15 @@ class SearchSession(Session):
                 self.strata = self.rng.permutation(o.colors * o.colors)
             k = int(self.strata[self.n_fut % len(self.strata)])
             seq[vis] = (k // o.colors + 1, k % o.colors + 1)
-        bm = _Beam()
-        bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop,
-               None if self.gdrop is None else self.rng.permutation(W).astype(np.int8))
+        bm = self._fut_bm
+        gperm = None if self.gdrop is None else self.rng.permutation(W).astype(np.int8)
+        if self._front_ok and depth > vis:
+            if self._front is None or self._front.depth != vis:
+                self._front = _Frontier(p.width)
+                self._front.build(self.board, seq[:vis], vis, self.wts, o.colors, self.gdrop)
+            bm.resume(self._front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+        else:
+            bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
         # A future is worth what its best line leaves standing, or the chain it manages to fire on
         # the way if that is more: chains whose trigger colour does not turn up fire in fewer futures.
         val = bm.val.copy()
@@ -456,6 +521,9 @@ class SearchSession(Session):
             badj = self.fut_adj / cnt
         else:
             bval = vis.val.copy()
+            if self.la > 3 and self.wts[18] > 0.0:
+                later_fire = np.where(vis.fdepth >= 1, vis.fire, 0).astype(np.float64)
+                bval = np.where(later_fire > 0, np.maximum(bval, self.wts[18] * later_fire), bval)
             bpot = vis.pot[:, 0].astype(np.float64)
             bchain = vis.pot[:, 1].astype(np.float64)
             badj = np.maximum(vis.pot[:, 2], np.where(vis.fdepth >= 1, vis.fire, 0)).astype(np.float64)
@@ -657,7 +725,7 @@ class SearchSession(Session):
             # to fire, discounted where its trigger depends on pairs that may not come
             grow = badj if self.wts[11] > 0.0 else bpot
             exp_pot = max((grow[m] for m in build), default=0.0)
-            need_count = 30 if self.n_fut > 0 else 42
+            need_count = 30 if (self.n_fut > 0 or self.la > 3) else 42
             if (not p.fire_score and self.count >= need_count and best_now[1] >= 1000
                     and best_now[1] * p.grow_ratio >= exp_pot and may_fire(best_now)):
                 return fire(best_now, "fire", f"chain cannot grow much more (expected {int(exp_pot):,} pts)")
@@ -699,6 +767,8 @@ class SearchSession(Session):
         note += f", {need} blob{'s' if need != 1 else ''} away)" if self.r_pot[m, 0] > 0 else ")"
         if self.n_fut > 0:
             note += f"; expects a {ch}-chain over {self.n_fut} sampled futures"
+        elif self.la > 3:
+            note += f"; peeking {self.la} pairs ahead"
         if self.x_ok and self.x_chain[m] >= 2:
             total = o.colors * o.colors
             note += (f"; after the visible pairs {int(round(self.x_outs[m] * total))} of {total} unseen pairs "

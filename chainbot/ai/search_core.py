@@ -154,13 +154,15 @@ def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, ou
                             wb[xx, yy] = b[xx, yy]
                     dirty = 0
                     for j in range(n):
-                        gx = grp[j] // 16
-                        gy = grp[j] % 16
+                        g = grp[j]
+                        gx = g >> 4
+                        gy = g & 15
                         wb[gx, gy] = 0
                         dirty |= 1 << gx
                     for j in range(n):
-                        gx = grp[j] // 16
-                        gy = grp[j] % 16
+                        g = grp[j]
+                        gx = g >> 4
+                        gy = g & 15
                         if gx > 0 and wb[gx - 1, gy] == GARBAGE:
                             wb[gx - 1, gy] = 0
                             dirty |= 1 << (gx - 1)
@@ -213,13 +215,34 @@ def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, ou
     return best_v
 
 
+_EXP_MAX_K = 24
+_EXP_RHO = np.zeros((6, _EXP_MAX_K + 1), dtype=np.float64)
+_EXP_W = np.zeros((6, _EXP_MAX_K + 1, 6), dtype=np.float64)
+for _n in range(1, 6):
+    for _k in range(1, _EXP_MAX_K + 1):
+        _miss = ((_n - 1.0) / _n) ** _k
+        _p1 = 1.0 - _miss
+        _p2 = _p1 - _k * (1.0 / _n) * ((_n - 1.0) / _n) ** (_k - 1.0)
+        _EXP_RHO[_n, _k] = _p2 / _p1 if _p2 > 0.0 else 0.0
+        _prev = 1.0
+        for _i in range(_n):
+            _q = ((_n - _i - 1.0) / _n) ** _k
+            _EXP_W[_n, _k, _i] = _prev - _q
+            _prev = _q
+
+
 @njit(**JIT)
 def _expected_fire_s(pc, ncolors, w2, k, vals):
     n = ncolors
-    miss = ((n - 1.0) / n) ** k
-    p1 = 1.0 - miss
-    p2 = p1 - k * (1.0 / n) * ((n - 1.0) / n) ** (k - 1.0)
-    rho = p2 / p1 if p2 > 0.0 else 0.0
+    ki = int(k)
+    use_tbl = 1 <= n <= 5 and 1 <= ki <= _EXP_MAX_K and k == float(ki)
+    if use_tbl:
+        rho = _EXP_RHO[n, ki]
+    else:
+        miss = ((n - 1.0) / n) ** k
+        p1 = 1.0 - miss
+        p2 = p1 - k * (1.0 / n) * ((n - 1.0) / n) ** (k - 1.0)
+        rho = p2 / p1 if p2 > 0.0 else 0.0
     for c in range(1, n + 1):
         v1 = float(pc[c])
         v2 = w2 * rho * pc[8 + c]
@@ -232,11 +255,15 @@ def _expected_fire_s(pc, ncolors, w2, k, vals):
             j -= 1
         vals[j + 1] = v
     e = 0.0
-    prev = 1.0
-    for i in range(n):
-        q = ((n - i - 1.0) / n) ** k
-        e += vals[i] * (prev - q)
-        prev = q
+    if use_tbl:
+        for i in range(n):
+            e += vals[i] * _EXP_W[n, ki, i]
+    else:
+        prev = 1.0
+        for i in range(n):
+            q = ((n - i - 1.0) / n) ** k
+            e += vals[i] * (prev - q)
+            prev = q
     return e
 
 
@@ -570,31 +597,27 @@ def _hash(b):
 
 
 @njit(**JIT)
-def beam_search(board, pairs, depth, width, wts, ncolors,
-                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath, gdrop, gperm):
-    """Beam search over a pair sequence, reporting results per first move (0..21).
+def _boards_equal(a, b):
+    for x in range(W):
+        for y in range(H):
+            if a[x, y] != b[x, y]:
+                return False
+    return True
 
-    A path ends when it fires a chain of 2+ (recorded in out_fire/out_fchain/out_fdepth/out_fpath,
-    best score per first move); single pops are allowed and banked. For paths that keep building,
-    out_val[m] is the best evaluation at the deepest ply reached, out_pot[m] its potential
-    (score, chain, score after the unseen-pair discount) and out_path[m] the moves that lead there. Returns the number of boards expanded.
 
-    gdrop[d] garbage falls after the placement of ply d on a path that has not fired (the partial
-    row into the columns listed first in gperm), as in the engine: a chain fired before it lands
-    offsets it, one fired later has to survive it. A line the garbage buries scores DEAD_VAL and
-    is not expanded further.
-    """
+@njit(**JIT)
+def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
+                pairs, start_d, end_d, width, wts, ncolors,
+                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
+                gdrop, gperm, save_frontier,
+                f_boards, f_first, f_acc, f_acb, f_path):
+    """Run beam expansion from ply start_d up to end_d (exclusive), optionally exporting the frontier."""
     ncand_max = width * 22
-    cur = np.empty((width, W, H), dtype=np.int8)
     nxt = np.empty((width, W, H), dtype=np.int8)
-    cur_first = np.zeros(width, dtype=np.int8)
     nxt_first = np.zeros(width, dtype=np.int8)
-    cur_acc = np.zeros(width, dtype=np.int32)
     nxt_acc = np.zeros(width, dtype=np.int32)
-    cur_acb = np.zeros(width)                  # all-clear value collected along the line (wts[25])
     nxt_acb = np.zeros(width)
     cand_acb = np.empty(ncand_max)
-    cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
     nxt_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
     cand = np.empty((ncand_max, W, H), dtype=np.int8)
     cand_val = np.empty(ncand_max, dtype=np.float64)
@@ -602,10 +625,20 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     cand_move = np.empty(ncand_max, dtype=np.int8)
     cand_acc = np.empty(ncand_max, dtype=np.int32)
     cand_pot = np.empty((ncand_max, 3), dtype=np.int32)
+    cand_hash = np.empty(ncand_max, dtype=np.int64)
     hsize = 64
     while hsize < width * 8:
         hsize *= 2
     table = np.zeros(hsize, dtype=np.int64)
+    ehsize = 128
+    while ehsize < ncand_max * 2:
+        ehsize *= 2
+    e_hash = np.zeros(ehsize, dtype=np.int64)
+    e_idx = np.empty(ehsize, dtype=np.int32)
+    e_val = np.empty(ehsize, dtype=np.float64)
+    e_pot0 = np.empty(ehsize, dtype=np.int32)
+    e_pot1 = np.empty(ehsize, dtype=np.int32)
+    e_pot5 = np.empty(ehsize, dtype=np.int32)
     hs0 = np.zeros(W, dtype=np.int32)
     hs = np.zeros(W, dtype=np.int32)
     legal = np.zeros(22, dtype=np.int8)
@@ -621,26 +654,13 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     fo_all = np.zeros(N_KINDS)
     lc = np.zeros(8, dtype=np.int8)
 
-    for m in range(22):
-        out_val[m] = -1e18
-        out_fire[m] = 0
-        out_fchain[m] = 0
-        out_fdepth[m] = 0
-        out_pot[m, 0] = 0
-        out_pot[m, 1] = 0
-        out_pot[m, 2] = 0
-        for d in range(MAX_DEPTH):
-            out_path[m, d] = -1
-            out_fpath[m, d] = -1
-    for x in range(W):
-        for y in range(H):
-            cur[0, x, y] = board[x, y]
-    n_cur = 1
     expanded = 0
-    if depth > MAX_DEPTH:
-        depth = MAX_DEPTH
+    if end_d > MAX_DEPTH:
+        end_d = MAX_DEPTH
     in_beam = np.zeros(22, dtype=np.int8)
-    for d in range(depth):
+    for d in range(start_d, end_d):
+        if n_cur == 0:
+            break
         ca = pairs[d, 0]
         cc = pairs[d, 1]
         for fm in range(22):
@@ -648,6 +668,8 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
         if d > 0:
             for i in range(n_cur):
                 in_beam[cur_first[i]] = 1
+        for k in range(ehsize):
+            e_hash[k] = 0
         n_cand = 0
         for i in range(n_cur):
             pb = cur[i]
@@ -732,11 +754,32 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                     dead = cb[2, 11] != 0
                 if dead:
                     cand_val[n_cand] = DEAD_VAL
+                    cand_hash[n_cand] = 0
                     pot[0] = 0
                     pot[1] = 0
                     pot[5] = 0
                 else:
-                    ev = _eval_s(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
+                    hv = _hash(cb)
+                    cand_hash[n_cand] = hv
+                    eslot = hv & (ehsize - 1)
+                    hit = False
+                    while e_hash[eslot] != 0:
+                        if e_hash[eslot] == hv and _boards_equal(cand[e_idx[eslot]], cb):
+                            ev = e_val[eslot]
+                            pot[0] = e_pot0[eslot]
+                            pot[1] = e_pot1[eslot]
+                            pot[5] = e_pot5[eslot]
+                            hit = True
+                            break
+                        eslot = (eslot + 1) & (ehsize - 1)
+                    if not hit:
+                        ev = _eval_s(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
+                        e_hash[eslot] = hv
+                        e_idx[eslot] = n_cand
+                        e_val[eslot] = ev
+                        e_pot0[eslot] = pot[0]
+                        e_pot1[eslot] = pot[1]
+                        e_pot5[eslot] = pot[5]
                     cand_val[n_cand] = ev + wts[10] * acc
                 acb = cur_acb[i] + (wts[25] if cleared else 0.0) + pop_pen
                 if not dead:
@@ -754,6 +797,7 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 for fm in range(22):
                     if in_beam[fm] != 0:
                         out_val[fm] = DEAD_VAL
+            n_cur = 0
             break
         order = np.argsort(-cand_val[:n_cand])
         for k in range(hsize):
@@ -780,7 +824,7 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
                 out_path[first, d] = m
             if n_new >= width or cand_val[ci] <= DEAD_VAL:
                 continue
-            hv = _hash(cand[ci])
+            hv = cand_hash[ci]
             slot = hv & (hsize - 1)
             dup = False
             while table[slot] != 0:
@@ -816,6 +860,139 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
         cur_acb, nxt_acb = nxt_acb, cur_acb
         cur_path, nxt_path = nxt_path, cur_path
         n_cur = n_new
+    if save_frontier:
+        for i in range(n_cur):
+            for x in range(W):
+                for y in range(H):
+                    f_boards[i, x, y] = cur[i, x, y]
+            f_first[i] = cur_first[i]
+            f_acc[i] = cur_acc[i]
+            f_acb[i] = cur_acb[i]
+            for k in range(MAX_DEPTH):
+                f_path[i, k] = cur_path[i, k]
+    return expanded, n_cur
+
+
+@njit(**JIT)
+def beam_search(board, pairs, depth, width, wts, ncolors,
+                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath, gdrop, gperm):
+    """Beam search over a pair sequence, reporting results per first move (0..21).
+
+    A path ends when it fires a chain of 2+ (recorded in out_fire/out_fchain/out_fdepth/out_fpath,
+    best score per first move); single pops are allowed and banked. For paths that keep building,
+    out_val[m] is the best evaluation at the deepest ply reached, out_pot[m] its potential
+    (score, chain, score after the unseen-pair discount) and out_path[m] the moves that lead there. Returns the number of boards expanded.
+
+    gdrop[d] garbage falls after the placement of ply d on a path that has not fired (the partial
+    row into the columns listed first in gperm), as in the engine: a chain fired before it lands
+    offsets it, one fired later has to survive it. A line the garbage buries scores DEAD_VAL and
+    is not expanded further.
+    """
+    cur = np.empty((width, W, H), dtype=np.int8)
+    cur_first = np.zeros(width, dtype=np.int8)
+    cur_acc = np.zeros(width, dtype=np.int32)
+    cur_acb = np.zeros(width)
+    cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
+    for m in range(22):
+        out_val[m] = -1e18
+        out_fire[m] = 0
+        out_fchain[m] = 0
+        out_fdepth[m] = 0
+        out_pot[m, 0] = 0
+        out_pot[m, 1] = 0
+        out_pot[m, 2] = 0
+        for d in range(MAX_DEPTH):
+            out_path[m, d] = -1
+            out_fpath[m, d] = -1
+    for x in range(W):
+        for y in range(H):
+            cur[0, x, y] = board[x, y]
+    dummy_b = np.empty((1, W, H), dtype=np.int8)
+    dummy_i8 = np.empty(1, dtype=np.int8)
+    dummy_i32 = np.empty(1, dtype=np.int32)
+    dummy_f64 = np.empty(1, dtype=np.float64)
+    dummy_p = np.empty((1, MAX_DEPTH), dtype=np.int8)
+    expanded, _ = _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, 1,
+                              pairs, 0, depth, width, wts, ncolors,
+                              out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
+                              gdrop, gperm, False,
+                              dummy_b, dummy_i8, dummy_i32, dummy_f64, dummy_p)
+    return expanded
+
+
+@njit(**JIT)
+def beam_prefix(board, pairs, depth, width, wts, ncolors,
+                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
+                gdrop, gperm, f_boards, f_first, f_acc, f_acb, f_path):
+    """Run beam_search for `depth` visible plies and export the frontier for beam_resume.
+    Returns (expanded, n_frontier)."""
+    cur = np.empty((width, W, H), dtype=np.int8)
+    cur_first = np.zeros(width, dtype=np.int8)
+    cur_acc = np.zeros(width, dtype=np.int32)
+    cur_acb = np.zeros(width)
+    cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
+    for m in range(22):
+        out_val[m] = -1e18
+        out_fire[m] = 0
+        out_fchain[m] = 0
+        out_fdepth[m] = 0
+        out_pot[m, 0] = 0
+        out_pot[m, 1] = 0
+        out_pot[m, 2] = 0
+        for d in range(MAX_DEPTH):
+            out_path[m, d] = -1
+            out_fpath[m, d] = -1
+    for x in range(W):
+        for y in range(H):
+            cur[0, x, y] = board[x, y]
+    return _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, 1,
+                       pairs, 0, depth, width, wts, ncolors,
+                       out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
+                       gdrop, gperm, True,
+                       f_boards, f_first, f_acc, f_acb, f_path)
+
+
+@njit(**JIT)
+def beam_resume(f_boards, f_first, f_acc, f_acb, f_path, n_cur,
+                p_val, p_pot, p_path, p_fire, p_fchain, p_fdepth, p_fpath,
+                pairs, start_d, end_d, width, wts, ncolors,
+                out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath, gdrop, gperm):
+    """Resume a beam search from a prefix frontier at ply start_d through end_d."""
+    cur = np.empty((width, W, H), dtype=np.int8)
+    cur_first = np.zeros(width, dtype=np.int8)
+    cur_acc = np.zeros(width, dtype=np.int32)
+    cur_acb = np.zeros(width)
+    cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
+    for m in range(22):
+        out_val[m] = p_val[m]
+        out_fire[m] = p_fire[m]
+        out_fchain[m] = p_fchain[m]
+        out_fdepth[m] = p_fdepth[m]
+        out_pot[m, 0] = p_pot[m, 0]
+        out_pot[m, 1] = p_pot[m, 1]
+        out_pot[m, 2] = p_pot[m, 2]
+        for d in range(MAX_DEPTH):
+            out_path[m, d] = p_path[m, d]
+            out_fpath[m, d] = p_fpath[m, d]
+    for i in range(n_cur):
+        for x in range(W):
+            for y in range(H):
+                cur[i, x, y] = f_boards[i, x, y]
+        cur_first[i] = f_first[i]
+        cur_acc[i] = f_acc[i]
+        cur_acb[i] = f_acb[i]
+        for k in range(MAX_DEPTH):
+            cur_path[i, k] = f_path[i, k]
+    dummy_b = np.empty((1, W, H), dtype=np.int8)
+    dummy_i8 = np.empty(1, dtype=np.int8)
+    dummy_i32 = np.empty(1, dtype=np.int32)
+    dummy_f64 = np.empty(1, dtype=np.float64)
+    dummy_p = np.empty((1, MAX_DEPTH), dtype=np.int8)
+    expanded, _ = _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
+                              pairs, start_d, end_d, width, wts, ncolors,
+                              out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
+                              gdrop, gperm, False,
+                              dummy_b, dummy_i8, dummy_i32, dummy_f64, dummy_p)
     return expanded
 
 
@@ -889,6 +1066,24 @@ def warmup():
     beam_search(b, pairs, 3, 4, w, 4, np.zeros(22), np.zeros((22, 3), np.int32),
                 np.zeros((22, MAX_DEPTH), np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
                 np.zeros(22, np.int32), np.zeros((22, MAX_DEPTH), np.int8), g, GPERM)
+    fb = np.empty((4, W, H), dtype=np.int8)
+    ff = np.zeros(4, dtype=np.int8)
+    fa = np.zeros(4, dtype=np.int32)
+    facb = np.zeros(4)
+    fp = np.full((4, MAX_DEPTH), -1, dtype=np.int8)
+    pv = np.zeros(22)
+    pp = np.zeros((22, 3), dtype=np.int32)
+    ppath = np.zeros((22, MAX_DEPTH), dtype=np.int8)
+    pfire = np.zeros(22, dtype=np.int32)
+    pfc = np.zeros(22, dtype=np.int32)
+    pfd = np.zeros(22, dtype=np.int32)
+    pfp = np.zeros((22, MAX_DEPTH), dtype=np.int8)
+    _, nf = beam_prefix(b, pairs, 2, 4, w, 4, pv, pp, ppath, pfire, pfc, pfd, pfp,
+                        NO_GARBAGE, GPERM, fb, ff, fa, facb, fp)
+    beam_resume(fb, ff, fa, facb, fp, nf, pv, pp, ppath, pfire, pfc, pfd, pfp,
+                pairs, 2, 3, 4, w, 4, np.zeros(22), np.zeros((22, 3), np.int32),
+                np.zeros((22, MAX_DEPTH), np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
+                np.zeros(22, np.int32), np.zeros((22, MAX_DEPTH), np.int8), NO_GARBAGE, GPERM)
     root_moves(b, 1, 2, w, 4, np.zeros(22, np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
                np.zeros(22), np.zeros((22, 3), np.int32), np.zeros(22, np.int8),
                np.zeros((22, W, H), np.int8))
