@@ -374,8 +374,8 @@ def test_puyo_ai_against_tetris():
     assert o.opp_kind == "tetris" and o.opp_room == (20 - 10) * 4
     assert (o.opp_board[:, :6] == 6).all() and not o.opp_board[:, 6:].any()    # read as 6 garbage rows
     assert PRESETS["strong"].tetris_defence and not PRESETS["easy"].tetris_defence
-    plain = SearchAI(replace(PRESETS["strong"], tetris_defence=False)).start(o)
-    defend = SearchAI("strong").start(o)
+    plain = SearchAI(replace(PRESETS["strong"], tetris_defence=False, garbage_sim=False)).start(o)
+    defend = SearchAI(replace(PRESETS["strong"], garbage_sim=False)).start(o)
     for i, v in search.VS_TETRIS_WEIGHTS.items():
         assert defend.wts[i] == v
     assert defend.p.garbage_sim and not plain.p.garbage_sim

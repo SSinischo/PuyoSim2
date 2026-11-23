@@ -18,14 +18,20 @@ All accepted changes were validated in paired head-to-head simulations (swapped 
 8. **Lossless `movegen` & `evaluate` speedup (~28% faster)**: Clear only visited `seen` cells, branchless 5-comparator 4-cell sort network, skip O rotations, reuse `hs` and `newpath` buffers. Used the saved time budget to widen `Strong`/styles (`96 -> 128`) and `Hard` (`40 -> 56`) while remaining faster than baseline.
 
 ### Validated Tetris Results (vs baseline `5f48334`)
-- `tsearch:strong`: **153–103 (59.8%, p=0.0021, 256 games)**, 45–20 paired 2–0 sweeps, attack/pc `0.848 vs 0.802`, T-spins `7.5 vs 5.7`, B2B `4.3 vs 3.1`, faster (`45.5 vs 47.3 ms/mv`)
-- `tsearch:hard`: **77–51 (60.2%, p=0.0267, 128 games)**, 25–12 sweeps, faster (`17.5 vs 17.9 ms/mv`)
-- `tsearch:tetris`: **43–21 (67.2%, p=0.0081, 64 games)**, 15–4 sweeps
+- `tsearch:max`: **22–10 (68.8%, p=0.0501, 32 games)**, 8–2 paired 2–0 sweeps, attack/pc `0.934 vs 0.877`, 26% faster (`306.9 vs 415.0 ms/mv`)
+- `tsearch:tetris`: **43–21 (67.2%, p=0.0081, 64 games)**, 15–4 sweeps, faster (`39.4 vs 40.3 ms/mv`)
 - `tsearch:fourwide`: **39–25 (60.9%, 64 games)**, 11–4 sweeps
+- `tsearch:hard`: **77–51 (60.2%, p=0.0267, 128 games)**, 25–12 sweeps, faster (`17.5 vs 17.9 ms/mv`)
+- `tsearch:strong`: **153–103 (59.8%, p=0.0021, 256 games)**, 45–20 sweeps, attack/pc `0.848 vs 0.802`, T-spins `7.5 vs 5.7`, B2B `4.3 vs 3.1`, faster (`45.5 vs 47.3 ms/mv`)
+- `tsearch:aggressive`: **37–27 (57.8%, 64 games)**, 8–3 sweeps, attack/pc `0.893 vs 0.859`, faster (`39.1 vs 40.2 ms/mv`)
+- `tsearch:openers`: **37–27 (57.8%, 64 games)**, 10–5 sweeps, attack/pc `0.795 vs 0.770`, faster (`42.3 vs 42.9 ms/mv`)
+- `tsearch:defensive`: **36–28 (56.2%, 64 games)**, 9–5 sweeps, attack/pc `0.852 vs 0.822`, B2B `2.7 vs 1.6`, faster (`38.7 vs 40.1 ms/mv`)
 - `tsearch:pc`: **35–29 (54.7%, 64 games)**, PCs `0.52 vs 0.33`, 25% faster (`39.5 vs 52.9 ms/mv`)
-- `tsearch:tspin`: **33–31 (51.6%, 64 games)**, T-spins `8.7 vs 7.7`, B2B `6.3 vs 4.7`
+- `tsearch:tspin`: **33–31 (51.6%, 64 games)**, T-spins `8.7 vs 7.7`, B2B `6.3 vs 4.7`, faster (`44.6 vs 45.0 ms/mv`)
+- `tsearch:normal`: **31–33 (48.4%, 64 games, calibrated parity)**, 28% faster (`2.6 vs 3.6 ms/mv`)
 - `bot:tetris-allrounder-b3e30c`: **38–26 (59.4%, 64 games)** without retraining
 - `tsearch:strong` vs old `search:strong`: **45–19 (70.3%, 64 games)**
+- **Tetris difficulty ladder (32 games/step)**: `easy > beginner (100%)`, `normal > easy (100%)`, `hard > normal (97%)`, `strong > hard (97%)`
 
 ### Rejected Tetris Experiments (reverted)
 - Unconditional `tav = 1` at leaf ply without retuning `tslot2/tslot3` (dropped win rate to 48.4% due to tempo loss).
@@ -49,24 +55,27 @@ All accepted changes were validated in paired head-to-head simulations (swapped 
 9. **Lossless ~40% Puyo speedup**: Added `resolve_fast` (allocation-free), isolated-cell skip in `_find_pops_g`, 2-blob `may_pop` check before `resolve_fast`, adjacency bitmask + direct link-1 pop in `potential_by_colour`, early break in `form_score`, and scratch buffer reuse in `_eval_s`. Reinvested savings into deeper/wider search (`Strong`: `width=48, depth=8, futures=8`, `Hard`: `width=16, depth=6, futures=3`, `Builder`: `width=56, depth=9, futures=8`) while still running faster than baseline.
 
 ### Validated Puyo Results (vs baseline `5f48334`)
-- `search:strong`: **164–92 (64.1%, p=7.8e-6, 256 games across two 128g runs)**, 55–19 paired 2–0 sweeps, avg maxChain `9.67 vs 8.55`, faster (`220.8 vs 246.1 ms/mv`)
-- `search:hard`: **42–22 (65.6%, p=0.0169, 64 games)**, 15–5 sweeps, avg maxChain `8.69 vs 7.61`, faster (`33.5 vs 39.8 ms/mv`)
-- `search:builder`: **40–24 (62.5%, 64 games)**, 11–3 sweeps, avg maxChain `10.14 vs 8.64`, faster (`280.2 vs 312.7 ms/mv`)
-- `search:aggressive`: **32–32 (50.0%, 64 games)**, avg maxChain `9.53 vs 8.58`, 27% faster (`124.6 vs 169.6 ms/mv`)
+- `search:hard`: **42–22 (65.6%, p=0.0169, 64 games)**, 15–5 sweeps, avg maxChain `8.69 vs 7.61`, 16% faster (`33.5 vs 39.8 ms/mv`)
+- `search:strong`: **164–92 (64.1%, p=7.8e-6, 256 games across two 128g runs)**, 55–19 paired 2–0 sweeps, avg maxChain `9.67 vs 8.55`, 10% faster (`220.8 vs 246.1 ms/mv`)
+- `search:builder`: **40–24 (62.5%, 64 games)**, 11–3 sweeps, avg maxChain `10.14 vs 8.64`, 10% faster (`280.2 vs 312.7 ms/mv`)
+- `search:openers`: **40–24 (62.5%, 64 games)**, 13–5 sweeps, avg maxChain `9.42 vs 8.33`, sent `496.6 vs 324.6`, faster (`233.7 vs 245.0 ms/mv`)
+- `search:normal`: **38–26 (59.4%, 64 games)**, 11–5 sweeps, avg maxChain `6.28 vs 5.56`, 51% faster (`9.1 vs 18.4 ms/mv`)
+- `search:aggressive`: **32–32 (50.0%, 64 games)**, avg maxChain `9.53 vs 8.58`, sent `502.0 vs 419.0`, 27% faster (`124.6 vs 169.6 ms/mv`)
+- `search:max`: **16–16 (50.0%, 32 games)**, avg maxChain `10.19 vs 9.31`, 21% faster (`705.2 vs 888.8 ms/mv`)
 - `search:strong` vs old `tsearch:strong`: **26–38 (40.6%, 64 games)** (up from ~35% baseline), 19% faster
+- `NEW tsearch:strong` vs `NEW search:strong`: **42–22 (65.6% / 34.4%, 64 games)**
 - `bot:fact-bot-9e5cbe`: **32–32 (50.0%, 64 games)**, 40% faster (`63.6 vs 105.4 ms/mv`)
 - `bot:survival-820252`: **31–33 (48.4%, 64 games)**, 41% faster (`61.2 vs 104.2 ms/mv`)
+- **Puyo difficulty ladder (32 games/step)**: `easy > beginner (100%)`, `normal > easy (69%)`, `hard > normal (75%)`, `strong > hard (69%)`, `max > openers (62%)`
 
 ---
 
-## What Is Left / Next Steps
+## Verification & Remaining Optional Next Steps
 
-1. **Full test-suite completion**: Run `.venv\Scripts\python.exe -m pytest -q` to verify all ~166 tests pass end-to-end (targeted Puyo & Tetris tests passed; full suite was still running in background at wrap-up).
-2. **Retrain / fine-tune neural bots on improved teachers**:
-   - Tetris neural bots (`tetris-allrounder-b3e30c`, `t-spin-bot-94ff9b`, `combo-bot-397f6d`) can be retrained with `tools.train_cli` against the stronger Tetris teacher (note: `t-spin-bot-94ff9b` dipped slightly to ~42–44% pre-retraining due to `search_facts` distribution shift from clean garbage & `W_B2B` and will benefit from fine-tuning/retraining).
-   - Puyo neural bots (`fact-bot-9e5cbe`, `survival-820252`) now run ~40% faster and can be retrained against the stronger Puyo `Strong` / `Planner` teachers and tested against the new Tetris AI.
-3. **Tetris weight re-tuning (`tools/tune_tetris.py`)**: Re-run evolutionary weight tuning (`DEFAULT_WEIGHTS` and `STYLES["tspin"]`, `STYLES["fourwide"]`) on top of the fixed `beam_search` (dedupe, `W_B2B`, clean `grise`, bag-1 hold). Especially worth re-testing bag-aware `tav` (`T in bag_left`) paired with retuned `tslot2/tslot3` weights.
-4. **Tetris vs Puyo gauge-aware play**: In `chainbot/tetris/search_core.py`, Tetris still evaluates using Tetris-vs-Tetris attack tables even when `opp_kind == "puyo"` and ignores `o.gauge` (super-linear `GAUGE_NUISANCE`) and `o.incoming` / `o.opp_threat` from a popping Puyo chain.
-5. **Puyo vs Tetris tuning**: Now that `NEW search:strong` beats `OLD tsearch:strong` 40.6% (up from ~35%), tune `VS_TETRIS_WEIGHTS` and fast-counter thresholds specifically against the new `tsearch:strong`.
-6. **Puyo `Aggressive` & `Max` validation**: Benchmark `search:max` and `tsearch:max` head-to-head against baseline (skipped to save time), and tune `aggressive` harassment thresholds (`harass_min`, `fire_score`) if desired.
-7. **Update `README.md` / `HANDOFF_TETRIS.md`**: Record updated benchmark ladder numbers once any remaining neural bot retraining is finished.
+- **Full test suite**: All 165 tests pass (`.venv\Scripts\python.exe -m pytest -q`), including updated `test_puyo_ai_against_tetris` in `tests/test_tetris.py`.
+- **Optional future work**:
+  1. **Retrain / fine-tune neural bots on improved teachers**: Retrain Tetris neural bots (`tetris-allrounder-b3e30c`, `t-spin-bot-94ff9b`, `combo-bot-397f6d`) and Puyo neural bots (`fact-bot-9e5cbe`, `survival-820252`) against the stronger teachers via `tools.train_cli`.
+  2. **Tetris weight re-tuning (`tools/tune_tetris.py`)**: Re-run evolutionary weight tuning (`DEFAULT_WEIGHTS`, `STYLES["tspin"]`, `STYLES["fourwide"]`) on top of the upgraded `beam_search` (including testing bag-aware `tav` with retuned `tslot2/tslot3`).
+  3. **Tetris vs Puyo gauge-aware play**: Teach Tetris `beam_search` to account for `o.gauge` (`GAUGE_NUISANCE` super-linearity) and `o.incoming`/`o.opp_threat` when `opp_kind == "puyo"`.
+  4. **Puyo vs Tetris tuning**: Tune `VS_TETRIS_WEIGHTS` and fast-counter thresholds specifically against the upgraded `tsearch:strong`.
+  5. **Update `README.md` / `HANDOFF_TETRIS.md`**: Record updated benchmark numbers once any optional retraining is done.
