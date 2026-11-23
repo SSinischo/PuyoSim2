@@ -15,7 +15,8 @@
   "learn_user": false,
   "learn_search": true,
   "selfplay": true,
-  "search_opponents": true
+  "search_opponents": true,
+  "tetris_opponents": true
  },
  "best": 2,
  "versions": [
@@ -90,7 +91,7 @@
   "w": 0,
   "l": 0
  },
- "updated": 1795047049.6259818,
+ "updated": 1795391811.7306836,
  "vs_prev": {
   "wr": 1.0,
   "games": 64
