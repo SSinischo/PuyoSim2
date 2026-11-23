@@ -297,4 +297,16 @@ def test_beam_prefix_resume_matches_beam_search():
         assert np.array_equal(bm1.fpath, bm2.fpath)
 
 
+def test_parallel_futures_match_sequential():
+    m = Match(seed=17)
+    m.advance()
+    obs = m.observe(0)
+    a1 = SearchAI("hard", seed=99, threads=1)
+    a4 = SearchAI("hard", seed=99, threads=4)
+    d1 = a1.decide(obs, budget_ms=2000)
+    d4 = a4.decide(obs, budget_ms=2000)
+    assert d1.move == d4.move and d1.intent == d4.intent and abs(d1.value - d4.value) < 1e-9
+
+
+
 

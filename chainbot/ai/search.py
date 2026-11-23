@@ -2,7 +2,10 @@
 decision layer that chooses between building, firing, countering, killing and surviving."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, replace
+import multiprocessing
+import os
 
 import numpy as np
 
@@ -234,6 +237,24 @@ class _Frontier:
         return self.n
 
 
+_FUT_POOL: ThreadPoolExecutor | None = None
+
+
+def _default_threads() -> int:
+    """Use worker threads in live/main-process play (beam_search/beam_resume are nogil=True),
+    but stay single-threaded inside ProcessPoolExecutor benchmark workers to avoid oversubscription."""
+    if multiprocessing.current_process().name != "MainProcess":
+        return 1
+    return min(8, os.cpu_count() or 1)
+
+
+def _fut_pool() -> ThreadPoolExecutor:
+    global _FUT_POOL
+    if _FUT_POOL is None:
+        _FUT_POOL = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1), thread_name_prefix="puyo-fut")
+    return _FUT_POOL
+
+
 class SearchSession(Session):
     def __init__(self, ai, obs, deep=False):
         self.ai = ai
@@ -257,6 +278,8 @@ class SearchSession(Session):
         self._front = None
         self._front_ok = False
         self._fut_bm = _Beam()
+        t = getattr(ai, "threads", None)
+        self._workers = _default_threads() if t is None else max(1, int(t))
         self.n_fut = 0
         self.fut_sum = np.zeros(22)
         self.fut_pot = np.zeros(22)
@@ -281,7 +304,12 @@ class SearchSession(Session):
             return self.n_fut < self.max_futures
         if self.n_fut >= self.max_futures:
             return False
-        self._future()
+        rem = self.max_futures - self.n_fut
+        batch = min(rem, self._workers)
+        if batch > 1:
+            self._futures_batch(batch)
+        else:
+            self._future()
         self._best = self._decide()
         return self.n_fut < self.max_futures
 
@@ -449,13 +477,9 @@ class SearchSession(Session):
             self.x_outs[m] = float(wgt[s >= max(1.0, 0.7 * best)].sum()) if best > 0 else 0.0
         self.x_ok = True
 
-    def _future(self):
-        p, o = self.p, self.o
-        depth = min(p.depth, sc.MAX_DEPTH)
-        if self.deadline:
-            depth = max(min(depth, self.deadline), min(3, depth))
+    def _sample_future(self, idx, depth, vis):
+        o = self.o
         seq = np.zeros((depth, 2), dtype=np.int8)
-        vis = min(self.la, depth)                 # pairs this AI knows for certain
         for i in range(vis):
             seq[i] = self.pairs[i]
         if depth > vis:
@@ -463,17 +487,12 @@ class SearchSession(Session):
             # the first unseen pair is stratified: successive futures walk through every pair type
             if self.strata is None:
                 self.strata = self.rng.permutation(o.colors * o.colors)
-            k = int(self.strata[self.n_fut % len(self.strata)])
+            k = int(self.strata[idx % len(self.strata)])
             seq[vis] = (k // o.colors + 1, k % o.colors + 1)
-        bm = self._fut_bm
         gperm = None if self.gdrop is None else self.rng.permutation(W).astype(np.int8)
-        if self._front_ok and depth > vis:
-            if self._front is None or self._front.depth != vis:
-                self._front = _Frontier(p.width)
-                self._front.build(self.board, seq[:vis], vis, self.wts, o.colors, self.gdrop)
-            bm.resume(self._front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
-        else:
-            bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+        return seq, gperm
+
+    def _record_future(self, bm):
         # A future is worth what its best line leaves standing, or the chain it manages to fire on
         # the way if that is more: chains whose trigger colour does not turn up fire in fewer futures.
         val = bm.val.copy()
@@ -491,6 +510,48 @@ class SearchSession(Session):
         self.fut_fires.append(later)
         self.fut_cnt[ok] += 1
         self.n_fut += 1
+
+    def _future(self):
+        p, o = self.p, self.o
+        depth = min(p.depth, sc.MAX_DEPTH)
+        if self.deadline:
+            depth = max(min(depth, self.deadline), min(3, depth))
+        vis = min(self.la, depth)                 # pairs this AI knows for certain
+        seq, gperm = self._sample_future(self.n_fut, depth, vis)
+        bm = self._fut_bm
+        if self._front_ok and depth > vis:
+            if self._front is None or self._front.depth != vis:
+                self._front = _Frontier(p.width)
+                self._front.build(self.board, seq[:vis], vis, self.wts, o.colors, self.gdrop)
+            bm.resume(self._front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+        else:
+            bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+        self._record_future(bm)
+
+    def _futures_batch(self, count):
+        p, o = self.p, self.o
+        depth = min(p.depth, sc.MAX_DEPTH)
+        if self.deadline:
+            depth = max(min(depth, self.deadline), min(3, depth))
+        vis = min(self.la, depth)
+        samples = [self._sample_future(self.n_fut + i, depth, vis) for i in range(count)]
+        use_front = self._front_ok and depth > vis
+        if use_front and (self._front is None or self._front.depth != vis):
+            self._front = _Frontier(p.width)
+            self._front.build(self.board, samples[0][0][:vis], vis, self.wts, o.colors, self.gdrop)
+        front = self._front
+
+        def _run_one(item):
+            seq, gperm = item
+            bm = _Beam()
+            if use_front:
+                bm.resume(front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+            else:
+                bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+            return bm
+
+        for bm in _fut_pool().map(_run_one, samples):
+            self._record_future(bm)
 
     # ------------------------------------------------------------------ decision
     def _decide(self) -> Decision:
@@ -813,12 +874,13 @@ class SearchSession(Session):
 class SearchAI(Agent):
     kind = "search"
 
-    def __init__(self, preset="normal", seed=None, weights=None):
+    def __init__(self, preset="normal", seed=None, weights=None, threads=None):
         if isinstance(preset, str):
             preset = PRESETS.get(preset, PRESETS["normal"])
         self.preset = preset
         self.name = f"Search AI ({preset.label})"
         self.think_ms = preset.think_ms
+        self.threads = threads
         self.rng = np.random.default_rng(seed)
         self.weights = sc.default_weights() if weights is None else np.array(weights, dtype=np.float64)
         if preset.all_clear_value > 0:
