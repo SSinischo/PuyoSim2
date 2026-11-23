@@ -263,11 +263,20 @@ def run_beam(o, pieces, depth, width, w, params=None, use_hold=True, noise=0.0, 
     hold_ok = bool(use_hold and o.rules.hold)
     incoming = int(o.pending) if not o.solo else 0
     opp_eff = (int(o.opp_height or 0) + int(o.opp_pending or 0)) if (not o.solo and o.opp_kind == "tetris") else 0
+    pvt_on = 1 if (not o.solo and o.opp_kind == "puyo" and bool(getattr(o.rules, "pvt_gauge", True))) else 0
+    gauge0 = int(getattr(o, "gauge", 0) or 0) if pvt_on else 0
+    unready_inc = (int(getattr(o, "incoming", 0) or 0) + int(getattr(o, "opp_threat", 0) or 0)) if pvt_on else 0
+    mf = max(1, int(getattr(o, "move_frames", 24) or 24))
+    eta_plies = max(1, int(getattr(o, "opp_eta", 0) or 0) // mf) if (pvt_on and unready_inc > 0) else 0
+    opp_puyo_h = int(getattr(o, "opp_height", 0) or 0) if pvt_on else 0
+    opp_puyo_pend = int(getattr(o, "opp_pending", 0) or 0) if pvt_on else 0
+    att_mult = float(getattr(o, "attack_mult", 1.0) or 1.0) if pvt_on else 1.0
     sc.beam_search(np.ascontiguousarray(o.board, dtype=np.uint16), arr, len(arr), int(o.hold),
                    bool(o.can_hold), int(o.b2b), int(o.combo), incoming, hole_guess(o.board), params,
                    w, int(width), int(depth), hold_ok, bool(o.rules.tspin_minis), float(noise),
                    int(seed), fx, fy, fr, fs, fh, fv, fn, plan, res, topen.ALLOW, topen.REQ, topen.IDS,
-                   topen.fresh(o), opp_eff)
+                   topen.fresh(o), opp_eff, pvt_on, gauge0, unready_inc, eta_plies, opp_puyo_h,
+                   opp_puyo_pend, att_mult)
     n = int(fn[0])
     moves = [TMove(bool(fh[i]), fx[i], fy[i], fr[i], fs[i]) for i in range(n)]
     pl = [TMove(bool(plan[d, 0]), plan[d, 1], plan[d, 2], plan[d, 3], plan[d, 4])

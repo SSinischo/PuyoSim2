@@ -12,9 +12,11 @@ from __future__ import annotations
 import numpy as np
 
 from ..core import njit, JIT
-from .rules import W, H, VIS, FULL, T, TS_NONE, TS_MINI, TS_FULL, CELLS
+from .rules import W, H, VIS, FULL, T, TS_NONE, TS_MINI, TS_FULL, CELLS, GAUGE_NUISANCE, GAUGE_MAX
 from .core import (movegen, lock, attack, add_garbage, spawn_state, heights, count_bits, is_empty, fits,
                    drop_y, MAX_PLACEMENTS, NSTATE)
+
+_GNUIS = np.array(GAUGE_NUISANCE, dtype=np.int32)
 
 # weight indices
 (W_HEIGHT, W_TOP_HALF, W_TOP_QUARTER, W_BUMP, W_BUMP_SQ, W_ROW_TRANS, W_CAVITY, W_CAVITY_SQ, W_OVERHANG,
@@ -370,7 +372,8 @@ def opener_mask(b, op_allow, op_req, op_id, opset, fresh, out):
 def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming, ghole, params, w, width,
                 depth, use_hold, minis, noise, seed,
                 first_x, first_y, first_r, first_s, first_h, first_val, first_n, plan, result,
-                op_allow, op_req, op_id, fresh0, opp_eff=0):
+                op_allow, op_req, op_id, fresh0, opp_eff=0,
+                pvt_on=0, gauge0=0, unready_inc=0, eta_plies=0, opp_puyo_h=0, opp_puyo_pend=0, att_mult=1.0):
     """Beam search over the known pieces. pieces[0] is the current piece, pieces[1:] the queue.
     incoming: ready garbage lines that rise after the first placement unless cancelled (hole column
     ghole). Fills the first-move arrays (every legal first move with the best value found under it),
@@ -407,6 +410,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     crem = np.zeros(width, np.int32)
     cgrise = np.zeros(width, np.int32)
     csent = np.zeros(width, np.int32)
+    cgauge = np.zeros(width, np.int32)
+    cunready = np.zeros(width, np.int32)
     cacc = np.zeros(width, np.float64)
     cfirst = np.zeros(width, np.int32)
     cpath = np.zeros((width, 16, 5), np.int32)
@@ -419,6 +424,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     crem[0] = incoming if incoming > 0 else 0
     cgrise[0] = 0
     csent[0] = 0
+    cgauge[0] = gauge0 if (pvt_on and gauge0 > 0) else 0
+    cunready[0] = unready_inc if (pvt_on and unready_inc > 0) else 0
     cacc[0] = 0.0
     cfirst[0] = -1
     # children (flat) - we keep only scores and parents, then rebuild the top ones
@@ -430,6 +437,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
     krem = np.zeros(maxc, np.int32)
     kgrise = np.zeros(maxc, np.int32)
     ksent = np.zeros(maxc, np.int32)
+    kgauge = np.zeros(maxc, np.int32)
+    kunready = np.zeros(maxc, np.int32)
     kacc = np.zeros(maxc, np.float64)
     kval = np.zeros(maxc, np.float64)
     kfirst = np.zeros(maxc, np.int32)
@@ -573,12 +582,20 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     # ready garbage rises after the placement (up to 7 lines per piece), minus what this one cancels;
                     # track unknown-hole rise as height offset `ngrise` rather than fabricating a fake hole column
                     nrem = crem[ni]
+                    nunready = cunready[ni]
                     ngrise = cgrise[ni]
+                    ngauge = cgauge[ni]
+                    # against Puyo, unready chain garbage becomes ready once their chain resolves
+                    if pvt_on and nunready > 0 and d >= eta_plies:
+                        nrem += nunready
+                        nunready = 0
                     net_att = att if lines > 0 else 0
+                    used_cancel = 0
                     if nrem > 0:
                         cancel = nrem if net_att >= nrem else net_att
                         if cancel > 0:
                             rw += w[W_GARBAGE_CANCEL] * cancel
+                            used_cancel += cancel
                         net_att -= cancel
                         g = nrem - cancel
                         if g > 0:
@@ -590,8 +607,38 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                             nrem = g - rise
                         else:
                             nrem = 0
+                    # against Puyo, remaining attack also cancels unready incoming lines from their running chain
+                    if pvt_on and nunready > 0 and net_att > 0:
+                        cancel_u = nunready if net_att >= nunready else net_att
+                        rw += w[W_GARBAGE_CANCEL] * cancel_u
+                        used_cancel += cancel_u
+                        nunready -= cancel_u
+                        net_att -= cancel_u
+                    # against Puyo, clears charge a super-linear nuisance gauge released on the next non-clearing lock
+                    if pvt_on:
+                        if lines > 0:
+                            g_add = int(aout[1]) - used_cancel
+                            if g_add > 0:
+                                ng2 = ngauge + g_add
+                                if ng2 > GAUGE_MAX:
+                                    ng2 = GAUGE_MAX
+                                dnuis = (_GNUIS[ng2] - _GNUIS[ngauge]) * att_mult
+                                # value the actual marginal nuisance gained (naturally favours chaining clears
+                                # into high gauge and Tetrises/PCs over isolated single TSDs)
+                                rw += 26.0 * dnuis
+                                ngauge = ng2
+                        else:
+                            if ngauge > 0:
+                                nuis = _GNUIS[ngauge] * att_mult
+                                # release a lethal/crushing gauge promptly when Puyo is already near top
+                                if opp_puyo_h >= 8 and opp_puyo_pend + nuis >= 6 * max(1, 12 - opp_puyo_h):
+                                    if d == 0:
+                                        rw += 450.0
+                                    elif d == 1:
+                                        rw += 200.0
+                            ngauge = 0
                     nsent = csent[ni] + net_att
-                    # finish off a critically high opponent (height + pending >= 15) with immediate attack
+                    # finish off a critically high Tetris opponent (height + pending >= 15) with immediate attack
                     if opp_eff >= 15 and net_att > 0:
                         press = (opp_eff - 14) * 20.0
                         if press > 100.0:
@@ -622,7 +669,7 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                             if sy_eff < 0 or not fits(tmp, pieces[nq], 0, 4, sy_eff):
                                 dead = True
                     acc = cacc[ni] + rw
-                    val = acc + _eval_hs(tmp, ehs, w, tav, nrem, ngrise) + w[W_B2B] * nb2b
+                    val = acc + _eval_hs(tmp, ehs, w, tav, nrem + nunready, ngrise) + w[W_B2B] * nb2b
                     if noise > 0:
                         val += np.random.normal() * noise
                     if dead:
@@ -635,6 +682,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     krem[nk] = nrem
                     kgrise[nk] = ngrise
                     ksent[nk] = nsent
+                    kgauge[nk] = ngauge
+                    kunready[nk] = nunready
                     kacc[nk] = acc + (w[W_DEATH] if dead else 0.0)
                     kval[nk] = val
                     kpar[nk] = ni
@@ -690,6 +739,9 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
             hv = ((hv ^ (int(kq[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
             hv = ((hv ^ (int(krem[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
             hv = ((hv ^ (int(kgrise[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+            if pvt_on:
+                hv = ((hv ^ (int(kgauge[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
+                hv = ((hv ^ (int(kunready[c]) + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
             if hv == 0:
                 hv = 1
             slot = hv & (hsize - 1)
@@ -717,6 +769,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
             crem[n_new] = krem[c]
             cgrise[n_new] = kgrise[c]
             csent[n_new] = ksent[c]
+            cgauge[n_new] = kgauge[c]
+            cunready[n_new] = kunready[c]
             cacc[n_new] = kacc[c]
             cfirst[n_new] = kfirst[c]
             if op_on:

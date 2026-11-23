@@ -557,3 +557,22 @@ def test_beam_search_uses_b2b_weight_and_known_bag_piece():
     s = TetrisSearchAI("strong", seed=1).start(o)
     assert len(s.pieces) == 7 and s.pieces[-1] == 0 and s.depth == 7
 
+
+def test_tetris_vs_puyo_gauge_and_unready_incoming():
+    from chainbot.tetris.search import TetrisSearchAI, run_beam
+    m = Match(kinds=["tetris", "puyo"], seed=5)
+    assert m.advance() == 0
+    o = m.observe(0)
+    assert o.opp_kind == "puyo"
+    ai = TetrisSearchAI("strong", seed=1)
+    # Build a board with a ready single/double and verify gauge-aware beam runs cleanly with
+    # stored gauge and unready incoming chain lines from Puyo
+    o.gauge = 6
+    o.incoming = 4
+    o.opp_threat = 6
+    o.opp_eta = 90
+    o.opp_height = 10
+    moves, vals, plan, reached = run_beam(o, [o.piece] + list(o.queue), 5, 32, ai.w)
+    assert moves and reached == 5 and float(vals.max()) > -1e6
+
+
