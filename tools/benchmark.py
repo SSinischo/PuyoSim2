@@ -11,6 +11,8 @@ Examples (from the project folder):
   .venv\\Scripts\\python -m tools.benchmark --ladder            (every Puyo preset against the next one)
   .venv\\Scripts\\python -m tools.benchmark --tladder           (every Tetris level against the next one)
   .venv\\Scripts\\python -m tools.benchmark --first-chain search:strong --games 64
+  .venv\\Scripts\\python -m tools.benchmark --a search:max --b search:strong --games 32 --threads 8
+                                                              (8 threads per search, as in the app)
 """
 from __future__ import annotations
 
@@ -32,6 +34,18 @@ from chainbot.session import make_agent  # noqa: E402
 from chainbot.settings import spec_game  # noqa: E402
 
 TETRIS_LEVELS = ["beginner", "easy", "normal", "hard", "strong"]
+_THREADS = 1
+
+
+def _init_worker(threads):
+    search.THREADS = threads
+
+
+def _pool(workers=None):
+    """Process pool whose Puyo searches run their sampled futures on _THREADS threads each, as in the app.
+    By default, fills the machine: cpu_count // _THREADS games at once."""
+    n = workers or max(1, (os.cpu_count() or 1) // _THREADS)
+    return ProcessPoolExecutor(max_workers=n, initializer=_init_worker, initargs=(_THREADS,))
 
 
 def _warm():
@@ -95,7 +109,7 @@ def versus(spec_a, spec_b, games, colors=4, seed0=1000, quiet=False, workers=Non
     jobs = [(spec_a, spec_b, seed0 + g // 2, g % 2 == 1, colors, 60 * 60 * 12) for g in range(games)]
     wins = [0, 0, 0]
     tot = [dict(), dict()]
-    with ProcessPoolExecutor(max_workers=workers or os.cpu_count()) as ex:
+    with _pool(workers) as ex:
         for k, (w, frames, sides) in enumerate(ex.map(_game, jobs)):
             wins[w if w in (0, 1) else 2] += 1
             for i in (0, 1):
@@ -130,7 +144,7 @@ def _solo_game(args):
 
 def solo(spec, games, colors, seconds):
     t0 = time.time()
-    with ProcessPoolExecutor() as ex:
+    with _pool() as ex:
         res = list(ex.map(_solo_game, [(spec, 500 + g, colors, seconds) for g in range(games)]))
     n = max(1, games)
     for g, (p, th, mv) in enumerate(res):
@@ -180,7 +194,7 @@ def _first_chain(args):
 def first_chain(spec, games, colors):
     """How big the first main chain is, and which forms are on the board when it fires."""
     t0 = time.time()
-    with ProcessPoolExecutor() as ex:
+    with _pool() as ex:
         res = list(ex.map(_first_chain, [(spec, 900 + g, colors) for g in range(games)]))
     n = max(1, games)
     print(f"{spec}: first main chain {sum(r[0] for r in res) / n:.2f} links, {sum(r[1] for r in res) / n:,.0f} points, "
@@ -201,9 +215,14 @@ def main():
     ap.add_argument("--games", type=int, default=10)
     ap.add_argument("--seconds", type=int, default=180, help="game time per solo run")
     ap.add_argument("--colors", type=int, default=4)
-    ap.add_argument("--workers", type=int, default=None)
+    ap.add_argument("--workers", type=int, default=None, help="games at once (default: cores // threads)")
+    ap.add_argument("--threads", type=int, default=1,
+                    help="threads per Puyo search for its sampled futures, as in the app (which uses up to 8); "
+                         "thinking-time limits then cover as much search as in live play")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
+    global _THREADS
+    _THREADS = max(1, args.threads)
     _warm()
     if args.first_chain:
         first_chain(args.first_chain, args.games, args.colors)

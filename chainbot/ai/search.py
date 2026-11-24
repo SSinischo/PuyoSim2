@@ -280,9 +280,15 @@ def _load_nn_evaluator(bot_id: str):
         return None
 
 
+THREADS: int | None = None        # process-wide override of the futures thread count (benchmarks set this)
+
+
 def _default_threads() -> int:
     """Use worker threads in live/main-process play (beam_search/beam_resume are nogil=True),
-    but stay single-threaded inside ProcessPoolExecutor benchmark workers to avoid oversubscription."""
+    but stay single-threaded inside ProcessPoolExecutor benchmark workers to avoid oversubscription,
+    unless THREADS overrides it."""
+    if THREADS is not None:
+        return max(1, int(THREADS))
     if multiprocessing.current_process().name != "MainProcess":
         return 1
     return min(8, os.cpu_count() or 1)
@@ -291,7 +297,8 @@ def _default_threads() -> int:
 def _fut_pool() -> ThreadPoolExecutor:
     global _FUT_POOL
     if _FUT_POOL is None:
-        _FUT_POOL = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1), thread_name_prefix="puyo-fut")
+        n = max(min(8, os.cpu_count() or 1), THREADS or 1)
+        _FUT_POOL = ThreadPoolExecutor(max_workers=n, thread_name_prefix="puyo-fut")
     return _FUT_POOL
 
 

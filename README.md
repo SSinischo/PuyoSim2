@@ -297,7 +297,16 @@ Headless training without the app: `.venv\Scripts\python -m tools.train_cli --ne
 .venv\Scripts\python -m tools.benchmark --a bot:<id> --b search:easy --games 30
 .venv\Scripts\python -m tools.benchmark --ladder
 .venv\Scripts\python -m tools.benchmark --first-chain search:strong --games 64
+.venv\Scripts\python -m tools.benchmark --a search:max --b search:strong --games 32 --threads 8
 ```
+
+By default each benchmark game runs its Puyo searches on one thread so that every core plays a game.
+The app runs each search's sampled futures on up to 8 threads, so a preset whose single-threaded
+search outgrows its thinking-time limit plays weaker in a default benchmark than it does live.
+`--threads N` gives every search N threads, as in the app, and plays `cores // N` games at once.
+Threads do not change the decision itself (parallel and sequential futures give the same move); they only
+change how much search fits in the time limit. The falling-block search is single-threaded in
+the app too, so it is unaffected.
 
 `--first-chain` plays solo games in parallel up to the first main chain and reports its size and the
 forms on the board. It is a much sharper measure of building than win rate: the evaluation change
