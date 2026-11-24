@@ -90,6 +90,24 @@ All accepted changes were validated in paired head-to-head simulations (swapped 
 
 ---
 
+## Independent Sanity Check of the Afternoon Commits (`43d6d18`..`78e493c`)
+
+Paired, seat-swapped games on fresh seeds: HEAD agents vs `ea0815a` agents running inside the HEAD engine.
+Benchmark workers are single-threaded, so time-capped presets are measured pessimistically compared with live play.
+- Puyo `strong` **165–91 (64.5%, p<0.001)**, `aggressive` **80–48 (62.5%, p=0.005)**, `builder` 73–55 (57.0%),
+  `normal` 66–62 (unchanged preset, parity). `strong` vs start-of-day `217b6ef`: **85–43 (66.4%)**.
+- Puyo `max` with `futures=16` was a **regression: 64–96 (40%, p≈0.01)** over 160 games, both time-capped and uncapped.
+  With `futures=10` (keeping `width=112`): 48–48 (50%) on the same seeds, so `max` now uses `futures=10`.
+- Tetris `fourwide` **82–46 (64.1%, p=0.001)**. `strong` 128–128, `aggressive` 65–63, `hard` 66–62, `tspin`/`tetris`/
+  `openers`/`defensive`/`normal` all within noise. `pc` measured 21–43 on one 64-game run but 97–95 on 192 fresh
+  games (no significant change). `strong` vs `217b6ef`: 60–68 (neutral).
+- Cross-play, on identical seeds with the same `ea0815a` opponent: `tsearch:strong` vs Puyo Strong went from
+  64.1% to **74.2%**, `tsearch:fourwide` vs Puyo Strong from 42.2% to **73.4%**, and Puyo Strong vs `tsearch:strong`
+  from 29.7% to 33.6%.
+- `plan_path` hard-drop pass: fuzzed on 53,712 non-spin placements over random boards. Every path reaches its
+  target and no reachable target is lost; paths with a mid-path soft drop fell from 10,176 to 5,112.
+- Parallel futures: `beam_resume` only reads the shared frontier, and each future has its own `_Beam`, so they are thread-safe.
+
 ## Verification & Remaining Optional Next Steps
 
 - **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).

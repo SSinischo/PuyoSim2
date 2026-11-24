@@ -129,8 +129,9 @@ PRESETS = {p.key: p for p in [
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
            lookahead=3, width=72, depth=10, futures=12, think_ms=600, grow_ratio=1.04, crowd=68, verify=True,
            garbage_sim=True, tetris_defence=True),
+    # futures=16 measured 64-96 (40%) against the previous Max (96 wide, 10 futures); 10 futures restores parity
     Preset("max", "Maximum", "Widest and deepest search; slow.",
-           lookahead=3, width=112, depth=10, futures=16, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
+           lookahead=3, width=112, depth=10, futures=10, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
            garbage_sim=True, tetris_defence=True),
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
     # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
