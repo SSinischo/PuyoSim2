@@ -321,7 +321,19 @@ class TNeuralSession(Session):
             near = np.flatnonzero(score >= score.max() - margin)
             j = int(near[int(a.rng.integers(len(near)))]) if len(near) > 1 else int(np.argmax(score))
         book = None
-        if a.follow.on and a.temperature <= 0:
+        pattern = None
+        if a.builder == "fourwide" and a.temperature <= 0:
+            # a combo bot builds its 4-wide towers by the stacking rules (fourwide.py), then thinks
+            from . import fourwide
+            got = fourwide.build_move(o, a.mg)
+            if got is not None:
+                bm = got[0]
+                hit = [k for k, m in enumerate(c.moves) if (m.hold, m.x, m.y, m.rot) == (bm.hold, bm.x, bm.y, bm.rot)
+                       and not c.dead[k]]
+                if hit:
+                    j = hit[0]
+                    pattern = "4-wide build"
+        if a.follow.on and a.temperature <= 0 and pattern is None:
             # the opening book (openbook.py): the opener's next piece, when the field is on one
             book = a.follow.choose(o)
             if book is not None:
@@ -362,6 +374,9 @@ class TNeuralSession(Session):
 
         extra = dict(depth=1, cands=[dict(move=c.moves[k], words=move_label(o, c.moves[k]), prior=float(prior[k]),
                                           win=float((v[k] + 1) / 2), chain=0, fact=fact(k)) for k in order[:3]])
+        if pattern is not None:
+            extra.update(fast=True, pattern=pattern)
+            note = f"{pattern} (stacking rules); " + note
         if book is not None:
             extra.update(fast=True, book=True, opener=book.stage.title, opener_name=book.opener,
                          progress=(book.placed, book.total), target=book.target_cells())
@@ -404,6 +419,7 @@ class TNeuralAgent(Agent):
         from . import openbook
         self.follow = openbook.Follow("off", rng=self.rng)
         self.fast_delay_frames = max(2, self.delay_frames // 3)
+        self.builder = "fourwide" if self.fact_key == "fourwide" else ""
         net.eval()
 
     @property

@@ -13,6 +13,7 @@ from . import core as tc
 from . import search_core as sc
 from . import openers as topen
 from . import openbook as obook
+from . import fourwide
 from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
 from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES
 
@@ -122,6 +123,7 @@ class TPreset:
     book_names: tuple = ()    # its openers (empty = the classical ones of the Hard Drop wiki)
     fast_delay: int = -1      # reaction time for a placement it knows without searching (an opener's next
                               # piece, a 4-wide side): -1 = a third of delay
+    builder: str = ""         # a pattern it builds by rule before searching: "fourwide" (fourwide.py)
 
     def to_dict(self):
         return asdict(self)
@@ -146,7 +148,9 @@ PRESETS = {p.key: p for p in [
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
             "Tetrises.", width=128, depth=6, think_ms=300, delay=16, style="tetris"),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
-            "combos down it.", width=128, depth=6, think_ms=300, delay=16, style="fourwide"),
+            "combos down it: builds the two towers by the stacking rules at once, and searches when the combo "
+            "starts or garbage comes.", width=128, depth=6, think_ms=300, delay=16, style="fourwide",
+            builder="fourwide"),
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
             "clears (10 lines against Tetris), opening with the PC opener.", width=128, depth=6, think_ms=350,
             delay=16, style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
@@ -361,6 +365,13 @@ class TSearchSession(Session):
                 self.stage = 1
                 self.futures = 0
                 return False
+        if self.stage == 0 and self.p.builder == "fourwide":
+            got = fourwide.build_move(o, use_hold=bool(self.p.use_hold))
+            if got is not None:
+                self.decision = pattern_decision(self.ai, o, got[0], "4-wide build", self.params)
+                self.stage = 1
+                self.futures = 0
+                return False
         if self.stage == 0:
             # the queue alone
             moves, vals, plan, reached = self._run(self.pieces, self.depth, self.width,
@@ -487,6 +498,19 @@ def book_decision(ai, o, plan, params=None, pieces=None) -> TDecision:
     return TDecision(move=mv, intent=intent, lines=lines, spin=spin, attack=att, pc=pc, plan=list(plan.moves),
                      value=0.0, note="; ".join(bits), candidates=[(mv, 0.0, move_label(o, mv) + " (opener)")],
                      work=1, source=ai.name, extra=extra, piece=held_piece(o, mv.hold), chain=max(0, combo),
+                     garbage=att)
+
+
+def pattern_decision(ai, o, mv, what, params=None) -> TDecision:
+    """The decision for a placement a building rule gives (fourwide.py): no search."""
+    b, lines, spin, att, pc, b2b, combo = simulate(o, mv, params)
+    hs = np.zeros(W, np.int32)
+    tc.heights(b, hs)
+    note = (f"{what}: towers {max(int(v) for v in hs[:3])} and {max(int(v) for v in hs[7:])} rows, "
+            f"building to {fourwide.TARGET}")
+    return TDecision(move=mv, intent="build", lines=lines, spin=spin, attack=att, pc=pc, plan=[mv], value=0.0,
+                     note=note, candidates=[(mv, 0.0, move_label(o, mv) + f" ({what})")], work=1, source=ai.name,
+                     extra=dict(fast=True, pattern=what), piece=held_piece(o, mv.hold), chain=max(0, combo),
                      garbage=att)
 
 

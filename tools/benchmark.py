@@ -86,12 +86,16 @@ def _side_stats(p):
 
 
 def agent_for(spec, store, game):
-    """make_agent, plus an opener choice after '@' for Tetris AIs (tsearch:strong@none, tsearch:hard@TKI,
-    bot:<id>@any; see openbook.Follow)."""
-    base, _, opener = spec.partition("@")
+    """make_agent, plus options after '@' for Tetris AIs, comma-separated: an opener choice (tsearch:strong@none,
+    tsearch:hard@TKI, bot:<id>@any; see openbook.Follow) or "nobuild" (no rule-based 4-wide building)."""
+    from dataclasses import replace
+    base, _, opts = spec.partition("@")
     ag = make_agent(base, store, game=game)
-    if opener and hasattr(ag, "set_opener"):
-        ag.set_opener(opener)
+    for opt in filter(None, opts.split(",")):
+        if opt == "nobuild" and hasattr(ag, "preset"):
+            ag.preset = replace(ag.preset, builder="")
+        elif hasattr(ag, "set_opener"):
+            ag.set_opener(opt)
     return ag
 
 
