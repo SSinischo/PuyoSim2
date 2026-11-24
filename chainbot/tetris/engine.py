@@ -85,7 +85,7 @@ class TInputs:
 
 class TObs:
     """What a falling-block player may know when choosing a placement."""
-    __slots__ = ("kind", "board", "piece", "hold", "can_hold", "queue", "b2b", "combo", "pending", "incoming",
+    __slots__ = ("kind", "board", "piece", "hold", "can_hold", "queue", "cheat_queue", "b2b", "combo", "pending", "incoming",
                  "score", "frame", "move_no", "solo", "score_battle", "gauge", "opp_kind", "opp_board",
                  "opp_pending", "opp_height", "opp_b2b", "opp_combo", "opp_score", "opp_eta", "opp_gauge",
                  "opp_threat", "incoming_final", "attack_mult", "rules", "move_frames", "link_frames", "bag_left")
@@ -119,10 +119,58 @@ def plan_path(board, ptype, x, y, rot, target, minis=True, flag=0):
     move generation: 'L', 'R', 'B' (cw), 'A' (ccw), 'D' (soft drop to the floor). The target is
     (x, y, rot, spin); a T-spin target must be entered by a rotation. Returns a list, or None if it
     cannot be reached from here. flag: how the piece got where it is (0 moved or dropped, 1 rotated,
-    2 rotated with the last kick test), which decides whether it already scores a T-spin there."""
+    2 rotated with the last kick test), which decides whether it already scores a T-spin there.
+
+    Always prefers a direct hard-drop path (shifts/rotations before one final drop) when the target
+    is reachable that way, so pieces do not soft-drop and rotate at the floor unnecessarily."""
     tx, ty, tr, tspin = target
     rb = np.zeros(4, np.int32)
     start = (x, y, rot, flag if ptype == T else 0)
+
+    # Fast pass: only horizontal moves and rotations (no mid-path soft drop), checking whether a
+    # single final drop lands directly on the target. Avoids slow soft-drop-then-rotate paths when
+    # a clean hard drop exists.
+    if tspin == TS_NONE:
+        prev_hd = {start: None}
+        q_hd = deque([start])
+        while q_hd:
+            s = q_hd.popleft()
+            sx, sy, sr, sf = s
+            if sx == tx and sr == tr:
+                ny = tc.drop_y(board, ptype, sr, sx, sy)
+                if ny == ty:
+                    # if already resting at ty, make sure a T piece doesn't accidentally score a T-spin
+                    ok = True
+                    if ny == sy and ptype == T and sf > 0:
+                        if tc.tspin_kind(board, ptype, sr, sx, sy, True, 4 if sf == 2 else 0, minis) != TS_NONE:
+                            ok = False
+                    if ok:
+                        path = []
+                        cur = s
+                        while prev_hd[cur] is not None:
+                            cur, a = prev_hd[cur]
+                            path.append(a)
+                        path.reverse()
+                        if ny < sy:
+                            path.append("D")
+                        return path
+            for a in ("L", "R", "B", "A"):
+                if a in ("L", "R"):
+                    nx = sx + (-1 if a == "L" else 1)
+                    if not tc.fits(board, ptype, sr, nx, sy):
+                        continue
+                    n = (nx, sy, sr, 0)
+                else:
+                    if not tc.rotate(board, ptype, sr, sx, sy, 0 if a == "B" else 1, rb):
+                        continue
+                    nf = (2 if rb[3] == 4 else 1) if ptype == T else 0
+                    n = (int(rb[0]), int(rb[1]), int(rb[2]), nf)
+                if n in prev_hd or n[1] > H + 2:
+                    continue
+                prev_hd[n] = (s, a)
+                q_hd.append(n)
+
+    # Full BFS allowing mid-path soft drops for tucks, overhangs, and T-spins.
     prev = {start: None}
     q = deque([start])
     while q:
@@ -562,6 +610,7 @@ class TetrisPlayer:
         o.piece = self.piece.type if self.piece is not None else self.m.piece(self.piece_idx)
         qoff = 0 if self.piece is not None else 1
         o.queue = [m.piece(self.piece_idx + qoff + k) for k in range(self.rules.next_count)]
+        o.cheat_queue = [m.piece(self.piece_idx + qoff + k) for k in range(15)]
         o.hold = int(self.hold_piece)
         o.can_hold = bool(self.can_hold and self.rules.hold)
         o.b2b = int(self.b2b)

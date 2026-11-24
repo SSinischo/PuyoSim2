@@ -60,14 +60,15 @@ STYLES = {
                    wasted_t=-40, clear1=-200, clear2=-170, clear3=-120,
                    well_col0=90, well_col1=10, well_col2=0, well_col3=0, well_col4=0, well_col5=0, well_col6=0,
                    well_col7=0, well_col8=10, well_col9=90),
-    # centre 4-wide: stack the six outer columns tall (target 17, spawn-safe) while keeping the 4-wide
-    # centre well clear except for a 3-cell residual, then unleash a deep combo down it. T-spins and
-    # Tetrises stay lightly rewarded so it takes them when opportune without abandoning the combo tower.
-    "fourwide": dict(wide_well=680, wide_target=17, wide_col=3, wide_width=4, wide_inside=-340,
-                     combo_garbage=650, combo_keep=200, clear1=0, clear2=40, clear3=0, clear4=120,
-                     tspin1=20, tspin2=120, tspin3=180, perfect_clear=600, well_depth=0, tslot1=0, tslot2=0,
-                     tslot3=0, bumpiness=-6, bumpiness_sq=-2, height=-4, top_half=-20, top_quarter=-250,
-                     wasted_t=0, back_to_back=0, b2b_clear=0, row_transitions=-3, softdrop=-1, softdrop_base=-10),
+    # centre 4-wide: stack the six outer columns near the ceiling (target 19, spawn-safe) while keeping
+    # the 4-wide centre well clear except for a 3-cell residual, then unleash a deep combo when full or
+    # threatened by incoming garbage. T-spins and Tetrises stay lightly rewarded when opportune.
+    "fourwide": dict(wide_well=850, wide_target=19, wide_col=3, wide_width=4, wide_inside=-360,
+                     combo_garbage=650, combo_keep=240, garbage_cancel=180, clear1=0, clear2=40, clear3=0,
+                     clear4=120, tspin1=20, tspin2=120, tspin3=180, perfect_clear=600, well_depth=0,
+                     tslot1=0, tslot2=0, tslot3=0, bumpiness=-6, bumpiness_sq=-2, height=-4, top_half=-20,
+                     top_quarter=-250, wasted_t=0, back_to_back=0, b2b_clear=0, row_transitions=-3,
+                     softdrop=-1, softdrop_base=-10),
     "pc": dict(perfect_clear=6000, height=-90, top_half=-400, cavity=-320, overhang=-120, clear1=-40,
                clear2=-20, clear3=-20, clear4=200, well_depth=10, tslot2=60, tslot3=80),
     "aggressive": dict(attack=70, b2b_clear=150, clear1=-180, combo_garbage=220, combo_keep=60),

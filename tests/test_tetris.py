@@ -626,5 +626,25 @@ def test_fourwide_deep_stack_and_combo_momentum():
     assert sc._eval_hs(b10, hs, ws, 1, 0, 0, 4) > sc._eval_hs(b10, hs, ws, 1, 0, 0, 0)
 
 
+def test_plan_path_prefers_hard_drop_over_soft_drop_then_rotate():
+    """When a placement is reachable by rotating/shifting at the top and hard-dropping, plan_path
+    must not choose a mid-path soft drop followed by a floor rotation."""
+    from chainbot.tetris.engine import plan_path
+    b = tc.new_board()
+    # Target: I-piece vertical at col 0, resting on the floor (y=1, rot=1 or 3).
+    # Rotating at the top then shifting left and hard-dropping ends with 'D' only as the last action.
+    for ptype in range(7):
+        for x, y, r, s in placements(b, ptype):
+            if s != TS_NONE:
+                continue
+            sp = np.zeros(2, np.int32)
+            assert tc.spawn_state(b, ptype, sp)
+            path = plan_path(b, ptype, int(sp[0]), int(sp[1]), 0, (x, y, r, s))
+            assert path is not None
+            # On an empty board every placement is directly hard-droppable: 'D' must never appear mid-path
+            assert "D" not in path[:-1], (ptype, x, y, r, path)
+
+
+
 
 

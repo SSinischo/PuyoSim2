@@ -176,8 +176,8 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise, combo=0):
             v += w[W_TOP_HALF] * (ch - TOP_HALF)
         if ch > TOP_QUARTER:
             v += w[W_TOP_QUARTER] * (ch - TOP_QUARTER)
-        if eff_maxh > 18:
-            v += w[W_TOP_QUARTER] * (eff_maxh - 18)
+        if eff_maxh > 20:
+            v += w[W_TOP_QUARTER] * (eff_maxh - 20)
         eff = ch + incoming
     else:
         if eff_maxh > TOP_HALF:
