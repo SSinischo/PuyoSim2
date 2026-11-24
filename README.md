@@ -396,28 +396,56 @@ taken from the boards the community guides publish:
 `tools/build_tetris_openers.py` downloads and rebuilds the data. The pages that show an opener over garbage or in
 the middle of a game are left out.
 
-Each board is one stage of an opener. Its grey cells are what the earlier bags left, and they must already be on the
-field. Its coloured cells are what the stage may add. A board drawn with lines about to clear loses the T that
-clears them, so it shows the setup before the spin. Boards are mirrored. A board another board of the same opener
-covers is dropped, and so is a board that adds more than 44 cells at once. That leaves 590 templates.
+**The opening book** (`chainbot/tetris/openbook.py`, `openbook.json`). The AIs follow the openers the way a
+player does: they look at the bag, pick the opener it suits (and the side), put each piece where the opener puts
+it, hold the piece that cannot go in yet (often the T, until its slot is ready), and switch to another opener when
+the pieces come in a bad order. `tools/build_openbook.py` turns the boards into the book:
 
-A first-bag board counts only while nothing has been cleared yet. After that, only continuation boards count, and
-those require the earlier cells. In the search, every placement that keeps the field on one of an opener's boards
-earns the "opener" weight. So the AI builds whichever opener its first bags suit, follows that opener's
-continuations, and drops it as soon as garbage, a misdrop or an unsuitable bag takes the field off every board.
-The analysis note names the opener ("opener: TKI").
+- Each board is split into **slots**, the exact cells one piece of that letter fills. Grey cells are what the
+  earlier stages left. A board whose letters do not split into whole pieces is dropped, and so are the step-by-step
+  drawings of a bigger board and the boards that cannot be built.
+- **Buildable** means some order places every piece resting where it is drawn and reachable from the spawn with
+  the game's own movement. Rows clear as they fill, and the T of a T-spin goes in last, twisting in and clearing
+  every row it touches. Boards are mirrored. That leaves 354 stages (708 with mirrors) in 20 openers.
+- A stage **continues** into the stages of the same opener whose grey cells are exactly what it leaves.
+- Following the book is **stateless**. A field is on a stage when it is the stage's grey cells plus whole slots,
+  with the rows that filled already cleared. So AI players, hints and a human's own field all read the same way.
+- For the stages the field is on, a small search over the known pieces (current, hold, the queue, and the bag's
+  last piece once it is certain) finds the longest run of placements that each fill a slot, holding when that
+  helps. It counts on into the continuation and checks every placement against the real move generator. The
+  longest run picks the opener and the move; ties go to the opener it was already building, then to a random
+  preference drawn each game.
+- A book move needs no search (a few ms), so it is played with a shorter reaction time (a third of the level's).
 
-Hard, Strong and the T-spin specialist use all 21 openers. The Perfect-clear hunter uses PCO only. **Opener
-master** follows them hardest (weight 1,000 against 250). In the personality editor you can turn the openers off,
-choose any of them, or pin one opener, and set their strength.
+The default repertoire is the openers of the Hard Drop wiki's Opener page: TKI 3 (Fonzie, Flat Top, Castle
+Top), Ajanba TSD, DT Cannon (LS, JZ and TSZ bases), MKO, Pokemino's STD, Mr. T-Spin's STD, Hachispin,
+Albatross, Number One, Pelican, BT Cannon, C-Spin and PCO. Hummingbird's diagrams do not split into whole pieces,
+so it is not in the book. The four.lol extras (Gamushiro, New DT Cannon, Sailboat, SD PC, TT PC, Black Tea
+Cannon, Viper) are added by choosing "Any opener".
 
-Measured against the same level without openers (128 games): Strong 50.8% (at other strengths: 49.2% at 100,
-51.6% at 500), Hard 51.6%, T-spin specialist 53.9%. With 64 games: Perfect-clear hunter (PCO) 50%, Maximum 46.9%,
-so Maximum has none. Openers change how the AI opens rather than how strong it is, because Strong's own search
-already finds a T-spin double from the first bag. In 28 solo games with openers, Strong built a named opener every
-time and was still on a continuation board at piece 14 in 27. Without them it managed 18 and 12 games, mostly a
-TKI-like shape it reaches by chance. The openers it builds most are TKI, MKO, Albatross, DT Cannon and BT Cannon,
-the ones that suit the most bags.
+Who uses it: **Opener master** opens every game with an opener and follows it as far as the pieces allow. Hard,
+Strong and the T-spin specialist start one when every known piece of the first bag fits it, then keep going while
+the pieces fit. The Perfect-clear hunter plays PCO only. Neural bots use it when their "Play named openers" setting
+is on. When the book runs out (the opener is finished, garbage arrives, or a piece fits nowhere), the AI's own
+search plays on. The template weight below is still on in those levels' searches.
+
+**Choosing the opener.** On the Play page each Tetris seat has an opener box next to its game: "Bot's choice"
+(the AI's own), "No opener", "Any opener (+ four.lol)", or one opener. With one opener chosen, any Tetris AI in that
+seat builds it whenever the pieces allow. For a human seat the box sets the opener the hints follow. The field shows
+the opener being built and its progress ("TKI 3, Fonzie 4/7"). With hints and plan preview on, the opener's
+remaining slots are outlined faintly, so you can see the shape you are building. `tools/benchmark.py` takes the
+same choice after "@" (`tsearch:strong@none`, `tsearch:hard@TKI`).
+
+Solo games on the book alone (100 bags): every game built a named opener for at least 7 pieces (20 on average),
+with 58 T-spin doubles, 57 T-spin triples and 22 perfect clears among them. Measured (64 games each): Strong with
+the book against Strong without, 55%. Opener master, which opens with an opener every game, against Strong: 48%.
+Hard with the book against Hard without: 53%. Following openers costs no strength, and the AIs now open the way
+players do.
+
+The earlier approach is still in the search as the "opener" weight. Every placement that keeps the field inside one
+of 590 opener templates (each stage's allowed and required cells) earns it. It was style, not strength: Strong
+50.8% against itself without it (128 games), Hard 51.6%, T-spin specialist 53.9%. It let the AI wander between
+templates rather than follow one opener, which is why the book replaced it as the way openers are played.
 
 Neural bots can play the openers too, but it is off by default (the bot setting "Play named openers" turns it on).
 With the setting on, while its field is on an opener's board, a bot plays the move its teacher level's own search
@@ -436,6 +464,16 @@ this, so it stays off:
 Putting the opener term in the bots' facts lost for two reasons. Its rewards shift the value facts the networks
 learnt from, and the narrower fact search does worse with openers. A 600-game fine-tune on the new facts did not
 produce a version that passed the promotion gate. So the facts stay without the opener term.
+
+**4-wide building** (`chainbot/tetris/fourwide.py`). The 4-wide combo level builds its centre 4-wide by the
+stacking rules 4-wide players learn, without searching. First it makes a 3-cell residual in a bottom corner of the
+well, with its fourth cell on the tower beside it. Then it stacks the two 3-wide towers with hole-free placements,
+keeping both surfaces flat and friendly so every kind of piece keeps a clean place. It feeds the lower tower first
+and runs a small beam over the known pieces with hold, so the next pieces have clean places too. A build move takes
+about 1 ms and uses the short reaction time, so the towers go up at once (about 2.7 pieces/s against Strong's 1.9).
+The search plays as soon as the combo starts, garbage is coming, the towers reach 16 rows, or a piece has no clean
+place. Neural bots taught by 4-wide use the same builder. With the builder against without (64 games): 73%, with a
+best combo of 13.7 against 11.7. Against Strong: 38% (16% before the builder). Against Normal: 91% (32 games).
 
 Two copies of one AI do not mirror each other. Placements within 0.5% of the best value are equal and one is
 picked at random. Strong with this beat Strong without it 55% (128 games), and Normal scored 45% (128 games,
@@ -457,7 +495,8 @@ Measured (headless, 64 paired games: each piece sequence from both sides):
 | T-spin specialist vs Strong | 42% (before the time costs: 59% against the old Strong) |
 | Aggressive / Defensive vs Strong | 48% / 45% |
 | Perfect-clear hunter / Tetris stacker vs Strong | 41% / 33% (measured before the time costs) |
-| 4-wide vs Easy / Normal / Strong | 100% / 98% / 16%, combos of ~10 |
+| 4-wide vs Easy / Normal / Strong | 100% / 98% / 16%, combos of ~10 (before the rule-based builder) |
+| 4-wide with the builder vs Normal / Strong / without it | 91% (32) / 38% / 73%, best combo 13.7 |
 | 4-wide vs the previous 4-wide style | 48% (that one barely built a well: 25% against it before the build target) |
 | Tetris Hard vs Puyo Strong | 52% |
 | Tetris Normal vs Puyo Normal | 41% |
@@ -529,8 +568,8 @@ benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearc
 | `chainbot/session.py` | a running game without GUI: input, AI control, hints, undo, pause, recording |
 | `chainbot/ai/` | search AI, input controller, agent interface |
 | `chainbot/nn/` | neural bots and training |
-| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`) |
-| `tools/` | headless training, benchmarks, Tetris evaluation tuning, `build_tetris_openers.py` |
+| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`), the opening book (`openbook.py`, `openbook.json`), 4-wide building (`fourwide.py`) |
+| `tools/` | headless training, benchmarks, Tetris evaluation tuning, `build_tetris_openers.py`, `build_openbook.py` |
 | `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
 
@@ -562,10 +601,10 @@ the compiled kernel against its plain-Python form and the headless simulator aga
   played even against their previous selves (48%, 51% over 128 games). The search-preset table
   above was measured with the earlier, faster timing.
 - The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).
-- Tetris openers are boards, not move sequences. The AI is rewarded for staying on an opener's board but finds the
-  placements itself, and the 4-wide openings (Hard Drop draws them over a stack in grey) are not included. The 4-wide style now builds a real centre 4-wide (sides to 15 rows, then
-  combos of ~10) and beats Easy and Normal, but still loses to Strong (16%): garbage arriving during the build is
-  its weakness. The T-spin specialist credits triple setups only in a column open from above and recognises a
+- The opening book follows openers only from their drawn boards: when a piece fits no slot (and holding does not
+  help), the AI's search takes over and the opener is not resumed. The 4-wide openings are built by rule
+  (`fourwide.py`), not from the book. The 4-wide style still loses to Strong (38%): garbage arriving
+  during the build is its weakness. The T-spin specialist credits triple setups only in a column open from above and recognises a
   complete triple slot; crediting triple structures while they were built gave 1.2-1.5 triples a game but lost
   tempo (34-42% against the previous style). The lock delay and move-reset limit are the Guideline's, not measured.
 - Tetris against Puyo is decided by pace (see the Tetris section); the levels' reaction times were set from the

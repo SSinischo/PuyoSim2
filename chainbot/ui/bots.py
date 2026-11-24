@@ -723,10 +723,11 @@ class BotsPage(QWidget):
         self.search_opp = QCheckBox("Search-AI opponents")
         self.tetris_opp = QCheckBox("Tetris opponents")
         self.t_openers = QCheckBox("Play named openers")
-        self.t_openers.setToolTip("Tetris bots: while the field is on one of the named openers' boards (TKI, DT Cannon,\n"
-                                  "PCO, MKO, Albatross...), play the move its teacher's search picks for the opener.\n"
-                                  "Off by default: the bots measured a few points weaker with it (43.8% and 47.7%\n"
-                                  "against themselves without) - their own openings are slightly better.")
+        self.t_openers.setToolTip("Tetris bots: open with a named opener from the opening book (TKI, DT Cannon, PCO, MKO,\n"
+                                  "Albatross...) when the first bag suits one, placing each piece where the opener puts it,\n"
+                                  "then the network plays. The Play page's opener box overrides this for a seat.\n"
+                                  "Off by default (with the earlier template openers the bots measured 43.8% and 47.7%\n"
+                                  "against themselves without).")
         self.tetris_opp.setToolTip("Puyo bots: include Tetris search AIs among practice opponents (about 10% of the\n"
                                    "games) and in the first examples, so the bot learns to defend against\n"
                                    "fast, frequent small attacks.")

@@ -51,3 +51,20 @@ Still to do / ideas:
 3. Self-play promotions are slow (tests at 52-54% against a 55% gate): more test games or a lower gate.
 4. Openers for bots: train a bot from scratch with the Opener master teacher and opener facts (needs the
    value facts normalised without the opener credit). Tetris in switchlink.
+
+Sixth round (2026-11-24, from the user's testing: "the 4-wide bot thinks ~300 ms before every piece; the opener bot
+does not follow the classical openings"):
+- Opening book (chainbot/tetris/openbook.py, openbook.json from tools/build_openbook.py): openers as slots (exact
+  piece cells), validated buildable with the move generator, followed by a small search over the known pieces with
+  hold; stateless matching (field = X cells + whole slots, cleared rows allowed), so it transposes between openers
+  and works for hints. Follow modes: off / suited (Hard, Strong, T-spin, PC=PCO) / always (Opener master, or any
+  AI when the user picks an opener). Default repertoire = Hard Drop wiki openers (openbook.CLASSIC).
+- Book and 4-wide build moves carry extra["fast"]: AIController (and tools/benchmark.py) use fast_delay_frames
+  (a third of the level's delay) for them.
+- 4-wide builder (chainbot/tetris/fourwide.py): residual + clean 3-wide towers by stacking rules, beam over the
+  known pieces; the search plays once the combo starts / garbage comes / towers reach 16. Used by the 4-wide level
+  and combo bots (teacher fourwide).
+- UI: per-seat opener box (settings p1_opener / p2_opener), label on the field with the opener and progress,
+  faint outline of the remaining slots with hints + plan preview.
+- The working tree had uncommitted UI work from 2026-11-23 (themes, untimed ratios, popups); it was left
+  uncommitted, and this round's commits staged only its own hunks.

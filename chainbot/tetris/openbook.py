@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -187,13 +188,16 @@ class Placer:
         self.mg = tc.MoveGen()
         self.minis = minis
         self.cache = {}
+        self.lock = threading.Lock()          # the move generator's scratch buffers are per object
 
     def options(self, b: np.ndarray, p: int) -> dict:
         key = (b.tobytes(), p)
         got = self.cache.get(key)
         if got is None:
             got = {}
-            for x, y, rot, spin in self.mg.run(b, p, self.minis):
+            with self.lock:
+                found = self.mg.run(b, p, self.minis)
+            for x, y, rot, spin in found:
                 m = piece_mask(p, rot, x, y)
                 got.setdefault(m, []).append((x, y, rot, spin))
             if len(self.cache) > 20000:
