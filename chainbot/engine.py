@@ -129,7 +129,8 @@ class Inputs:
 
 class Obs:
     """What a player may know when choosing a move: both boards and the visible queues."""
-    __slots__ = ("board", "opp_board", "pairs", "opp_pairs", "pending", "pending_ready", "opp_pending",
+    __slots__ = ("board", "opp_board", "pairs", "opp_pairs", "cheat_pairs", "opp_cheat_pairs",
+                 "pending", "pending_ready", "opp_pending",
                  "score", "opp_score", "all_clear", "opp_all_clear", "frame", "target_points",
                  "opp_eta", "incoming_final", "colors", "solo", "move_no", "score_battle", "score_margin",
                  "fever",       # fever: Fever garbage rule (garbage waits while placements keep popping)
@@ -523,6 +524,8 @@ class Match:
         o.opp_tboard = opp.board.copy() if (opp is not None and opp.kind == "tetris") else None
         o.board = p.board.copy()
         o.pairs = [self.pair(p.pair_idx + i) for i in range(3)]
+        o.cheat_pairs = [self.pair(p.pair_idx + i) for i in range(12)]
+        o.opp_cheat_pairs = None
         o.pending_ready = p.pending
         o.pending = p.pending + p.incoming
         o.score = p.score
@@ -573,6 +576,7 @@ class Match:
             if opp.phase == PH_POP:
                 o.opp_board[opp.mark != 0] = 0
             o.opp_pairs = [self.pair(opp.pair_idx + i) for i in range(3)]
+            o.opp_cheat_pairs = [self.pair(opp.pair_idx + i) for i in range(12)]
             o.opp_pending = opp.pending + opp.incoming
             o.opp_score = opp.score
             o.opp_all_clear = opp.all_clear

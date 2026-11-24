@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections import deque
 
-from .engine import Match, PH_FALL
+from .engine import Match, PH_FALL, PH_POP, PH_DROP
 from .ai.search import SearchAI, PRESETS, find_trigger
 from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
@@ -59,6 +59,27 @@ def spec_label(spec: str, store=None) -> str:
     return "Search AI (Normal)"
 
 
+def _puyo_pop_origin(board, mark):
+    """Centroid (col, row) and blob color of the primary popping group (mark == 1)."""
+    counts = {}
+    coords = {}
+    w, h = board.shape
+    for x in range(w):
+        for y in range(h):
+            if mark[x, y] == 1:
+                c = int(board[x, y])
+                if 1 <= c <= 5:
+                    counts[c] = counts.get(c, 0) + 1
+                    coords.setdefault(c, []).append((x, y))
+    if not counts:
+        return None, None, None
+    primary = max(sorted(counts), key=lambda c: counts[c])
+    pts = coords[primary]
+    col = sum(x for x, _ in pts) / len(pts)
+    row = sum(y for _, y in pts) / len(pts)
+    return float(col), float(row), int(primary)
+
+
 class HumanInput:
     """Keyboard state -> per-frame inputs, with delayed auto-repeat for held left/right."""
 
@@ -106,6 +127,15 @@ class HumanInput:
         return manual
 
 
+def _parse_pop_moves(val):
+    if isinstance(val, str) and val.strip().lower() == "full":
+        return "full"
+    try:
+        return max(0.0, float(val))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 class GameSession:
     def __init__(self, settings, store=None, players=None, seed=None, kinds=None):
         """players: the specs of the players in seat order ("human", "search:<preset>",
@@ -132,6 +162,14 @@ class GameSession:
                            record_locks=True, kinds=kinds, trules=settings.trules(), ttiming=ttiming)
         self.human = specs.index(HUMAN) if HUMAN in specs else None
         self.untimed = bool(settings["untimed"]) and self.human is not None
+        try:
+            ratio = float(settings["untimed_ai_moves"])
+        except (KeyError, TypeError, ValueError):
+            ratio = 1.0
+        self.untimed_ai_moves = max(0.0, ratio)
+        self.untimed_pop_moves = _parse_pop_moves(settings["untimed_pop_moves"] if "untimed_pop_moves" in settings.d else 0.0)
+        self._untimed_ai_budget = 0.0
+        self._was_ai_busy = False
         self.specs = []
         self.ctrl = []
         self.names = []
@@ -183,7 +221,7 @@ class GameSession:
         self.log = deque(maxlen=400)
         self.analysis = [None] * n
         self.trigger = [None] * n
-        self.popups = [None] * n                  # (text, frame)
+        self.popups = [None] * n                  # popup dict (or legacy (text, frame)) per player
         self.finished = False
         self.result = ""
         self.replay_path = None
@@ -301,13 +339,44 @@ class GameSession:
             self.start_hint()
         self.auto_pending = True
 
+    def set_untimed_ai_moves(self, moves_per_user_move: float):
+        """Change how many moves the AI makes per user move in untimed mode."""
+        self.untimed_ai_moves = max(0.0, float(moves_per_user_move))
+
+    def set_untimed_pop_moves(self, val):
+        """Change how many extra moves the AI gets per human Puyo pop, or 'full' for full speed while popping."""
+        self.untimed_pop_moves = _parse_pop_moves(val)
+
+    def _human_popping(self) -> bool:
+        """True while the human is playing Puyo and their chain is popping/dropping in full-speed pop mode."""
+        if not self.untimed or self.human is None or self.untimed_pop_moves != "full":
+            return False
+        hp = self.match.players[self.human]
+        return hp.kind == "puyo" and hp.phase in (PH_POP, PH_DROP)
+
+    def _ai_busy(self) -> bool:
+        """In untimed mode, True while any AI opponent still has moves or animations/spawns to finish."""
+        if not self.untimed:
+            return False
+        m = self.match
+        for c in self.ctrl:
+            if c is None:
+                continue
+            p = m.players[c.idx]
+            if p.alive and (p.phase != PH_FALL or self._untimed_ai_budget >= 1.0 - 1e-9):
+                return True
+        return False
+
     def undo(self):
         """Go back to the start of the previous human turn (both boards are restored)."""
         if not self.undo_stack:
             return False
         if len(self.undo_stack) >= 2:
             self.undo_stack.pop()
-        self.match = copy.deepcopy(self.undo_stack[-1])
+        snap_match, snap_budget = self.undo_stack[-1]
+        self.match = copy.deepcopy(snap_match)
+        self._untimed_ai_budget = snap_budget
+        self._was_ai_busy = False
         for c in self.ctrl:
             if c is not None:
                 c.reset()
@@ -345,13 +414,21 @@ class GameSession:
             self.keys.queue.clear()              # taps during the countdown don't carry into the game
             return True
         self.holding = False
+        human_popping = self._human_popping()
+        ai_can_move = (not self.untimed) or human_popping or (self._untimed_ai_budget >= 1.0 - 1e-9)
         for c in self.ctrl:
             if c is None:
+                continue
+            p = m.players[c.idx]
+            if self.untimed and not ai_can_move and p.phase == PH_FALL:
+                # AI has finished its allotted move(s) for this user turn: hold it still at spawn
+                p.gravity = False
+                p.inp.clear()
                 continue
             # an AI still thinking when its piece is about to be hemmed in keeps the piece hovering;
             # everything else (the human's side included) runs on, so the game never stutters
             hold = c.wants_hold(m)
-            m.players[c.idx].gravity = not hold
+            p.gravity = not hold
             self.holding = self.holding or hold
             c.update(m)
             if c.new_decision:
@@ -375,7 +452,14 @@ class GameSession:
                 else:
                     p.inp.clear()
                     self.auto.update(p)
-            if self.untimed and p.phase == PH_FALL and not (p.inp.down or p.inp.hard):
+            ai_busy = self._ai_busy()
+            if self.untimed and self._was_ai_busy and not ai_busy and p.phase == PH_FALL:
+                if self.undo_stack and self.undo_stack[-1][0].players[h].moves == p.moves:
+                    self.undo_stack[-1] = (copy.deepcopy(m), self._untimed_ai_budget)
+                if self.s["hints"] and not self.auto_pending and self.auto.target is None:
+                    self.start_hint()
+            self._was_ai_busy = ai_busy
+            if self.untimed and not ai_busy and p.phase == PH_FALL and not (p.inp.down or p.inp.hard):
                 # (falling blocks: soft drop still moves the piece; hard drop locks it)
                 m.idle_inputs(h)                 # the clock stands still while the human thinks
                 return True
@@ -418,6 +502,13 @@ class GameSession:
         human_spawn = False
         for frame, idx, kind, data in events:
             if kind == "lock":
+                if self.untimed and self.human is not None:
+                    if idx == self.human:
+                        self._untimed_ai_budget += self.untimed_ai_moves
+                    else:
+                        self._untimed_ai_budget = max(0.0, self._untimed_ai_budget - 1.0)
+                        if self._untimed_ai_budget < 1e-9:
+                            self._untimed_ai_budget = 0.0
                 c = self.ctrl[idx]
                 if m.players[idx].kind == "tetris":
                     mv, obs = data
@@ -429,7 +520,14 @@ class GameSession:
                 from .tetris.engine import describe_clear
                 text = describe_clear(data)
                 if data.get("lines") or data.get("spin"):
-                    self.popups[idx] = (text.upper(), frame)
+                    self.popups[idx] = {
+                        "lines": int(data.get("lines", 0)),
+                        "spin": int(data.get("spin", 0)),
+                        "b2b": bool(data.get("b2b", False)),
+                        "combo": int(data.get("combo", -1)),
+                        "pc": bool(data.get("pc", False)),
+                        "frame": frame,
+                    }
                     lvl = 1 if (data.get("attack", 0) >= 2 or data.get("pc") or data.get("spin")) else 2
                     self._log(idx, lvl, text + (f": {data['attack']} line{'s' if data['attack'] != 1 else ''} "
                                                  "of attack" if data.get("attack") else ""))
@@ -441,7 +539,17 @@ class GameSession:
                     self._log(idx, 1, f"topped out ({data})")
             elif kind == "chain":
                 n, score = data
-                self.popups[idx] = (f"{n}-chain!" if n > 1 else "pop", frame)
+                col, row, color = _puyo_pop_origin(m.players[idx].board, m.players[idx].mark)
+                self.popups[idx] = {
+                    "text": f"{n}-chain!" if n > 1 else "1-chain",
+                    "frame": frame,
+                    "chain": n,
+                    "col": col,
+                    "row": row,
+                    "color": color,
+                }
+                if self.untimed and idx == self.human and isinstance(self.untimed_pop_moves, (int, float)):
+                    self._untimed_ai_budget += float(self.untimed_pop_moves)
             elif kind == "chain_end":
                 n, score, sent = data
                 self._log(idx, 1, f"{n}-chain finished: {score:,} pts, {sent} garbage generated")
@@ -449,7 +557,7 @@ class GameSession:
                 unit = " line" + ("s" if data != 1 else "") if m.players[idx].kind == "tetris" else ""
                 self._log(idx, 1, f"{data}{unit} garbage {'rises' if unit else 'falls'}")
             elif kind == "all_clear":
-                self.popups[idx] = ("ALL CLEAR", frame)
+                self.popups[idx] = {"text": "ALL CLEAR", "frame": frame, "col": None, "row": None, "color": None}
                 self._log(idx, 1, "all clear")
             elif kind == "spawn":
                 try:
@@ -462,7 +570,7 @@ class GameSession:
             elif kind == "over":
                 self._finish()
         if human_spawn and not m.over:
-            self.undo_stack.append(copy.deepcopy(m))
+            self.undo_stack.append((copy.deepcopy(m), self._untimed_ai_budget))
             self.auto.clear()
             if self.s["hints"] or self.auto_pending:
                 self.start_hint()

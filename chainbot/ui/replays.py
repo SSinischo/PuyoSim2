@@ -15,7 +15,8 @@ from ..tetris import core as tc
 from ..tetris.rules import W as TW, H as TH, CELLS, PIECE_NAMES
 from ..tetris.engine import describe_clear
 from . import theme
-from .board import FieldPainter, plan_cells, draw_next_queue, draw_header, draw_garbage_indicator, font
+from .board import (FieldPainter, plan_cells, draw_next_queue, draw_name_header,
+                    draw_score_footer, draw_garbage_indicator, font)
 from .tboard import TFieldPainter, SCALE, piece_preview
 
 
@@ -83,10 +84,11 @@ class ReplayView(QWidget):
         mv = d["moves"][self.k]
         n = len(d["players"])
         w, h = self.width(), self.height()
-        # the same header layout as the play screen: name and score, then the garbage tray
-        cell = max(12.0, min(w / (20.0 if n == 2 else 12.0), h / 16.4))
-        top = (h - 15.4 * cell) / 2 + 2.0 * cell
+        # header: wrapped name + garbage tray; score footer beneath the board
+        cell = max(12.0, min(w / (20.0 if n == 2 else 12.0), h / 17.0))
+        top = (h - 16.4 * cell) / 2 + 2.2 * cell
         fw = 6 * cell
+        score_y = max(top + H * cell + 9.0, top + (H + 0.24) * cell)
         # HOLD is always at a field's upper left, NEXT at its upper right
         total = 19.6 * cell if n == 2 else 11.4 * cell
         left = (w - total) / 2 + 2.0 * cell
@@ -107,7 +109,7 @@ class ReplayView(QWidget):
         pend = {mover: mv["pd"], 1 - mover: mv["op"]}
         for i in range(n):
             if game_of(d, i) == "tetris":
-                self._paint_tetris(p, d, mv, i, mover, boards.get(i), xs[i], top, cell, fw, scores, pend)
+                self._paint_tetris(p, d, mv, i, mover, boards.get(i), xs[i], top, cell, fw, scores, pend, score_y)
                 continue
             if i not in boards:
                 continue
@@ -115,10 +117,10 @@ class ReplayView(QWidget):
             fp.background()
             fp.cells(boards[i])
             pl = d["players"][i]
-            draw_header(p, xs[i], top - 1.85 * cell, fw, cell, pl.get("name", "?"), scores.get(i, 0),
-                        active=i == mover)
+            draw_name_header(p, xs[i], top - 2.05 * cell, fw, cell, pl.get("name", "?"), active=i == mover)
             if pend.get(i, 0):
                 draw_garbage_indicator(p, QRectF(xs[i], top - 1.0 * cell, fw, cell * 0.8), pend[i], 0, cell)
+            draw_score_footer(p, xs[i], score_y, fw, cell, scores.get(i, 0), active=i == mover)
             if i == mover:
                 mi = move_index(mv["x"], mv["r"])
                 pair = tuple(mv["q"][0])
@@ -131,15 +133,16 @@ class ReplayView(QWidget):
                 draw_next_queue(p, nx, top, cell, tuple(mv["q"][1]), tuple(mv["q"][2]), toward=1)
         p.end()
 
-    def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend):
+    def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend, score_y):
         fp = TFieldPainter(p, x0, top + cell, cell * SCALE)
         fp.background()
         if rows is not None:
             fp.cells(rows_colors(rows))
         pl = d["players"][i]
-        draw_header(p, x0, top - 1.85 * cell, fw, cell, pl.get("name", "?"), scores.get(i, 0), active=i == mover)
+        draw_name_header(p, x0, top - 2.05 * cell, fw, cell, pl.get("name", "?"), active=i == mover)
         if pend.get(i, 0):
             draw_garbage_indicator(p, QRectF(x0, top - 1.0 * cell, fw, cell * 0.8), pend[i], 0, cell)
+        draw_score_footer(p, x0, score_y, fw, cell, scores.get(i, 0), active=i == mover)
         if i != mover or mv.get("k") != "t":
             return
         hold, x, y, rot, spin = mv["m"]

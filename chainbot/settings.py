@@ -54,6 +54,8 @@ DEFAULTS = {
     "seed": "",                       # blank = random
     "speed": 1.0,                     # game speed multiplier
     "untimed": False,                 # no gravity for the human; the game waits
+    "untimed_ai_moves": 1.0,          # AI moves per user move in untimed mode (1.0 = 1:1, 2.0 = 1:2)
+    "untimed_pop_moves": 0.0,         # extra AI moves per human Puyo pop, or "full" for full speed while popping
     "hints": True,
     "hint_source": "search:strong",
     "hint_plan": True,                # preview the following placements too
@@ -70,8 +72,36 @@ DEFAULTS = {
 }
 
 SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0, 16.0]
+# (ai_moves_per_user_move, short "you:AI" tag, label) for untimed play
+UNTIMED_RATIOS = [
+    (0.25, "4:1", "4:1  (1 AI / 4 moves)"),
+    (0.5,  "2:1", "2:1  (1 AI / 2 moves)"),
+    (1.0,  "1:1", "1:1  (1 AI / move)"),
+    (1.5,  "2:3", "2:3  (3 AI / 2 moves)"),
+    (2.0,  "1:2", "1:2  (2 AI / move)"),
+    (3.0,  "1:3", "1:3  (3 AI / move)"),
+    (4.0,  "1:4", "1:4  (4 AI / move)"),
+]
+# (value, label) — AI moves allowed while the human's puyos are popping in untimed mode
+UNTIMED_POP_MODES = [
+    (0.0,    "None (0 / pop)"),
+    (0.5,    "0.5 / pop"),
+    (1.0,    "1 / pop"),
+    (1.5,    "1.5 / pop"),
+    (2.0,    "2 / pop"),
+    (3.0,    "3 / pop"),
+    ("full", "Full speed while popping"),
+]
 FALLBACK_AI = "search:normal"
 FALLBACK_TETRIS_AI = "tsearch:normal"
+
+
+def untimed_ratio_tag(val: float) -> str:
+    """Short 'you:AI' tag for an untimed AI-moves-per-user-move value, e.g. 1.0 -> '1:1', 2.0 -> '1:2'."""
+    for v, tag, _ in UNTIMED_RATIOS:
+        if abs(float(val) - v) < 1e-6:
+            return tag
+    return f"1:{float(val):g}"
 
 
 def spec_game(spec: str, store=None) -> str | None:

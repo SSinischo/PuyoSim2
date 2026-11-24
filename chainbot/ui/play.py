@@ -1,8 +1,8 @@
 """The play screen: the boards, game controls, training aids, analysis and the decision log."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, QElapsedTimer, QRectF
-from PySide6.QtGui import QPainter, QColor
+from PySide6.QtCore import Qt, QTimer, QElapsedTimer, QRectF, QPointF
+from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QLinearGradient
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QPushButton, QCheckBox,
                                QLabel, QPlainTextEdit, QGridLayout, QSizePolicy, QTextEdit, QFrame, QScrollArea)
 
@@ -11,14 +11,15 @@ from ..ai import personality
 from ..engine import PH_FALL
 from ..rules import H, VIS
 from ..session import GameSession
-from ..settings import (SPEEDS, PLAY_ACTIONS, DEFAULTS, HUMAN, NOBODY, GAMES, GAME_LABELS, seats, fix_seats,
-                        spec_game, fallback_ai)
+from ..settings import (SPEEDS, UNTIMED_RATIOS, UNTIMED_POP_MODES, untimed_ratio_tag, PLAY_ACTIONS, DEFAULTS,
+                        HUMAN, NOBODY, GAMES, GAME_LABELS, seats, fix_seats, spec_game, fallback_ai)
 from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, move_label
 from ..tetris import tpersonality
 from ..tetris import openbook
 from .tboard import draw_tetris_player, draw_tetris_side, draw_gauge, tplan_cells, tetris_stats_line
 from . import theme
-from .board import draw_player, draw_next_queue, draw_garbage_indicator, draw_header, plan_cells, font
+from .board import (draw_player, draw_next_queue, draw_garbage_indicator,
+                    draw_name_header, draw_score_footer, plan_cells, font)
 from .controls import build_keymap, normalize, display_name
 from .insight import BotInsight
 from .stats import stats_html
@@ -32,15 +33,17 @@ field as garbage lines, converted as in Puyo Puyo Tetris 2. Only one seat can be
 if you pick a combination that cannot be played, the other seat changes and says so.</p>
 <p>Falling blocks: hold with C or Shift, hard drop with Space, rotate with Up/X and Z.</p>
 <p><b>Speed</b> scales the whole game. <b>Untimed</b> stops your pieces from falling on their own, so the game
-waits for you (it starts a new game).</p>
+waits for you (it starts a new game). <b>Turn ratio</b> sets how many pieces the AI places per piece you place in
+untimed mode (e.g. 1:1 for Puyo vs Puyo or Tetris vs Tetris, 1:2 for Puyo vs Tetris). <b>On pop</b> sets how many
+extra moves the AI gets per Puyo chain pop, or lets it build at full speed while your puyos are popping.</p>
 <p><b>Pause</b>, then <b>Step</b> to advance one move at a time. <b>Undo</b> takes back your last placement
 (games with a human only). Every key can be changed in Controls.</p>
 """
 
 AIDS_HELP = """
-<p><b>Hints</b> show where the chosen AI would place your current pair, as a dashed outline. The suggestion keeps
-improving for a few seconds (Settings: "Hints keep improving for").</p>
-<p><b>Plan preview</b> also shows the AI's planned follow-up placements, numbered in order.</p>
+<p><b>Hints</b> show where the AI would place the current piece as a dashed outline — for you (from the chosen
+hint AI, which keeps improving for a few seconds) and for any bot playing in the match.</p>
+<p><b>Plan preview</b> also shows the AI's planned follow-up placements, numbered in order, for both you and bots.</p>
 <p><b>Chain trigger view</b> outlines the chain that is ready in your field and the blobs it still needs (marked
 +). The line under the field gives the chain length, its score, the blobs it needs and how many of the equally
 likely next pairs would fire it.</p>
@@ -77,14 +80,18 @@ their fastest round) and sent about 0.2-0.35 lines per piece.</p>
 """
 
 
-def player_choices(store, game="puyo"):
+def player_choices(store, game="puyo", include_cheat=True):
     """[(spec, label)] for every AI of a game that can be chosen as a player or hint source."""
     if game == "tetris":
-        out = [(f"tsearch:{k}", f"Tetris AI - {TPRESETS[k].label}") for k in TPRESET_ORDER]
-        out += [(f"tcustom:{p.id}", f"Custom Tetris AI - {p.name}") for p in tpersonality.load_all()]
+        out = [(f"tsearch:{k}", f"Tetris AI - {TPRESETS[k].label}") for k in TPRESET_ORDER
+               if include_cheat or not TPRESETS[k].cheat]
+        out += [(f"tcustom:{p.id}", f"Custom Tetris AI - {p.name}") for p in tpersonality.load_all()
+                if include_cheat or not TPRESETS.get(p.base, TPRESETS["normal"]).cheat]
     else:
-        out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER]
-        out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()]
+        out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER
+               if include_cheat or not PRESETS[k].cheat]
+        out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()
+                if include_cheat or not PRESETS.get(p.base, PRESETS["normal"]).cheat]
     if store is not None:
         for meta in store.list():
             if meta.get("game", "puyo") == game:
@@ -128,48 +135,88 @@ class GameView(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), theme.BG)
+        w, h = self.width(), self.height()
+        bg = QRadialGradient(w * 0.5, h * 0.42, max(w, h) * 0.72)
+        bg.setColorAt(0.0, QColor("#151c29"))
+        bg.setColorAt(1.0, theme.BG)
+        p.fillRect(self.rect(), bg)
         s = self.page.session
         if s is None:
+            p.end()
             return
         m = s.match
         n = len(m.players)
-        w, h = self.width(), self.height()
-        units_w = 23.0 if n == 2 else 14.0
-        # vertical budget in cells: 2.6 header, 13 field (hidden row + 12), 0.7 trigger line, 1.0 result
-        cell = max(12.0, min(w / units_w, h / 17.7))
-        top = (h - 17.3 * cell) / 2 + 2.6 * cell          # y of the hidden-row strip
-        field_w = 6 * cell
-        # every field has HOLD to its upper left and NEXT to its upper right, whichever side it is on
-        has_t = any(pl.kind == "tetris" for pl in m.players)
-        lead = 2.4 * cell if has_t else 0.3 * cell
-        trail = 2.8 * cell
-        span = lead + field_w + trail
+        # compute exact horizontal footprint in cell units so no elements ever overlap
         if n == 2:
-            total = 2 * span + 0.4 * cell
-            left = (w - total) / 2
-            xs = [left + lead, left + span + 0.4 * cell + lead]
-            next_x = [x + field_w + 0.9 * cell for x in xs]
-            # the clock and rule lines sit centred between the two NEXT columns, below them
-            info = QRectF(w / 2 - 2.2 * cell, 0, 4.4 * cell, 0)
-            info_align = Qt.AlignHCenter
+            t0 = m.players[0].kind == "tetris"
+            t1 = m.players[1].kind == "tetris"
+            outer_l = 2.45 if t0 else 0.4
+            outer_r = 2.45 if t1 else 0.4
+            center_bay = 5.4 if (t0 and t1) else (5.0 if (t0 or t1) else 4.6)
+            total_u = outer_l + 6.0 + center_bay + 6.0 + outer_r
+            units_w = total_u + 0.8
         else:
-            total = span + 2.0 * cell                         # HOLD column, field, NEXT column and a side column
-            left = (w - total) / 2
-            xs = [left + lead]
-            next_x = [xs[0] + field_w + 0.9 * cell]
-            info = QRectF(next_x[0] - 0.2 * cell, 0, left + total - (next_x[0] - 0.2 * cell), 0)
-            info_align = Qt.AlignLeft
+            t0 = m.players[0].kind == "tetris"
+            outer_l = 2.45 if t0 else 0.4
+            outer_r = 3.2 if t0 else 3.4
+            total_u = outer_l + 6.0 + outer_r
+            units_w = total_u + 0.8
+
+        # vertical budget in cells: 3.15 header (wrapped name + 2-line AI status + garbage),
+        # 13 field (hidden row + 12), 1.08 score footer, 0.85 trigger/stats, optional 1.20 score battle bar, 0.80 result
+        show_sb = bool(m.rules.score_battle and n == 2)
+        v_units = 20.4 if show_sb else 19.2
+        header_u = 3.15
+        cell = max(11.0, min(w / units_w, h / v_units))
+        top = (h - (v_units - 0.4) * cell) / 2 + header_u * cell          # y of the hidden-row strip
+        field_w = 6.0 * cell
+        left = (w - total_u * cell) / 2
+        score_y = max(top + H * cell + 9.0, top + (H + 0.24) * cell)
+        sub_y = score_y + 0.90 * cell
+
+        if n == 2:
+            x0 = left + outer_l * cell
+            x1 = x0 + field_w + center_bay * cell
+            xs = [x0, x1]
+            # P0 NEXT sits to P0's right; P1 Puyo NEXT sits to P1's inner-left (classic symmetric layout),
+            # while P1 Tetris has HOLD on its inner-left and NEXT on its outer-right.
+            nx0 = x0 + field_w + (0.60 if t0 else 0.65) * cell
+            nx1 = (x1 + field_w + 0.60 * cell) if t1 else (x1 - 1.65 * cell)
+            next_x = [nx0, nx1]
+            next_toward = [1, 1 if t1 else -1]
+            # center HUD sits strictly inside the center bay, padded away from both fields and gauges
+            info = QRectF(x0 + field_w + 0.45 * cell, 0, (center_bay - 0.90) * cell, 0)
+            info_y = top + (8.5 if t0 else 6.5) * cell
+        else:
+            x0 = left + outer_l * cell
+            xs = [x0]
+            nx0 = x0 + field_w + (0.60 if t0 else 0.75) * cell
+            next_x = [nx0]
+            next_toward = [1]
+            info_left = x0 + field_w + 0.45 * cell
+            info = QRectF(info_left, 0, (outer_r - 0.55) * cell, 0)
+            info_y = top + (8.5 if t0 else 6.5) * cell
+
+        sb_leader = None
+        if show_sb:
+            diff = m.players[0].score - m.players[1].score
+            if diff > 0:
+                sb_leader = 0
+            elif diff < 0:
+                sb_leader = 1
+
         st = self.page.settings
         for i, pl in enumerate(m.players):
             x0 = xs[i]
+            score_accent = theme.ACCENT if sb_leader == i else None
             if pl.kind == "tetris":
-                self._paint_tetris(p, s, m, i, pl, x0, top, cell, field_w, next_x[i], n)
+                self._paint_tetris(p, s, m, i, pl, x0, top, cell, field_w, next_x[i], n,
+                                   score_y, sub_y, score_accent)
                 continue
             ghost = None
             trig = s.trigger[i] if st["trigger_view"] and pl.phase == PH_FALL else None
-            if i == s.human and st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
-                d = s.hint_decision()
+            if st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
+                d = s.hint_decision() if i == s.human else (s.ctrl[i].decision if s.ctrl[i] is not None else None)
                 if d is not None:
                     moves = d.plan if st["hint_plan"] and d.plan else [d.move]
                     if not moves or moves[0] != d.move:
@@ -186,41 +233,32 @@ class GameView(QWidget):
                     result = ("WIN", theme.GOOD) if m.winner == i else ("LOSE", theme.BAD)
             fp = draw_player(p, x0, top, cell, pl, m.frame, ghost=ghost, trigger=trig, popup=s.popups[i],
                              result=result)
-            # header: name and score, then the AI's intent (left) and the all-clear flag (right)
-            draw_header(p, x0, top - 2.45 * cell, field_w, cell, s.names[i], pl.score)
+            # header: wrapped player name, then 2-line aligned AI status, then garbage tray
+            draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
             d = s.analysis[i] if i != s.human else None
-            p.setFont(font(cell * 0.34, True))
-            line = QRectF(x0, top - 1.7 * cell, field_w, cell * 0.5)
-            room = field_w
-            if pl.all_clear:
-                ac = "ALL CLEAR" if d is not None else "ALL CLEAR BONUS"
-                p.setPen(theme.WARN)
-                p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, ac)
-                room -= p.fontMetrics().horizontalAdvance(ac) + cell * 0.3
-            if d is not None and room > cell:
-                p.setPen(theme.INTENT_COLOR.get(d.intent, theme.INK2))
-                p.drawText(QRectF(x0, line.top(), room, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                           p.fontMetrics().elidedText(d.summary(), Qt.ElideRight, int(room)))
-            draw_garbage_indicator(p, QRectF(x0, top - 1.1 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+            ac = ("ALL CLEAR" if d is not None else "ALL CLEAR BONUS") if pl.all_clear else ""
+            _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text=ac)
+            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+            # score footer directly beneath the board, then wrapped trigger info
+            draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
             if trig:
                 p.setPen(theme.INK2)
-                p.setFont(font(cell * 0.3))
+                p.setFont(font(cell * 0.28))
                 need = trig["need"]
                 text = f"{trig['chain']}-chain {trig['score']:,} pts - needs {need}"
                 if trig.get("pair_types"):
                     text += f" - {trig['outs']}/{trig['pair_types']} pairs"
-                p.drawText(QRectF(x0, top + (H + 0.15) * cell, field_w, cell * 0.6), Qt.AlignLeft | Qt.AlignVCenter,
-                           p.fontMetrics().elidedText(text, Qt.ElideRight, int(field_w)))
+                p.drawText(QRectF(x0, sub_y, field_w, cell * 0.85), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, text)
             # next pairs. pair_idx moves on as soon as a piece locks, but the queue only advances
             # once the following piece is actually in play (being steered in the field).
             k0 = pl.pair_idx + (1 if pl.phase == PH_FALL and pl.piece is not None else 0)
-            draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=1)
+            draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=next_toward[i])
             del fp
         cd = s.countdown_text()
         if cd is not None:
             text, prog = cd
             go = text == "GO!"
-            scale = 1.35 - 0.35 * min(1.0, prog * 4)          # each number lands big, then settles
+            scale = 1.3 - 0.3 * min(1.0, prog * 4)            # each number lands big, then settles
             alpha = 1.0 if prog < 0.7 else max(0.0, 1.0 - (prog - 0.7) / 0.3)
             for x0 in xs:
                 r = QRectF(x0, top + cell, field_w, VIS * cell)
@@ -228,46 +266,188 @@ class GameView(QWidget):
                     p.setPen(Qt.NoPen)
                     p.setBrush(QColor(0, 0, 0, 110))
                     p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), 8, 8)
-                p.setFont(font(cell * (1.8 if go else 3.2) * scale, True))
+                p.setFont(font(cell * (1.55 if go else 2.8) * scale, True))
                 p.setPen(QColor(0, 0, 0, int(150 * alpha)))
                 p.drawText(r.translated(3, 3), Qt.AlignCenter, text)
                 c = QColor(theme.GOOD if go else theme.WARN)
                 c.setAlphaF(alpha)
                 p.setPen(c)
                 p.drawText(r, Qt.AlignCenter, text)
-        # centre / side info
+        # centre / side HUD: clean match clock pill + active status badges only
         secs = m.frame // 60
-        lines = [f"{secs // 60}:{secs % 60:02d}"]
-        kinds = {pl.kind for pl in m.players}
-        if not m.rules.score_battle:
-            if "puyo" in kinds:
-                lines.append(f"{m.target_points()} pts / garbage")
-                if m.rules.fever_garbage:
-                    lines.append("fever garbage")
-            if kinds == {"puyo", "tetris"}:
-                lines.append(f"{m.trules.nuisance_per_line} nuisance = 1 line")
-        else:
-            lines.append(f"score battle +{m.rules.score_battle_margin:,}")
+        clock_text = f"{secs // 60}:{secs % 60:02d}"
+        pill_w = min(info.width(), 2.6 * cell)
+        pill_h = 0.92 * cell
+        pill_x = info.center().x() - pill_w / 2
+        clock_rect = QRectF(pill_x, info_y, pill_w, pill_h)
+        p.setPen(QPen(QColor("#283347"), max(1.0, cell * 0.04)))
+        p.setBrush(QColor("#121824"))
+        p.drawRoundedRect(clock_rect, pill_h * 0.35, pill_h * 0.35)
+        p.setPen(theme.INK)
+        p.setFont(font(cell * 0.54, True))
+        p.drawText(clock_rect, Qt.AlignCenter, clock_text)
+
+        badges = []
+        if m.rules.score_battle:
+            badges.append((f"+{m.rules.score_battle_margin:,}\nTO WIN", theme.ACCENT))
         if s.untimed:
-            lines.append("untimed")
+            tag = f"UNTIMED\n{untimed_ratio_tag(s.untimed_ai_moves)}" if len(m.players) == 2 else "UNTIMED"
+            badges.append((tag, theme.INK2))
         if s.paused:
-            lines.append("PAUSED")
-        # below the NEXT columns; a falling-block player's HOLD box sits where Puyo's column ends
-        y = top + (8.8 if "tetris" in kinds else 7.2) * cell
-        for k, text in enumerate(lines):
-            p.setPen(theme.INK if k == 0 else (theme.WARN if text in ("PAUSED",) else theme.INK2))
-            p.setFont(font(cell * (0.6 if k == 0 else 0.32), k == 0 or text == "PAUSED"))
-            p.drawText(QRectF(info.left(), y, info.width(), cell * 0.8), info_align | Qt.AlignVCenter,
-                       p.fontMetrics().elidedText(text, Qt.ElideRight, int(info.width())))
-            y += cell * (0.9 if k == 0 else 0.5)
+            badges.append(("PAUSED", theme.WARN))
+        y = clock_rect.bottom() + 0.25 * cell
+        for text, col in badges:
+            lines = text.count("\n") + 1
+            bh = (0.42 * lines + 0.20) * cell
+            br = QRectF(info.left(), y, info.width(), bh)
+            p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 110), 1.0))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), 26))
+            p.drawRoundedRect(br, cell * 0.22, cell * 0.22)
+            p.setPen(col)
+            p.setFont(font(cell * 0.28, True))
+            p.drawText(br.adjusted(4, 2, -4, -2), Qt.AlignCenter | Qt.TextWordWrap, text)
+            y += bh + 0.18 * cell
+        if show_sb:
+            sb_y = sub_y + 0.92 * cell
+            _draw_score_battle_bar(p, xs[0], sb_y, xs[1] + field_w - xs[0], cell, m, s.names)
+            result_y = sb_y + 1.24 * cell
+        else:
+            result_y = sub_y + 0.92 * cell
         if m.over:
             key = self.page.first_key("new_game")
             text = s.result + (f"   ·   {key} for a new game" if key else "")
             p.setPen(theme.INK)
-            p.setFont(font(cell * 0.5, True))
-            p.drawText(QRectF(0, top + (H + 0.8) * cell, w, cell * 0.8), Qt.AlignCenter,
-                       p.fontMetrics().elidedText(text, Qt.ElideRight, int(w - 16)))
+            p.setFont(font(cell * 0.46, True))
+            p.drawText(QRectF(8, result_y, w - 16, cell * 0.9), Qt.AlignCenter | Qt.TextWordWrap, text)
         p.end()
+
+
+def _fit_font(p: QPainter, texts, max_w: float, base_px: float, min_px: float = 8.0, gap: float = 0.0):
+    """Return a bold font sized at base_px, stepping down only if combined texts exceed max_w."""
+    px = max(min_px, base_px)
+    while px > min_px:
+        f = font(px, True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        total = sum(fm.horizontalAdvance(t) for t in texts if t) + (gap if sum(bool(t) for t in texts) > 1 else 0.0)
+        if total <= max_w:
+            return f
+        px -= 0.5
+    f = font(min_px, True)
+    p.setFont(f)
+    return f
+
+
+def _draw_ai_status(p: QPainter, x0, y, width, cell, d, flag_text=""):
+    """Two-line aligned AI status above the garbage tray so nothing is truncated or overlapping."""
+    row_h = cell * 0.44
+    r1 = QRectF(x0, y, width, row_h)
+    r2 = QRectF(x0, y + row_h, width, row_h)
+    gap = cell * 0.25
+
+    primary = ""
+    col = theme.INK2
+    if d is not None:
+        col = theme.INTENT_COLOR.get(d.intent, theme.INK2)
+        primary = d.intent.upper()
+        if getattr(d, "chain", 0):
+            primary += f"  {d.chain}-chain"
+        elif hasattr(d, "clear_text") and d.clear_text():
+            primary += f"  {d.clear_text()}"
+
+    if primary or flag_text:
+        _fit_font(p, (primary, flag_text), width, cell * 0.32, min_px=max(8.0, cell * 0.20), gap=gap)
+        if primary:
+            p.setPen(col)
+            p.drawText(r1, Qt.AlignLeft | Qt.AlignVCenter, primary)
+        if flag_text:
+            p.setPen(theme.WARN)
+            p.drawText(r1, Qt.AlignRight | Qt.AlignVCenter, flag_text)
+
+    if d is None:
+        return
+
+    left_val = f"{d.score:,} pts" if getattr(d, "score", 0) else ""
+    right_parts = []
+    if getattr(d, "garbage", 0):
+        right_parts.append(f"{d.garbage:,} garbage")
+    elif getattr(d, "attack", 0):
+        right_parts.append(f"{d.attack} line{'s' if d.attack != 1 else ''}")
+    if d.win is not None:
+        right_parts.append(f"win {d.win * 100:.0f}%")
+    right_val = " · ".join(right_parts)
+
+    if left_val or right_val:
+        _fit_font(p, (left_val, right_val), width, cell * 0.28, min_px=max(8.0, cell * 0.19), gap=gap)
+        p.setPen(col)
+        if left_val:
+            p.drawText(r2, Qt.AlignLeft | Qt.AlignVCenter, left_val)
+        if right_val:
+            p.drawText(r2, Qt.AlignRight | Qt.AlignVCenter, right_val)
+
+
+def _draw_score_battle_bar(p: QPainter, x_left, y, total_w, cell, m, names):
+    """Dynamic center-out tug-of-war bar showing who leads and by how much toward score_battle_margin."""
+    margin = max(1, m.rules.score_battle_margin)
+    diff = m.players[0].score - m.players[1].score
+    frac = min(1.0, abs(diff) / margin)
+    pct = int(round(frac * 100))
+
+    label_r = QRectF(x_left, y, total_w, cell * 0.56)
+    if diff > 0:
+        lead_text = f"◀  {names[0]} leads by +{diff:,} / {margin:,} pts ({pct}%)"
+        lead_col = theme.GOOD if frac >= 1.0 else (theme.WARN if frac >= 0.75 else theme.ACCENT)
+    elif diff < 0:
+        lead_text = f"{names[1]} leads by +{-diff:,} / {margin:,} pts ({pct}%)  ▶"
+        lead_col = theme.GOOD if frac >= 1.0 else (theme.WARN if frac >= 0.75 else theme.ACCENT)
+    else:
+        lead_text = f"TIED  ·  0 / {margin:,} pts to win"
+        lead_col = theme.INK2
+    _fit_font(p, (lead_text,), total_w, cell * 0.34, min_px=max(8.0, cell * 0.22))
+    p.setPen(lead_col)
+    p.drawText(label_r, Qt.AlignCenter, lead_text)
+
+    bar_h = cell * 0.50
+    bar = QRectF(x_left, y + cell * 0.60, total_w, bar_h)
+    rad = bar_h * 0.45
+    p.setPen(QPen(QColor("#2c374c"), max(1.0, cell * 0.035)))
+    p.setBrush(QColor("#111722"))
+    p.drawRoundedRect(bar, rad, rad)
+
+    cx = bar.center().x()
+    half_w = bar.width() / 2.0 - 2.0
+    fill_w = half_w * frac
+    if fill_w > 1.0:
+        if diff > 0:
+            fill_r = QRectF(cx - fill_w, bar.top() + 2.0, fill_w, bar_h - 4.0)
+            grad = QLinearGradient(fill_r.right(), fill_r.top(), fill_r.left(), fill_r.top())
+        else:
+            fill_r = QRectF(cx, bar.top() + 2.0, fill_w, bar_h - 4.0)
+            grad = QLinearGradient(fill_r.left(), fill_r.top(), fill_r.right(), fill_r.top())
+        grad.setColorAt(0.0, QColor(lead_col.red(), lead_col.green(), lead_col.blue(), 170))
+        grad.setColorAt(1.0, lead_col)
+        p.setPen(Qt.NoPen)
+        p.setBrush(grad)
+        p.drawRoundedRect(fill_r, rad * 0.7, rad * 0.7)
+
+    # subtle quarter ticks on each side for quick visual gauging
+    p.setPen(QPen(QColor(255, 255, 255, 40), 1.0))
+    for k in (0.25, 0.5, 0.75):
+        tx_l = cx - half_w * k
+        tx_r = cx + half_w * k
+        p.drawLine(QPointF(tx_l, bar.top() + 3), QPointF(tx_l, bar.bottom() - 3))
+        p.drawLine(QPointF(tx_r, bar.top() + 3), QPointF(tx_r, bar.bottom() - 3))
+
+    # center 0-point divider
+    p.setPen(QPen(theme.INK, max(1.5, cell * 0.05)))
+    p.drawLine(QPointF(cx, bar.top() - 2), QPointF(cx, bar.bottom() + 2))
+
+    # endpoint margin labels
+    p.setFont(font(cell * 0.25, True))
+    p.setPen(theme.INK2)
+    inset = bar.adjusted(cell * 0.24, 0, -cell * 0.24, 0)
+    p.drawText(inset, Qt.AlignLeft | Qt.AlignVCenter, f"+{margin:,}")
+    p.drawText(inset, Qt.AlignRight | Qt.AlignVCenter, f"+{margin:,}")
 
 
 def _result_for(m, i, n):
@@ -280,14 +460,14 @@ def _result_for(m, i, n):
     return ("WIN", theme.GOOD) if m.winner == i else ("LOSE", theme.BAD)
 
 
-def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
-    """One falling-block player: field, header, garbage tray, queue/hold and the attack gauge."""
+def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n, score_y, sub_y, score_accent=None):
+    """One falling-block player: field, header, garbage tray, queue/hold, bottom score and stats."""
     st = self.page.settings
     ghost = None
     target = None
     d = s.hint_decision() if i == s.human else (s.ctrl[i].decision if s.ctrl[i] is not None else None)
     ex = (getattr(d, "extra", None) or {}) if d is not None else {}
-    if i == s.human and st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
+    if st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
         if d is not None and hasattr(d, "move") and hasattr(d.move, "hold"):
             plan = d.plan if st["hint_plan"] and d.plan else [d.move]
             if not plan or plan[0] != d.move:
@@ -303,28 +483,19 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
         chip = pattern_text((getattr(last, "extra", None) or {}) if last is not None else {})
     draw_tetris_player(p, x0, top, cell, pl, m.frame, ghost=ghost, popup=s.popups[i], result=_result_for(m, i, n),
                        target=target, chip=chip)
-    draw_header(p, x0, top - 2.45 * cell, field_w, cell, s.names[i], pl.score)
+    draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
     d = s.analysis[i] if i != s.human else None
-    p.setFont(font(cell * 0.34, True))
-    line = QRectF(x0, top - 1.7 * cell, field_w, cell * 0.5)
-    room = field_w
-    if pl.b2b:
-        p.setPen(theme.WARN)
-        p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, "B2B")
-        room -= p.fontMetrics().horizontalAdvance("B2B") + cell * 0.3
-    if d is not None and room > cell:
-        p.setPen(theme.INTENT_COLOR.get(d.intent, theme.INK2))
-        p.drawText(QRectF(x0, line.top(), room, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                   p.fontMetrics().elidedText(d.summary(), Qt.ElideRight, int(room)))
-    draw_garbage_indicator(p, QRectF(x0, top - 1.1 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+    _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text="B2B" if pl.b2b else "")
+    draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+    draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
     p.setPen(theme.INK2)
-    p.setFont(font(cell * 0.3))
-    p.drawText(QRectF(x0, top + (H + 0.15) * cell, field_w, cell * 0.6), Qt.AlignLeft | Qt.AlignVCenter,
-               p.fontMetrics().elidedText(tetris_stats_line(pl), Qt.ElideRight, int(field_w)))
+    p.setFont(font(cell * 0.28))
+    p.drawText(QRectF(x0, sub_y, field_w, cell * 0.85), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
+               tetris_stats_line(pl))
     draw_tetris_side(p, nx, x0 - 2.35 * cell, top, cell, pl)
     opp = m.opponent(pl)
     if opp is not None and opp.kind == "puyo" and pl.gauge > 0:
-        gx = x0 + field_w + 0.1 * cell if i == 0 else x0 - 0.26 * cell
+        gx = x0 + field_w + 0.22 * cell if i == 0 else x0 - 0.38 * cell
         draw_gauge(p, gx, top, cell, int(pl.gauge))
 
 
@@ -357,7 +528,8 @@ class PlayPage(QWidget):
         # the side panel scrolls when the window is short, so its controls never overlap
         side = QWidget()
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(0, 0, 8, 8)
+        sv.setContentsMargins(6, 6, 10, 10)
+        sv.setSpacing(6)
         side_scroll = QScrollArea()
         side_scroll.setWidget(side)
         side_scroll.setWidgetResizable(True)
@@ -403,6 +575,18 @@ class PlayPage(QWidget):
         self.untimed = QCheckBox("Untimed")
         self.untimed.setToolTip("Your pieces do not fall on their own: the game waits for you.\n"
                                 "Changing it starts a new game.")
+        self.untimed_ratio_lbl = QLabel("Turn ratio")
+        self.untimed_ratio = QComboBox()
+        for val, _, label in UNTIMED_RATIOS:
+            self.untimed_ratio.addItem(label, val)
+        self.untimed_ratio.setToolTip("You : AI pieces per turn in untimed mode.\n"
+                                      "1:1 for Puyo vs Puyo or Tetris vs Tetris; try 1:2 for Puyo vs Tetris.")
+        self.untimed_pop_lbl = QLabel("On pop")
+        self.untimed_pop = QComboBox()
+        for val, label in UNTIMED_POP_MODES:
+            self.untimed_pop.addItem(label, val)
+        self.untimed_pop.setToolTip("Extra AI moves per Puyo chain pop in untimed mode,\n"
+                                    "or let the AI build at full speed while your puyos are popping.")
         self.btn_new = QPushButton("New game  (F2)")
         self.btn_new.setProperty("primary", True)
         self.btn_pause = QPushButton("Pause  (P)")
@@ -423,10 +607,14 @@ class PlayPage(QWidget):
         gl.addWidget(QLabel("Speed"), 5, 0)
         gl.addWidget(self.speed, 5, 1, 1, 2)
         gl.addWidget(self.untimed, 6, 0, 1, 3)
-        gl.addWidget(self.btn_new, 7, 0, 1, 3)
-        gl.addWidget(self.btn_pause, 8, 0)
-        gl.addWidget(self.btn_step, 8, 1)
-        gl.addWidget(self.btn_undo, 8, 2)
+        gl.addWidget(self.untimed_ratio_lbl, 7, 0)
+        gl.addWidget(self.untimed_ratio, 7, 1, 1, 2)
+        gl.addWidget(self.untimed_pop_lbl, 8, 0)
+        gl.addWidget(self.untimed_pop, 8, 1, 1, 2)
+        gl.addWidget(self.btn_new, 9, 0, 1, 3)
+        gl.addWidget(self.btn_pause, 10, 0)
+        gl.addWidget(self.btn_step, 10, 1)
+        gl.addWidget(self.btn_undo, 10, 2)
         gl.setVerticalSpacing(8)
         gl.setColumnStretch(1, 1)
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo):
@@ -445,8 +633,8 @@ class PlayPage(QWidget):
         self.trigger = QCheckBox("Chain trigger view  (T)")
         self.hint_src = QComboBox()
         self.btn_hint = QPushButton("Play suggestion  (Enter)")
-        self.hints.setToolTip("Show where the chosen AI would place your current pair (dashed outline)")
-        self.plan.setToolTip("Also show the AI's planned follow-up placements, numbered")
+        self.hints.setToolTip("Show where the AI would place the current piece (for you and for bots)")
+        self.plan.setToolTip("Also show the AI's planned follow-up placements, numbered (for you and for bots)")
         self.trigger.setToolTip("Outline the chain that is ready to fire and the blobs it still needs.\n"
                                 "The line under the field ends with how many of the equally likely\n"
                                 "next pairs would fire it.")
@@ -458,6 +646,9 @@ class PlayPage(QWidget):
         gl.addWidget(QLabel("Hints from"), 2, 0)
         gl.addWidget(self.hint_src, 2, 1)
         gl.addWidget(self.btn_hint, 3, 0, 1, 2)
+        gl.setHorizontalSpacing(14)
+        gl.setVerticalSpacing(8)
+        gl.setColumnStretch(1, 1)
         self.btn_hint.setMinimumHeight(30)
         g.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         sv.addWidget(g)
@@ -507,7 +698,8 @@ class PlayPage(QWidget):
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo, self.btn_hint, self.hints, self.plan,
                   self.trigger, self.untimed):
             b.setFocusPolicy(Qt.NoFocus)
-        for c in (self.p1, self.p2, self.speed, self.hint_src, self.detail, self.g1, self.g2, self.o1, self.o2):
+        for c in (self.p1, self.p2, self.speed, self.untimed_ratio, self.untimed_pop, self.hint_src,
+                  self.detail, self.g1, self.g2, self.o1, self.o2):
             c.setMinimumHeight(30)
             c.setFocusPolicy(Qt.ClickFocus)
             # long bot names must not widen the panel: the closed box elides, the list shows them whole
@@ -527,6 +719,8 @@ class PlayPage(QWidget):
         self.o2.activated.connect(lambda: self.on_opener(2))
         self.speed.activated.connect(lambda: self.set_opt("speed", self.speed.currentData()))
         self.untimed.toggled.connect(lambda v: self.set_opt("untimed", v, restart=True))
+        self.untimed_ratio.activated.connect(self.on_untimed_ratio)
+        self.untimed_pop.activated.connect(self.on_untimed_pop)
         self.hints.toggled.connect(self.on_hints)
         self.plan.toggled.connect(lambda v: self.set_opt("hint_plan", v))
         self.trigger.toggled.connect(lambda v: self.set_opt("trigger_view", v))
@@ -592,6 +786,31 @@ class PlayPage(QWidget):
             i = w.findData(val)
             w.setCurrentIndex(i if i >= 0 else 0)
             w.blockSignals(False)
+        self.untimed_ratio.blockSignals(True)
+        try:
+            ratio = float(s["untimed_ai_moves"])
+        except (KeyError, TypeError, ValueError):
+            ratio = 1.0
+        idx = next((j for j in range(self.untimed_ratio.count())
+                    if abs(float(self.untimed_ratio.itemData(j)) - ratio) < 1e-6),
+                   self.untimed_ratio.findData(1.0))
+        self.untimed_ratio.setCurrentIndex(idx if idx >= 0 else 0)
+        self.untimed_ratio.blockSignals(False)
+        self.untimed_pop.blockSignals(True)
+        pop_val = s["untimed_pop_moves"]
+        if isinstance(pop_val, str) and pop_val.strip().lower() == "full":
+            pidx = self.untimed_pop.findData("full")
+        else:
+            try:
+                pv = float(pop_val)
+            except (TypeError, ValueError):
+                pv = 0.0
+            pidx = next((j for j in range(self.untimed_pop.count())
+                         if isinstance(self.untimed_pop.itemData(j), (int, float))
+                         and abs(float(self.untimed_pop.itemData(j)) - pv) < 1e-6),
+                        0)
+        self.untimed_pop.setCurrentIndex(pidx if pidx >= 0 else 0)
+        self.untimed_pop.blockSignals(False)
         for w, key in ((self.untimed, "untimed"), (self.hints, "hints"), (self.plan, "hint_plan"),
                        (self.trigger, "trigger_view")):
             w.blockSignals(True)
@@ -600,9 +819,19 @@ class PlayPage(QWidget):
         self.update_enabled()
 
     def update_enabled(self):
-        human = HUMAN in seats(self.settings["p1"], self.settings["p2"])
-        for w in (self.hints, self.plan, self.hint_src, self.btn_hint, self.btn_undo, self.untimed):
+        seats_ = seats(self.settings["p1"], self.settings["p2"])
+        human = HUMAN in seats_
+        has_ai_opp = human and len(seats_) == 2
+        self.hints.setEnabled(True)
+        self.plan.setEnabled(True)
+        for w in (self.hint_src, self.btn_hint, self.btn_undo, self.untimed):
             w.setEnabled(human)
+        ratio_on = has_ai_opp and bool(self.settings["untimed"])
+        self.untimed_ratio_lbl.setEnabled(ratio_on)
+        self.untimed_ratio.setEnabled(ratio_on)
+        pop_on = ratio_on and self.human_game() == "puyo"
+        self.untimed_pop_lbl.setEnabled(pop_on)
+        self.untimed_pop.setEnabled(pop_on)
         self.trigger.setEnabled(human and self.human_game() == "puyo")
         for seat, oc in ((1, self.o1), (2, self.o2)):
             oc.setVisible(self.settings.game(seat) == "tetris" and self.settings[f"p{seat}"] != NOBODY)
@@ -610,8 +839,24 @@ class PlayPage(QWidget):
     def set_opt(self, key, value, restart=False):
         self.settings[key] = value
         self.settings.save()
+        self.update_enabled()
         if restart:
             self.new_game()
+
+    def on_untimed_ratio(self):
+        val = self.untimed_ratio.currentData()
+        self.settings["untimed_ai_moves"] = val
+        self.settings.save()
+        if self.session is not None:
+            self.session.set_untimed_ai_moves(val)
+            self.view.update()
+
+    def on_untimed_pop(self):
+        val = self.untimed_pop.currentData()
+        self.settings["untimed_pop_moves"] = val
+        self.settings.save()
+        if self.session is not None:
+            self.session.set_untimed_pop_moves(val)
 
     def on_seat(self, seat):
         """A player seat changed: two humans or two empty seats are not playable, so the other seat

@@ -198,6 +198,147 @@ def test_untimed_mode_waits_for_the_human(settings):
     sess.close()
 
 
+def _wait_untimed_idle(sess, human_idx=0, ai_idx=1, settle_ticks=150):
+    """Run until both players are in PH_FALL and the untimed clock has frozen."""
+    h, a = sess.match.players[human_idx], sess.match.players[ai_idx]
+    assert run(sess, lambda: h.phase == PH_FALL and a.phase == PH_FALL and not sess._ai_busy())
+    f = sess.match.frame
+    for _ in range(settle_ticks):
+        sess.tick()
+    assert sess.match.frame == f
+    return f
+
+
+def test_untimed_ai_moves_per_user_move_1_to_1(settings):
+    settings["untimed"] = True
+    settings["untimed_ai_moves"] = 1.0
+    sess = GameSession(settings, None, players=["human", "search:beginner"], kinds=["puyo", "puyo"])
+    h, a = sess.match.players[0], sess.match.players[1]
+    _wait_untimed_idle(sess)
+    assert h.moves == 0 and a.moves == 0
+
+    # 1st human move -> AI plays exactly 1 move, then clock freezes again
+    sess.press("down")
+    assert run(sess, lambda: h.moves == 1)
+    sess.release("down")
+    _wait_untimed_idle(sess)
+    assert h.moves == 1 and a.moves == 1
+
+    # 2nd human move -> AI plays 2nd move, then clock freezes again
+    sess.press("down")
+    assert run(sess, lambda: h.moves == 2)
+    sess.release("down")
+    _wait_untimed_idle(sess)
+    assert h.moves == 2 and a.moves == 2
+
+    # Undo restores both boards and the move budget
+    assert sess.undo()
+    h, a = sess.match.players[0], sess.match.players[1]
+    assert h.moves == 1 and a.moves == 1
+    _wait_untimed_idle(sess)
+    assert h.moves == 1 and a.moves == 1
+    sess.close()
+
+
+def test_untimed_puyo_vs_tetris_1_to_2(settings):
+    settings["untimed"] = True
+    settings["untimed_ai_moves"] = 2.0
+    sess = GameSession(settings, None, players=["human", "tsearch:beginner"], kinds=["puyo", "tetris"])
+    h, a = sess.match.players[0], sess.match.players[1]
+    _wait_untimed_idle(sess)
+    assert h.moves == 0 and a.moves == 0
+
+    sess.press("down")
+    assert run(sess, lambda: h.moves == 1)
+    sess.release("down")
+    _wait_untimed_idle(sess)
+    assert h.moves == 1 and a.moves == 2
+    sess.close()
+
+
+def test_untimed_tetris_vs_puyo_fractional_2_to_1(settings):
+    settings["untimed"] = True
+    settings["untimed_ai_moves"] = 0.5
+    sess = GameSession(settings, None, players=["human", "search:beginner"], kinds=["tetris", "puyo"])
+    h, a = sess.match.players[0], sess.match.players[1]
+    _wait_untimed_idle(sess)
+    assert h.moves == 0 and a.moves == 0
+
+    # 1st human move -> budget 0.5, AI waits
+    sess.press("hard")
+    assert run(sess, lambda: h.moves == 1)
+    sess.release("hard")
+    _wait_untimed_idle(sess)
+    assert h.moves == 1 and a.moves == 0
+
+    # 2nd human move -> budget 1.0, AI makes 1 move
+    sess.press("hard")
+    assert run(sess, lambda: h.moves == 2)
+    sess.release("hard")
+    _wait_untimed_idle(sess)
+    assert h.moves == 2 and a.moves == 1
+    sess.close()
+
+
+def _setup_two_chain(player):
+    """Put a ready 2-chain on a Puyo board that fires when the current piece drops in col 2."""
+    player.board[:] = 0
+    player.board[0, 0:3] = 2       # 3 blues
+    player.board[1, 0:3] = 1       # 3 reds
+    player.board[1, 3] = 2         # 1 blue drops onto (1, 0) after reds pop -> 2-chain
+    player.piece.x = 2
+    player.piece.rot = 0
+    player.piece.ca = 1            # axis red lands at (2, 0) -> triggers 1st pop
+    player.piece.cc = 3            # partner does not pop
+
+
+def test_untimed_ai_moves_per_puyo_pop(settings):
+    settings["untimed"] = True
+    settings["untimed_ai_moves"] = 1.0
+    settings["untimed_pop_moves"] = 1.0
+    sess = GameSession(settings, None, players=["human", "search:beginner"], kinds=["puyo", "puyo"])
+    h, a = sess.match.players[0], sess.match.players[1]
+    _wait_untimed_idle(sess)
+
+    _setup_two_chain(h)
+    sess.press("down")
+    assert run(sess, lambda: h.moves == 1)
+    sess.release("down")
+    _wait_untimed_idle(sess)
+    # 1 move for the human placement + 1 move per pop across a 2-chain = 3 AI moves
+    assert h.max_chain == 2 and a.moves == 3
+    sess.close()
+
+
+def test_untimed_full_speed_while_puyos_popping(settings):
+    settings["untimed"] = True
+    settings["untimed_ai_moves"] = 1.0
+    settings["untimed_pop_moves"] = "full"
+    sess = GameSession(settings, None, players=["human", "search:beginner"], kinds=["puyo", "puyo"])
+    h, a = sess.match.players[0], sess.match.players[1]
+    _wait_untimed_idle(sess)
+
+    # Build a 5-chain in cols 1..5, triggered by dropping red in col 0
+    h.board[:] = 0
+    cols = (1, 2, 3, 4, 1)
+    for i, col in enumerate(cols):
+        h.board[i + 1, 0:3] = col
+    for i in range(4):
+        h.board[i + 1, 3] = cols[i + 1]
+    h.piece.x = 0
+    h.piece.rot = 0
+    h.piece.ca = 1
+    h.piece.cc = 3
+
+    sess.press("down")
+    assert run(sess, lambda: h.moves == 1)
+    sess.release("down")
+    _wait_untimed_idle(sess)
+    # During a 5-chain (~200+ frames), full-speed AI places multiple pieces, then freezes once idle
+    assert h.max_chain == 5 and a.moves >= 2
+    sess.close()
+
+
 def test_ai_game_finishes_saves_replay_and_logs_decisions(settings):
     sess = GameSession(settings, None)                    # the fixture seats two search AIs
     assert run(sess, lambda: sess.match.over, limit=2_000_000)

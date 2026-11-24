@@ -278,7 +278,7 @@ class LinkWindow(QMainWindow):
         g = QGroupBox("4  Bot")
         gl = QGridLayout(g)
         self.player = QComboBox()
-        for spec, label in player_choices(self.store):
+        for spec, label in player_choices(self.store, include_cheat=False):
             self.player.addItem(label, spec)
         self.player.setCurrentIndex(max(0, self.player.findData(self.cfg["bot"]["spec"])))
         self.player.currentIndexChanged.connect(self.rebuild_bot)
@@ -401,6 +401,8 @@ class LinkWindow(QMainWindow):
         if self.bot is not None:
             self.bot.close()
         agent = make_agent(self.cfg["bot"]["spec"], self.store)
+        if getattr(getattr(agent, "preset", None), "cheat", False):
+            agent = make_agent("search:strong", self.store)
         self.bot = SwitchBot(self.cfg, self.controller, agent)
         self._log_len = 0
 

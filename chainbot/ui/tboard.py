@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, QRectF, QPointF
-from PySide6.QtGui import QPainter, QColor, QPen
+from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient
 
 from ..tetris import core as tc
-from ..tetris.engine import PH_FALL, PH_CLEAR, describe_clear
-from ..tetris.rules import W, H, VIS, CELLS, GARBAGE_COLOR
+from ..tetris.engine import PH_FALL, PH_CLEAR
+from ..tetris.rules import W, H, VIS, CELLS, GARBAGE_COLOR, TS_NONE, TS_MINI, TS_FULL
 from . import theme
-from .board import font, with_alpha
+from .board import font, with_alpha, draw_styled_text
 
 SCALE = 12.0 / 20.0          # block size relative to a Puyo cell
 HIDDEN_SHOWN = 1.5           # rows above the field shown dimmed (where pieces spawn)
@@ -45,10 +45,17 @@ class TFieldPainter:
     def background(self):
         p, b = self.p, self.b
         r = self.rect()
+        outer = r.adjusted(-5, -5, 5, 5)
+        p.setPen(QPen(QColor("#2c374c"), 1.5))
+        p.setBrush(QColor("#141a26"))
+        p.drawRoundedRect(outer, 10, 10)
+        grad = QLinearGradient(r.left(), r.top(), r.left(), r.bottom())
+        grad.setColorAt(0.0, QColor("#080c13"))
+        grad.setColorAt(1.0, QColor("#0e1420"))
         p.setPen(Qt.NoPen)
-        p.setBrush(theme.FIELD)
-        p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), 8, 8)
-        p.setPen(QPen(theme.GRID, 1))
+        p.setBrush(grad)
+        p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 7, 7)
+        p.setPen(QPen(with_alpha(theme.GRID, 0.75), 1))
         for i in range(1, W):
             x = self.x0 + i * b
             p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
@@ -136,7 +143,7 @@ def tplan_cells(player, plan):
     if player.piece is None or not plan:
         return []
     b = player.board.copy()
-    pieces = [player.piece.type] + player.queue(6)
+    pieces = [player.piece.type] + player.queue(max(6, len(plan) + 1))
     hold = player.hold_piece
     out = []
     qi = 0
@@ -162,6 +169,178 @@ def tplan_cells(player, plan):
                     for j in range(4)])
         tc.lock(b, p, mv.rot, mv.x, mv.y)
     return out
+
+
+def tetris_popup_parts(popup) -> dict:
+    """Split a Tetris clear popup into separate title, combo, B2B/PC flags, and effect kind."""
+    if not isinstance(popup, dict):
+        text, f0 = popup
+        return dict(title=str(text), combo_text="", combo=-1, b2b=False, pc=False, effect="normal", frame=int(f0))
+    lines = int(popup.get("lines", 0))
+    spin = int(popup.get("spin", TS_NONE))
+    combo = int(popup.get("combo", -1))
+    b2b = bool(popup.get("b2b", False))
+    pc = bool(popup.get("pc", False))
+    f0 = int(popup.get("frame", 0))
+    words = ("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")
+    if spin == TS_FULL:
+        title = "T-SPIN " + ("ZERO", "SINGLE", "DOUBLE", "TRIPLE")[min(max(lines, 0), 3)]
+        effect = "tspin"
+    elif spin == TS_MINI:
+        title = "MINI T-SPIN" + (" " + words[lines] if 0 < lines < len(words) else "")
+        effect = "tspin"
+    else:
+        title = words[lines] if 0 <= lines < len(words) else "TETRIS"
+        effect = "tetris" if lines == 4 else "normal"
+    combo_text = f"{combo} COMBO" if combo >= 1 else ""
+    return dict(title=title, combo_text=combo_text, combo=combo, b2b=b2b, pc=pc, effect=effect, frame=f0)
+
+
+def _draw_tspin_fx(p: QPainter, cx: float, cy: float, r: QRectF, cell: float, age: int, alpha: float):
+    """Purple radial aura and spinning spark burst behind T-spin text."""
+    k = min(1.0, age / 32.0)
+    if k >= 1.0:
+        return
+    fx_a = (1.0 - k) * alpha
+    rad = cell * (1.35 + 1.30 * k)
+    grad = QRadialGradient(cx, cy, rad)
+    grad.setColorAt(0.0, with_alpha(QColor("#d58cff"), fx_a * 0.52))
+    grad.setColorAt(0.45, with_alpha(QColor("#a962eb"), fx_a * 0.24))
+    grad.setColorAt(1.0, with_alpha(QColor("#a962eb"), 0.0))
+    p.save()
+    p.setClipRect(r)
+    p.setPen(Qt.NoPen)
+    p.setBrush(grad)
+    p.drawEllipse(QPointF(cx, cy), rad, rad * 0.62)
+    # spinning ring + 6 outward violet sparks
+    ring_r = cell * (0.55 + 1.45 * k)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(with_alpha(QColor("#e8c4ff"), fx_a * 0.72), max(1.2, cell * 0.07 * (1.0 - k))))
+    p.drawEllipse(QPointF(cx, cy), ring_r, ring_r * 0.52)
+    spin_ang = age * 0.14
+    dist = cell * (0.45 + 1.65 * k)
+    spark_r = max(1.0, cell * 0.11 * (1.0 - k))
+    p.setPen(Qt.NoPen)
+    p.setBrush(with_alpha(QColor("#f3dcff"), fx_a * 0.9))
+    for i in range(6):
+        ang = spin_ang + i * (np.pi / 3.0)
+        sx = cx + dist * np.cos(ang)
+        sy = cy + dist * 0.55 * np.sin(ang)
+        p.drawEllipse(QPointF(sx, sy), spark_r, spark_r)
+    p.restore()
+
+
+def _draw_tetris_fx(p: QPainter, cx: float, cy: float, r: QRectF, cell: float, age: int, alpha: float):
+    """Cyan glow aura and horizontal shockwave flare bars behind Tetris text."""
+    k = min(1.0, age / 30.0)
+    if k >= 1.0:
+        return
+    fx_a = (1.0 - k) * alpha
+    rad = cell * (1.55 + 1.40 * k)
+    grad = QRadialGradient(cx, cy, rad)
+    grad.setColorAt(0.0, with_alpha(QColor("#c4f7ff"), fx_a * 0.55))
+    grad.setColorAt(0.45, with_alpha(QColor("#38cbe8"), fx_a * 0.28))
+    grad.setColorAt(1.0, with_alpha(QColor("#38cbe8"), 0.0))
+    p.save()
+    p.setClipRect(r)
+    p.setPen(Qt.NoPen)
+    p.setBrush(grad)
+    p.drawEllipse(QPointF(cx, cy), rad, rad * 0.58)
+    # expanding horizontal shockwave bars above and below the text
+    bar_w = r.width() * (0.35 + 0.65 * min(1.0, k * 1.6))
+    bar_h = max(1.2, cell * 0.075 * (1.0 - k))
+    spread = cell * (0.46 + 0.34 * k)
+    for sign in (-1.0, 1.0):
+        by = cy + sign * spread
+        bgrad = QLinearGradient(cx - bar_w * 0.5, by, cx + bar_w * 0.5, by)
+        bgrad.setColorAt(0.0, with_alpha(QColor("#38cbe8"), 0.0))
+        bgrad.setColorAt(0.5, with_alpha(QColor("#e8fcff"), fx_a * 0.92))
+        bgrad.setColorAt(1.0, with_alpha(QColor("#38cbe8"), 0.0))
+        p.setBrush(bgrad)
+        p.drawRect(QRectF(cx - bar_w * 0.5, by - bar_h * 0.5, bar_w, bar_h))
+    p.restore()
+
+
+def draw_tetris_popup(p: QPainter, fp: TFieldPainter, cell: float, popup, frame: int):
+    parts = tetris_popup_parts(popup)
+    age = frame - parts["frame"]
+    if age < 0 or age >= 85:
+        return
+    alpha = 1.0 if age < 55 else 1.0 - (age - 55) / 30.0
+    r = fp.rect()
+    cx = r.center().x()
+    max_w = r.width() * 0.92
+    base_y = r.top() + r.height() * 0.31 - age * 0.18
+    effect = parts["effect"]
+    title = parts["title"]
+    combo_text = parts["combo_text"]
+    combo = parts["combo"]
+
+    if parts["b2b"]:
+        draw_styled_text(
+            p, cx, base_y - cell * 0.62, "B2B", font(cell * 0.34, True),
+            fill=theme.WARN, top_color=QColor("#fff2b2"), outline=QColor("#1e1204"),
+            outline_w=max(2.0, cell * 0.09), alpha=alpha,
+            scale=1.12 - 0.12 * min(1.0, age / 7.0), max_width=max_w,
+            shadow_offset=max(1.0, cell * 0.04),
+        )
+
+    if title:
+        if effect == "tspin":
+            _draw_tspin_fx(p, cx, base_y, r, cell, age, alpha)
+            angle = -18.0 * float(np.exp(-age / 4.2) * np.cos(age * 0.65)) if age < 24 else 0.0
+            scale = 1.36 - 0.36 * min(1.0, age / 10.0)
+            draw_styled_text(
+                p, cx, base_y, title, font(cell * 0.64, True),
+                fill=theme.TETRO[3], top_color=QColor("#f0ccff"), outline=QColor("#1c0933"),
+                outline_w=max(2.6, cell * 0.13), alpha=alpha, scale=scale, angle=angle,
+                max_width=max_w, shadow_offset=max(1.5, cell * 0.06),
+            )
+        elif effect == "tetris":
+            _draw_tetris_fx(p, cx, base_y, r, cell, age, alpha)
+            bounce = 0.08 * float(np.sin(min(1.0, age / 14.0) * np.pi)) if age < 14 else 0.0
+            scale = 1.46 - 0.46 * min(1.0, age / 7.0) + bounce
+            draw_styled_text(
+                p, cx, base_y, title, font(cell * 0.78, True),
+                fill=theme.TETRO[1], top_color=QColor("#e6fcff"), outline=QColor("#062136"),
+                outline_w=max(2.8, cell * 0.14), alpha=alpha, scale=scale,
+                max_width=max_w, shadow_offset=max(1.5, cell * 0.06),
+            )
+        else:
+            scale = 1.12 - 0.12 * min(1.0, age / 7.0)
+            draw_styled_text(
+                p, cx, base_y, title, font(cell * 0.56, True),
+                fill=QColor("#d6e2f5"), top_color=QColor("#ffffff"), outline=QColor("#070a10"),
+                outline_w=max(2.2, cell * 0.11), alpha=alpha, scale=scale,
+                max_width=max_w, shadow_offset=max(1.5, cell * 0.05),
+            )
+
+    next_y = base_y + cell * 0.78
+    if combo_text:
+        if combo <= 2:
+            c_fill, c_top = theme.WARN, QColor("#fff0b3")
+        elif combo <= 5:
+            c_fill, c_top = QColor("#f28d35"), QColor("#ffe0a8")
+        else:
+            c_fill, c_top = theme.BAD, QColor("#ffd1c2")
+        c_boost = min(1.18, 1.0 + 0.025 * max(0, combo - 1))
+        c_scale = (1.18 - 0.18 * min(1.0, age / 8.0)) * c_boost
+        draw_styled_text(
+            p, cx, next_y, combo_text, font(cell * 0.46, True),
+            fill=c_fill, top_color=c_top, outline=QColor("#1c0d04"),
+            outline_w=max(2.2, cell * 0.10), alpha=alpha, scale=c_scale,
+            max_width=max_w, shadow_offset=max(1.2, cell * 0.05),
+        )
+        next_y += cell * 0.66
+
+    if parts["pc"]:
+        draw_styled_text(
+            p, cx, next_y, "PERFECT CLEAR", font(cell * 0.50, True),
+            fill=theme.WARN, top_color=QColor("#ffffff"), outline=QColor("#241502"),
+            outline_w=max(2.4, cell * 0.11), alpha=alpha,
+            scale=1.20 - 0.20 * min(1.0, age / 9.0), max_width=max_w,
+            shadow_offset=max(1.5, cell * 0.06),
+        )
 
 
 def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, popup=None, result=None,
@@ -203,18 +382,7 @@ def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, po
         for cx_, cy_ in pc.cells():
             fp.block(cx_, cy_, pc.type + 1)
     if popup:
-        text, f0 = popup
-        age = frame - f0
-        if 0 <= age < 80:
-            a = 1.0 if age < 50 else 1.0 - (age - 50) / 30.0
-            r = fp.rect()
-            p.setFont(font(cell * 0.5, True))
-            text = p.fontMetrics().elidedText(text, Qt.ElideRight, int(r.width()))
-            rr = QRectF(r.left(), r.top() + r.height() * 0.32 - age * 0.25, r.width(), cell * 1.0)
-            p.setPen(with_alpha(QColor("#000000"), a * 0.6))
-            p.drawText(rr.translated(2, 2), Qt.AlignCenter, text)
-            p.setPen(with_alpha(theme.WARN, a))
-            p.drawText(rr, Qt.AlignCenter, text)
+        draw_tetris_popup(p, fp, cell, popup, frame)
     if result:
         r = fp.rect()
         p.setPen(Qt.NoPen)
@@ -248,31 +416,37 @@ def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):
     """NEXT (the queue) at the field's upper right (column x ``nx``) and HOLD at its upper left (``hx``)."""
     c = cell
     blk = c * 0.36
+    box = QRectF(nx - c * 0.15, top + c * 1.4, c * 1.9, c * 1.25)
     p.setPen(theme.INK2)
-    p.setFont(font(c * 0.32, True))
-    p.drawText(QRectF(nx - c * 0.5, top + c * 0.9, c * 2.2, c * 0.5), Qt.AlignCenter, "NEXT")
+    p.setFont(font(c * 0.31, True))
+    p.drawText(QRectF(box.left(), top + c * 0.9, box.width(), c * 0.45), Qt.AlignCenter, "NEXT")
     q = player.queue()
     if player.piece is None and player.phase != PH_FALL:
         q = [player.m.piece(player.piece_idx + k) for k in range(len(q))]
     else:
         q = player.queue()
-    box = QRectF(nx - c * 0.15, top + c * 1.4, c * 1.9, c * 1.25)
-    p.setPen(QPen(with_alpha(theme.INK, 0.6), max(1.5, c * 0.05)))
-    p.setBrush(theme.PANEL)
-    p.drawRoundedRect(box, c * 0.2, c * 0.2)
+    grad = QLinearGradient(box.left(), box.top(), box.left(), box.bottom())
+    grad.setColorAt(0.0, QColor("#171e2b"))
+    grad.setColorAt(1.0, QColor("#101520"))
+    p.setPen(QPen(QColor("#334159"), max(1.4, c * 0.048)))
+    p.setBrush(grad)
+    p.drawRoundedRect(box, c * 0.22, c * 0.22)
     for k, piece in enumerate(q):
         if k == 0:
             piece_preview(p, box.center().x(), box.center().y(), blk * 1.15, piece)
         else:
             cy = top + c * 3.35 + (k - 1) * c * 0.95
-            piece_preview(p, box.center().x(), cy, blk * 0.85, piece, 0.8)
-    p.setPen(theme.INK2)
-    p.setFont(font(c * 0.32, True))
-    p.drawText(QRectF(hx - c * 0.35, top + c * 0.9, c * 2.6, c * 0.5), Qt.AlignCenter, "HOLD")
+            piece_preview(p, box.center().x(), cy, blk * 0.85, piece, 0.82)
     hb = QRectF(hx, top + c * 1.4, c * 1.9, c * 1.25)
-    p.setPen(QPen(with_alpha(theme.INK, 0.35), max(1.0, c * 0.04)))
-    p.setBrush(theme.PANEL)
-    p.drawRoundedRect(hb, c * 0.2, c * 0.2)
+    p.setPen(theme.INK2)
+    p.setFont(font(c * 0.31, True))
+    p.drawText(QRectF(hb.left(), top + c * 0.9, hb.width(), c * 0.45), Qt.AlignCenter, "HOLD")
+    hgrad = QLinearGradient(hb.left(), hb.top(), hb.left(), hb.bottom())
+    hgrad.setColorAt(0.0, QColor("#171e2b"))
+    hgrad.setColorAt(1.0, QColor("#101520"))
+    p.setPen(QPen(QColor("#293448"), max(1.1, c * 0.04)))
+    p.setBrush(hgrad)
+    p.drawRoundedRect(hb, c * 0.22, c * 0.22)
     if player.hold_piece >= 0:
         piece_preview(p, hb.center().x(), hb.center().y(), blk * 1.15, player.hold_piece,
                       1.0 if player.can_hold or player.phase != PH_FALL else 0.4)
@@ -293,7 +467,7 @@ def draw_gauge(p: QPainter, x, top, cell, gauge, h_rows=12):
     p.drawRoundedRect(QRectF(x, y1 - hgt * frac, cell * 0.16, hgt * frac), 3, 3)
     p.setPen(col)
     p.setFont(font(cell * 0.3, True))
-    p.drawText(QRectF(x - cell * 0.4, y1 + cell * 0.05, cell * 0.96, cell * 0.4), Qt.AlignCenter, str(gauge))
+    p.drawText(QRectF(x - cell * 0.32, top + cell * 0.50, cell * 0.80, cell * 0.42), Qt.AlignCenter, str(gauge))
 
 
 def tetris_stats_line(player) -> str:

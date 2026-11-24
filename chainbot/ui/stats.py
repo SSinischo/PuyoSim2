@@ -14,12 +14,10 @@ def stats_html(session) -> str:
             if k not in labels:
                 labels.append(k)
     names = [n if len(n) <= 13 else n[:12] + "…" for n in session.names]
-    head = "".join(f"<th align='left' style='padding-right:8px'>{n}</th>" for n in names)
-    out = [f"<table cellspacing='0' cellpadding='1'><tr><th></th>{head}</tr>"]
+    head = "".join(f"<th align='right' style='padding-left:10px; color:{theme.INK_HEX}'>{n}</th>" for n in names)
+    out = [f"<table width='100%' cellspacing='0' cellpadding='2'><tr><th></th>{head}</tr>"]
     for lab in labels:
-        cells = "".join(f"<td style='padding-right:10px'>{c.get(lab, '')}</td>" for c in cols)
-        out.append(f"<tr><td style='color:{theme.INK2_HEX}; padding-right:8px'>{lab}</td>{cells}</tr>")
+        cells = "".join(f"<td align='right' style='padding-left:10px'>{c.get(lab, '')}</td>" for c in cols)
+        out.append(f"<tr><td style='color:{theme.INK2_HEX}; padding-right:6px'>{lab}</td>{cells}</tr>")
     out.append("</table>")
-    secs = m.frame // 60
-    out.append(theme.span(f"{secs // 60}:{secs % 60:02d} of play", theme.INK2))
     return "".join(out)

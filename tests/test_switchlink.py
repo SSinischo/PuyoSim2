@@ -325,3 +325,21 @@ def test_timing_probe_measures_the_simulated_console():
     assert res["fall_ms_per_row"] == pytest.approx(16 * 1000 / 60, abs=20)   # 16 frames a row (Tsu 2P)
     assert res["soft_ms_per_row"] == pytest.approx(33.3, abs=6)       # 2 frames a row
     assert res["latency_ms"] == pytest.approx((5 + 2) * 1000 / 60, abs=20)   # camera delay + frames to believe
+
+
+def test_cheater_excluded_from_switchlink():
+    from chainbot.ui.play import player_choices
+    from switchlink.tracker import GameTracker
+    desktop_puyo = [spec for spec, _ in player_choices(None, "puyo", include_cheat=True)]
+    desktop_tetris = [spec for spec, _ in player_choices(None, "tetris", include_cheat=True)]
+    switch_puyo = [spec for spec, _ in player_choices(None, "puyo", include_cheat=False)]
+    assert "search:cheater" in desktop_puyo
+    assert "tsearch:cheater" in desktop_tetris
+    assert "search:cheater" not in switch_puyo
+
+    # SwitchLink observations never carry cheat_pairs
+    tr = GameTracker(sim_config()["tracker"])
+    o = tr.observe()
+    assert getattr(o, "cheat_pairs", None) is None
+    assert getattr(o, "opp_cheat_pairs", None) is None
+

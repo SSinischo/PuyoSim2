@@ -72,8 +72,14 @@ class Section(QGroupBox):
 
     def _place(self):
         if self.help is not None:
-            self.help.move(self.width() - self.help.width() - 10, 0)
+            self.help.adjustSize()
+            # sit cleanly inside the 24px top margin strip above the card border
+            self.help.move(self.width() - self.help.width() - 4, 2)
             self.help.raise_()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._place()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
