@@ -165,8 +165,10 @@ def tplan_cells(player, plan):
 
 
 def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, popup=None, result=None,
-                       shadow=True):
-    """A falling-block field in the area of a Puyo field whose hidden-row strip starts at `top`."""
+                       shadow=True, target=None, chip=None):
+    """A falling-block field in the area of a Puyo field whose hidden-row strip starts at `top`.
+    target: [(piece, [(x, y)])], the slots an opener still has to fill (drawn faintly); chip: a label at the
+    top of the field (the opener or pattern being built)."""
     block = cell * SCALE
     fp = TFieldPainter(p, x0, top + cell, block)
     fp.background()
@@ -177,12 +179,20 @@ def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, po
         fp.cells(player.clear_colors_before, flash_rows=set(player.clear_rows), flash=prog)
     else:
         fp.cells(player.colors)
+    if target:
+        taken = {(c, r) for cells in (ghost or []) for c, r, _ in cells}
+        for piece, cells in target:
+            for col, row in cells:
+                if (col, row) not in taken and 0 <= row < H and not (int(player.board[row]) >> col) & 1:
+                    fp.outline(col, row, int(piece) + 1, 0.32, width=max(1.0, block * 0.05))
     if ghost:
         for i, cells in enumerate(ghost):
             for col, row, colour in cells:
                 fp.outline(col, row, colour, 0.95 if i == 0 else 0.5, dashed=True,
                            label=str(i + 1) if len(ghost) > 1 and (col, row) == max(cells, key=lambda c: c[1])[:2]
                            else None)
+    if chip:
+        draw_chip(p, fp, cell, chip)          # under the falling piece, which passes over it
     pc = player.piece
     if ph == PH_FALL and pc is not None:
         if shadow:
@@ -215,6 +225,23 @@ def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, po
         p.setFont(font(cell * 1.1, True))
         p.drawText(r, Qt.AlignCenter, text)
     return fp
+
+
+def draw_chip(p: QPainter, fp: TFieldPainter, cell: float, text: str):
+    """A small rounded label at the top of the field (the opener or pattern being built)."""
+    r = fp.rect()
+    p.save()
+    p.setFont(font(cell * 0.27, True))
+    fm = p.fontMetrics()
+    h = cell * 0.46
+    w = min(r.width() - cell * 0.2, fm.horizontalAdvance(text) + cell * 0.55)
+    box = QRectF(r.center().x() - w / 2, r.top() + cell * 0.12, w, h)
+    p.setPen(QPen(with_alpha(theme.ACCENT, 0.55), 1.0))
+    p.setBrush(with_alpha(QColor("#0a0f1a"), 0.78))
+    p.drawRoundedRect(box, h / 2, h / 2)
+    p.setPen(theme.ACCENT)
+    p.drawText(box, Qt.AlignCenter, fm.elidedText(text, Qt.ElideRight, int(w - cell * 0.3)))
+    p.restore()
 
 
 def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):

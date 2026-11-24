@@ -104,3 +104,21 @@ def test_levels_use_the_book_as_set():
     a = TetrisSearchAI("normal")
     a.set_opener("DT Cannon")
     assert a.follow.mode == "always" and a.follow.book.prefer == "DT Cannon"
+
+
+def test_seat_opener_setting_reaches_the_ai_and_the_hints(tmp_path):
+    from chainbot.settings import Settings
+    from chainbot.session import GameSession
+    st = Settings(path=tmp_path / "s.json")
+    st.d.update(p1="tsearch:strong", p1_game="tetris", p2="none", p2_game="tetris", p1_opener="TKI",
+                save_replays=False)
+    s = GameSession(st)
+    f = s.ctrl[0].agent.follow
+    assert f.mode == "always" and f.book.prefer == "TKI"
+    s.set_opener(0, ob.NONE)
+    assert not s.ctrl[0].agent.follow.on
+    s.close()
+    st.d.update(p1="human", p2="tsearch:normal", p1_opener="DT Cannon", hints=True)
+    s = GameSession(st)
+    assert s._hint_source().follow.book.prefer == "DT Cannon"
+    s.close()

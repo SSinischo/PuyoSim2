@@ -15,6 +15,7 @@ from ..settings import (SPEEDS, PLAY_ACTIONS, DEFAULTS, HUMAN, NOBODY, GAMES, GA
                         spec_game, fallback_ai)
 from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, move_label
 from ..tetris import tpersonality
+from ..tetris import openbook
 from .tboard import draw_tetris_player, draw_tetris_side, draw_gauge, tplan_cells, tetris_stats_line
 from . import theme
 from .board import draw_player, draw_next_queue, draw_garbage_indicator, draw_header, plan_cells, font
@@ -283,14 +284,25 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
     """One falling-block player: field, header, garbage tray, queue/hold and the attack gauge."""
     st = self.page.settings
     ghost = None
+    target = None
+    d = s.hint_decision() if i == s.human else (s.ctrl[i].decision if s.ctrl[i] is not None else None)
+    ex = (getattr(d, "extra", None) or {}) if d is not None else {}
     if i == s.human and st["hints"] and pl.phase == PH_FALL and pl.piece is not None:
-        d = s.hint_decision()
         if d is not None and hasattr(d, "move") and hasattr(d.move, "hold"):
             plan = d.plan if st["hint_plan"] and d.plan else [d.move]
             if not plan or plan[0] != d.move:
                 plan = [d.move]
             ghost = tplan_cells(pl, plan)
-    draw_tetris_player(p, x0, top, cell, pl, m.frame, ghost=ghost, popup=s.popups[i], result=_result_for(m, i, n))
+            if st["hint_plan"]:
+                target = ex.get("target")          # the rest of the opener's shape, faintly
+    # the pattern being built: an AI's own, or (with hints on) the one the hints follow for the human
+    chip = None
+    if (i != s.human or st["hints"]) and not m.over:
+        # an AI's decision is cleared while it decides the next piece: keep showing its last one meanwhile
+        last = d if (d is not None or i == s.human) else s.analysis[i]
+        chip = pattern_text((getattr(last, "extra", None) or {}) if last is not None else {})
+    draw_tetris_player(p, x0, top, cell, pl, m.frame, ghost=ghost, popup=s.popups[i], result=_result_for(m, i, n),
+                       target=target, chip=chip)
     draw_header(p, x0, top - 2.45 * cell, field_w, cell, s.names[i], pl.score)
     d = s.analysis[i] if i != s.human else None
     p.setFont(font(cell * 0.34, True))
@@ -317,6 +329,15 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n):
 
 
 GameView._paint_tetris = _paint_tetris
+
+
+def pattern_text(extra) -> str | None:
+    """'TKI 3, Fonzie 4/7' while an opener is being followed, '4-wide build' while the towers go up."""
+    if extra.get("opener"):
+        name = str(extra["opener"]).replace(" (mirrored)", "")
+        done, total = extra.get("progress", (0, 0))
+        return f"{name}  {done}/{total}" if total else name
+    return extra.get("pattern") or None
 
 
 class PlayPage(QWidget):
@@ -361,6 +382,16 @@ class PlayPage(QWidget):
             c.setToolTip("What this seat plays: Puyo (chain puzzle) or Tetris (falling blocks).\n"
                          "Puyo and Tetris players can play each other.")
             c.setFixedWidth(96)
+        # the opener a Tetris seat's AI follows (a human seat: the opener its hints follow)
+        self.o1 = QComboBox()
+        self.o2 = QComboBox()
+        for c in (self.o1, self.o2):
+            for val, label in openbook.choice_items():
+                c.addItem(label, val)
+            c.setToolTip("Tetris opener for this seat (Hard Drop wiki openers: TKI, DT Cannon, PCO, MKO...).\n"
+                         "Bot's choice: the AI's own (Opener master always opens with one, Strong when the\n"
+                         "first bag suits one). Picking an opener makes any Tetris AI build it whenever the\n"
+                         "pieces allow. For a human seat, the hints follow it.")
         self.speed = QComboBox()
         for v in SPEEDS:
             self.speed.addItem(f"{v:g}x", v)
@@ -378,9 +409,15 @@ class PlayPage(QWidget):
         self.btn_step = QPushButton("Step  (N)")
         self.btn_undo = QPushButton("Undo  (U)")
         # each seat on two lines: its game, then who plays it at full width (long bot names fit)
-        for row, (lab, gc, pc) in enumerate((("Player 1", self.g1, self.p1), ("Player 2", self.g2, self.p2))):
+        for row, (lab, gc, oc, pc) in enumerate((("Player 1", self.g1, self.o1, self.p1),
+                                                 ("Player 2", self.g2, self.o2, self.p2))):
             gl.addWidget(QLabel(lab), 2 * row, 0)
-            gl.addWidget(gc, 2 * row, 1, 1, 2, Qt.AlignLeft)
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(6)
+            line.addWidget(gc)
+            line.addWidget(oc, 1)
+            gl.addLayout(line, 2 * row, 1, 1, 2)
             gl.addWidget(pc, 2 * row + 1, 0, 1, 3)
         gl.addWidget(self.seat_note, 4, 0, 1, 3)
         gl.addWidget(QLabel("Speed"), 5, 0)
@@ -470,7 +507,7 @@ class PlayPage(QWidget):
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo, self.btn_hint, self.hints, self.plan,
                   self.trigger, self.untimed):
             b.setFocusPolicy(Qt.NoFocus)
-        for c in (self.p1, self.p2, self.speed, self.hint_src, self.detail, self.g1, self.g2):
+        for c in (self.p1, self.p2, self.speed, self.hint_src, self.detail, self.g1, self.g2, self.o1, self.o2):
             c.setMinimumHeight(30)
             c.setFocusPolicy(Qt.ClickFocus)
             # long bot names must not widen the panel: the closed box elides, the list shows them whole
@@ -486,6 +523,8 @@ class PlayPage(QWidget):
         self.p2.activated.connect(lambda: self.on_seat(2))
         self.g1.activated.connect(lambda: self.on_game(1))
         self.g2.activated.connect(lambda: self.on_game(2))
+        self.o1.activated.connect(lambda: self.on_opener(1))
+        self.o2.activated.connect(lambda: self.on_opener(2))
         self.speed.activated.connect(lambda: self.set_opt("speed", self.speed.currentData()))
         self.untimed.toggled.connect(lambda v: self.set_opt("untimed", v, restart=True))
         self.hints.toggled.connect(self.on_hints)
@@ -541,6 +580,11 @@ class PlayPage(QWidget):
 
     def load_from_settings(self):
         s = self.settings
+        for w, val in ((self.o1, s.opener(1)), (self.o2, s.opener(2))):
+            w.blockSignals(True)
+            i = w.findData(val)
+            w.setCurrentIndex(i if i >= 0 else 0)
+            w.blockSignals(False)
         for w, val in ((self.p1, s["p1"]), (self.p2, s["p2"]), (self.speed, s["speed"]),
                        (self.detail, s["log_detail"]), (self.g1, s.game(1)), (self.g2, s.game(2)),
                        (self.hint_src, s[self.hint_key()])):
@@ -560,6 +604,8 @@ class PlayPage(QWidget):
         for w in (self.hints, self.plan, self.hint_src, self.btn_hint, self.btn_undo, self.untimed):
             w.setEnabled(human)
         self.trigger.setEnabled(human and self.human_game() == "puyo")
+        for seat, oc in ((1, self.o1), (2, self.o2)):
+            oc.setVisible(self.settings.game(seat) == "tetris" and self.settings[f"p{seat}"] != NOBODY)
 
     def set_opt(self, key, value, restart=False):
         self.settings[key] = value
@@ -609,6 +655,15 @@ class PlayPage(QWidget):
         self.reload_choices()
         self.load_from_settings()
         self.new_game()
+
+    def on_opener(self, seat):
+        """A seat's Tetris opener changed: its AI (or the human's hints) follows it from the next piece."""
+        val = (self.o1 if seat == 1 else self.o2).currentData()
+        self.settings[f"p{seat}_opener"] = val
+        self.settings.save()
+        s = self.session
+        if s is not None and seat in getattr(s, "seat_no", []):
+            s.set_opener(s.seat_no.index(seat), val)
 
     def on_hints(self, v):
         self.settings["hints"] = bool(v)

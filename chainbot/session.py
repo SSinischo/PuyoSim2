@@ -11,7 +11,7 @@ from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
 from .replay import Recorder
 from .paths import replays_dir
-from .settings import HUMAN, seats, spec_game
+from .settings import HUMAN, NOBODY, seats, spec_game
 
 COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
 GO_FRAMES = 40                     # how long "GO!" stays up once play starts
@@ -135,6 +135,12 @@ class GameSession:
         self.specs = []
         self.ctrl = []
         self.names = []
+        # the seat (1 / 2) of each player, for per-seat settings such as the Tetris opener
+        if players:
+            self.seat_no = list(range(1, n + 1))
+        else:
+            self.seat_no = [k for k in (1, 2) if settings[f"p{k}"] not in ("", NOBODY)][:n] or [1]
+            self.seat_no += list(range(len(self.seat_no) + 1, n + 1))
         self.win_hist = [[] for _ in range(n)]     # (frame, move number, win estimate) per neural decision
         device = settings["device"]
         for i, spec in enumerate(specs):
@@ -148,6 +154,8 @@ class GameSession:
                 if getattr(agent, "game", "puyo") != kinds[i]:
                     # a spec for the other game (e.g. after the seat's game changed): use that game's AI
                     agent = make_agent("", store, device, game=kinds[i])
+                if kinds[i] == "tetris" and hasattr(agent, "set_opener"):
+                    agent.set_opener(self._opener_choice(i))
                 self.specs.append(spec)
                 interval = ttiming.ai_input_interval if kinds[i] == "tetris" else timing.ai_input_interval
                 self.ctrl.append(AIController(agent, i, interval=interval, kind=kinds[i]))
@@ -241,8 +249,24 @@ class GameSession:
             ag = make_agent(self.hint_spec(), self.store, self.s["device"], game=game)
             if getattr(ag, "game", "puyo") != game:
                 ag = make_agent("", self.store, self.s["device"], game=game)
+            if game == "tetris" and hasattr(ag, "set_opener"):
+                ag.set_opener(self._opener_choice(self.human))   # the hints follow the seat's opener
             self.hint_agent = ag
         return self.hint_agent
+
+    def _opener_choice(self, idx) -> str:
+        getter = getattr(self.s, "opener", None)
+        return getter(self.seat_no[idx]) if getter is not None and idx is not None else ""
+
+    def set_opener(self, idx, choice):
+        """Change the opener a player's Tetris AI (or a human's hints) follows, from the next piece on."""
+        c = self.ctrl[idx] if idx is not None and idx < len(self.ctrl) else None
+        if c is not None and hasattr(c.agent, "set_opener"):
+            c.agent.set_opener(choice)
+        if idx == self.human and self.hint_agent is not None and hasattr(self.hint_agent, "set_opener"):
+            self.hint_agent.set_opener(choice)
+            if self.s["hints"]:
+                self.start_hint()
 
     def start_hint(self):
         if self.human is None:

@@ -44,6 +44,8 @@ DEFAULTS = {
     "p2": "search:normal",            # player 2: the same choices
     "p1_game": "puyo",                # what each seat plays: "puyo" or "tetris"
     "p2_game": "puyo",
+    "p1_opener": "",                  # Tetris opener each seat's AI (or a human seat's hints) follows:
+    "p2_opener": "",                  # "" its own choice, "none", "any" or an opener name (tetris/openbook.py)
     "trules": TetrisRules().to_dict(),
     "ttiming": TetrisTiming().to_dict(),
     "t_hint_source": "tsearch:strong",  # hints for a human playing falling blocks
@@ -184,6 +186,10 @@ class Settings:
 
     def seat_games(self) -> list:
         return seat_games(self.d["p1"], self.d["p2"], self.game(1), self.game(2))
+
+    def opener(self, seat: int) -> str:
+        """The Tetris opener choice of a seat (see tetris/openbook.Follow.set_choice)."""
+        return str(self.d.get(f"p{seat}_opener", "") or "")
 
     def seed(self):
         s = str(self.d.get("seed", "")).strip()
