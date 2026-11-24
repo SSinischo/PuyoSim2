@@ -1,0 +1,5864 @@
+{
+"note": "Built by tools/build_openbook.py from openers.json. Rows bottom first; X = cells earlier stages left, letters = the pieces this stage places (each group of four is one piece).",
+"openers": [
+{
+"name": "TKI",
+"about": "a T-spin double from the first bag (TKI 3), with the Fonzie, flat-top and castle-top continuations",
+"source": "https://four.lol/openers/tki"
+},
+{
+"name": "DT Cannon",
+"about": "a T-spin double straight into a T-spin triple, for an early L+S or J+Z",
+"source": "https://four.lol/methods/dt-cannon"
+},
+{
+"name": "PCO",
+"about": "the Perfect Clear Opener: a 4-line perfect clear with I on hold, recoveries when it fails",
+"source": "https://four.lol/perfect-clears/opener"
+},
+{
+"name": "Hachispin",
+"about": "T-spin single, T-spin triple, then a perfect clear",
+"source": "https://four.lol/openers/hachispin"
+},
+{
+"name": "MKO",
+"about": "stacking that leaves a perfect clear or T-spin doubles",
+"source": "https://four.lol/openers/mko"
+},
+{
+"name": "C-Spin",
+"about": "a T-spin triple into a T-spin double",
+"source": "https://four.lol/methods/triple-double"
+},
+{
+"name": "BT Cannon",
+"about": "BT Cannon, C-Spin and perfect clear loop",
+"source": "https://four.lol/methods/bt-cannon"
+},
+{
+"name": "Mr. T-Spin's STD",
+"about": "T-spin single, triple, double for an early S or Z (and the Nosomi Cannon variant)",
+"source": "https://four.lol/openers/mr-tspin"
+},
+{
+"name": "Albatross",
+"about": "an air T-spin double, T-spin triple and T-spin double",
+"source": "https://four.lol/openers/albatross"
+},
+{
+"name": "Gamushiro",
+"about": "T-spin triple, T-spin double or single, perfect clear",
+"source": "https://four.lol/openers/gamushiro"
+},
+{
+"name": "New DT Cannon",
+"about": "a 5-bag TSD, TST, TSD, Tetris, perfect clear loop based on DT Cannon",
+"source": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"name": "Sailboat",
+"about": "T-spin single, single, triple",
+"source": "https://four.lol/openers/sailboat"
+},
+{
+"name": "SD PC",
+"about": "T-spin single, double, then a perfect clear",
+"source": "https://four.lol/openers/sd-pc"
+},
+{
+"name": "TT PC",
+"about": "a T-spin triple and a perfect clear",
+"source": "https://four.lol/openers/tt-pc"
+},
+{
+"name": "Black Tea Cannon",
+"about": "two T-spin doubles, then a 6 or 8-high perfect clear",
+"source": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"name": "Viper",
+"about": "a T-spin double and an almost certain perfect clear",
+"source": "https://four.lol/openers/viper"
+},
+{
+"name": "Ajanba TSD",
+"about": "TKI with the I one column right: two T-spin doubles in two bags, then a perfect clear chance",
+"source": "https://harddrop.com/wiki/Opener#Ajanba_TSD"
+},
+{
+"name": "Pokemino's STD",
+"about": "T-spin single, triple, double for an early L or J",
+"source": "https://harddrop.com/wiki/Opener#Pokemino%27s_STD"
+},
+{
+"name": "Number One",
+"about": "an early-O opener with a T-spin double and stacked follow-ups",
+"source": "https://harddrop.com/wiki/Opener#Number_One"
+},
+{
+"name": "Pelican",
+"about": "an early S, Z or T opener: T-spin double then T-spin triple",
+"source": "https://harddrop.com/wiki/Opener#Pelican"
+}
+],
+"stages": [
+{
+"id": "TKI#9",
+"opener": "TKI",
+"label": "TKI 3, Fonzie",
+"rows": [
+"LLTIIIISOO",
+"LTTTZZSSOO",
+"L..ZZ.SJJJ",
+".......J.."
+],
+"next": [
+"TKI#18",
+"TKI#19",
+"TKI#20",
+"TKI#26",
+"TKI#29",
+"TKI#32",
+"TKI#33"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#10",
+"opener": "TKI",
+"label": "TKI 3, Flat Top",
+"rows": [
+"LLTIIIISOO",
+"LTTTZZSSOO",
+"L..ZZJS...",
+"...JJJ...."
+],
+"next": [
+"TKI#42",
+"TKI#43",
+"TKI#44",
+"TKI#45",
+"TKI#46",
+"TKI#47",
+"TKI#48",
+"TKI#49",
+"TKI#50",
+"TKI#68",
+"TKI#69",
+"TKI#71",
+"TKI#87",
+"TKI#92",
+"TKI#93",
+"TKI#98"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#11",
+"opener": "TKI",
+"label": "TKI 3, Castle Top",
+"rows": [
+"LLTIIIISOO",
+"LTTTZZSSOO",
+"L..ZZ.S.JJ",
+".........J",
+".........J"
+],
+"next": [
+"TKI#135",
+"TKI#138",
+"TKI#139",
+"TKI#140",
+"TKI#141",
+"TKI#142"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#12",
+"opener": "TKI",
+"label": "",
+"rows": [
+"JJJTIIIIOO",
+"JSTTTZZLOO",
+"SS..ZZ.LLL",
+"S........."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#13",
+"opener": "TKI",
+"label": "",
+"rows": [
+"LLTIIIIJJJ",
+"LTTTSOOJZZ",
+"L..SSOOZZ.",
+"...S......"
+],
+"next": [
+"TKI#106",
+"TKI#107",
+"TKI#110",
+"TKI#111",
+"TKI#112",
+"TKI#113",
+"TKI#114",
+"TKI#115",
+"TKI#116",
+"TKI#128",
+"TKI#129"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#14",
+"opener": "TKI",
+"label": "",
+"rows": [
+"LLTIIIIJJJ",
+"LTTTZZSJOO",
+"L..ZZSS.OO",
+".....S...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#15",
+"opener": "TKI",
+"label": "",
+"rows": [
+"LLZZTIIIIJ",
+"LZZTTTSJJJ",
+"L....SS...",
+".....S...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#18",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XZZXX.XXXX",
+"ZZSS...XOO",
+"JJJSS..LOO",
+"JIIII..LLL"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#19",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XSLXX.XXXX",
+"SSLZ...XJJ",
+"SLLZZ..OOJ",
+"IIIIZ..OOJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#20",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XSLXX.XXXX",
+"SSLZ...XOO",
+"SLLZZ...OO",
+"IIIIZ....."
+],
+"next": [
+"TKI#23"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#23",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XXXXXTXXXX",
+"XXXXTTTXXX",
+"XXXXXJJJXX",
+"XXXXXJIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#24",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XXXXX..XXX",
+"XXXXX..XXX",
+"SSIIII.ZJJ",
+".SS....ZZJ",
+"........ZJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#25",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XXXXX..XXX",
+"XXXXX..XXX",
+"LLJJJ.IIII",
+"L.JSS.....",
+"L...SS...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#26",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XZZXXTXXXX",
+"ZZSSTTTXOO",
+"JJJSS...OO",
+"JIIII....."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#29",
+"opener": "TKI",
+"label": "Fonzie continuation · 6-height PC",
+"rows": [
+"XZZXXTXXXX",
+"ZZSSTTTXOO",
+"JJJSS..LOO",
+"J......LLL"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#32",
+"opener": "TKI",
+"label": "Fonzie continuation · LST",
+"rows": [
+"XLLXX.XXXX",
+"ILSS...XOO",
+"IL.SS...OO",
+"I.........",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#33",
+"opener": "TKI",
+"label": "Fonzie continuation · LST",
+"rows": [
+"XZZXXTXXXX",
+"ZZSSTTTXJJ",
+"LL.SS....J",
+"L........J",
+"L........."
+],
+"next": [
+"TKI#38"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#36",
+"opener": "TKI",
+"label": "Fonzie continuation · LST",
+"rows": [
+"XX.XXJJZXX",
+"X...JJJZZI",
+"X..OOJJZZI",
+"...OOJ.ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#37",
+"opener": "TKI",
+"label": "Fonzie continuation · LST",
+"rows": [
+"XX.XXJJIXX",
+"X...ZZJIOO",
+"X..ZZJJIOO",
+"...JJJ.I.."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#38",
+"opener": "TKI",
+"label": "Fonzie continuation · LST",
+"rows": [
+"XX.XXOOOOX",
+"X...ZOOOOX",
+"XS..ZZLLL.",
+"SS...Z..L.",
+"S........."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#40",
+"opener": "TKI",
+"label": "TKI 3, Flat Top",
+"rows": [
+"LLTIIIIJOO",
+"LTTTSJJJOO",
+"L..SSZZ...",
+"...SZZ...."
+],
+"next": [
+"TKI#42",
+"TKI#43",
+"TKI#44",
+"TKI#45",
+"TKI#46",
+"TKI#47",
+"TKI#48",
+"TKI#49",
+"TKI#50",
+"TKI#68",
+"TKI#69",
+"TKI#71",
+"TKI#87",
+"TKI#92",
+"TKI#93",
+"TKI#98"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#42",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXOOI",
+"SS.XXXLOOI",
+"S...ZZLLLI",
+"...ZZ.JJJI",
+"......J..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#43",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXLLL",
+"SS.XXXIOOL",
+"S...ZZIOOJ",
+"...ZZ.IJJJ",
+"......I..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#44",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXLLL",
+"SS.XXXJJJL",
+"S...ZZJOOI",
+"...ZZ..OOI",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#45",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXJOO",
+"SS.XXXLJOO",
+"S...ZZLJJI",
+"...ZZLL..I",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#46",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXOOI",
+"SS.XXXJOOI",
+"S...JJJZZI",
+"...LLLZZ.I",
+".....L...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#47",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXXL..",
+"SS.XXXILLL",
+"S...ZZIJJJ",
+"...ZZ.IJ..",
+"......I..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#48",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXX..J",
+"SS.XXXIJJJ",
+"S...ZZILLL",
+"...ZZ.I..L",
+"......I..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#49",
+"opener": "TKI",
+"label": "Flat top continuation · 2nd TSD",
+"rows": [
+"XS.XXXX.JI",
+"SS.XXXJJJI",
+"S...ZZLLLI",
+"...ZZ...LI"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#50",
+"opener": "TKI",
+"label": "Flat top continuation · LST",
+"rows": [
+"XS.XXXXLLL",
+"SSTXXXIOOL",
+"STTTZZIOOJ",
+"...ZZ.IJJJ",
+"......I..."
+],
+"next": [
+"TKI#83"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#68",
+"opener": "TKI",
+"label": "Flat top continuation · Imperial Cross",
+"rows": [
+"XOOXXXX.JJ",
+"LOOXXX...J",
+"LLLIIII.ZJ",
+"........ZZ",
+".......SSZ",
+"........SS"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#69",
+"opener": "TKI",
+"label": "Flat top continuation · Imperial Cross",
+"rows": [
+"XSLXXXX.JJ",
+"SSLXXX...J",
+"SLLIIII.ZJ",
+"........ZZ",
+".......OOZ",
+".......OO."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#71",
+"opener": "TKI",
+"label": "Flat top continuation · Imperial Cross",
+"rows": [
+"XOOXXXXTJJ",
+"LOOXXX.TTJ",
+"LLLIIIITZJ",
+"........ZZ",
+".......SSZ",
+"........SS"
+],
+"next": [
+"TKI#73"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#73",
+"opener": "TKI",
+"label": "Flat top continuation · Imperial Cross",
+"rows": [
+"XXXXXXTXXX",
+"JJJOOTTTXX",
+"JZZOOSSXXX",
+"ZZIIIISSXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#83",
+"opener": "TKI",
+"label": "Flat top continuation · Donation",
+"rows": [
+"XX.XXXXXXX",
+".S.XXJXXXX",
+"SSTJJJXOOI",
+"STTTZZLOOI",
+"...ZZ.LLLI",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#87",
+"opener": "TKI",
+"label": "Flat top continuation · 8-height PC · With S",
+"rows": [
+"XS.XXXXOOI",
+"SSTXXXLOOI",
+"STTTZZLLLI",
+"...ZZ.JJJI",
+"......J..."
+],
+"next": [
+"TKI#83"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#92",
+"opener": "TKI",
+"label": "Flat top continuation · 8-height PC · With Z",
+"rows": [
+"XS.XXXXOOI",
+"SSTXXXLOOI",
+"STTTZZLLLI",
+"...ZZJJJ.I",
+".....J...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#93",
+"opener": "TKI",
+"label": "Flat top continuation · 8-height PC · With Z",
+"rows": [
+"XS.XXXXOOI",
+"SSTXXXJOOI",
+"STTTJJJZZI",
+"...LLLZZ.I",
+".....L...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#98",
+"opener": "TKI",
+"label": "Flat top continuation · 8-height PC",
+"rows": [
+"XS.XXXXOOI",
+"SS.XXXLOOI",
+"S...ZZLLLI",
+"...ZZJJJ.I",
+".....J...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#106",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXXI",
+"SS.XLLLOOI",
+"S...ZZLOOI",
+"...ZZ.JJJI",
+"......J..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#107",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXXJ",
+"SS.XLLLJJJ",
+"S...ZZLOOI",
+"...ZZ..OOI",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#110",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXX.",
+"SS.XIIIIOO",
+"S...ZZLLOO",
+"...ZZ.L...",
+"......L..."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#111",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXX.",
+"SS.XIIIIOO",
+"S...ZZJJOO",
+"...ZZ..J..",
+".......J.."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#112",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXX.",
+"SS.XOOIIII",
+"S...OOZZLL",
+"...JJZZ.L.",
+"....J...L.",
+"....J....."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#113",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXXI",
+"SS.XOOZJJI",
+"S...OOZZJI",
+"...LLL.ZJI",
+".....L...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#114",
+"opener": "TKI",
+"label": "Unnamed continuation · 2nd TSD",
+"rows": [
+"XS.XXXXXXJ",
+"SS.XLIZJJJ",
+"S...LIZZOO",
+"...LLI.ZOO",
+".....I...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#115",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"X..XXXXXXI",
+"...XTTTOOI",
+".....TLOOI",
+"......LLLI"
+],
+"next": [
+"TKI#117",
+"TKI#118"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#116",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XZZXXXXXXI",
+"ZZJX.....I",
+"OOJ......I",
+"OOJJ.....I"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#117",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XZZXXXXXXX",
+"ZZJXXXXXXX",
+"OOJSSXXXXX",
+"OOJJSSXXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#118",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XZZXXXXXXX",
+"ZZJXXXXXXX",
+"JJJSSXXXXX",
+"IIIISSXXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#124",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XXXXXXXXXX",
+"XXXXTJLLLX",
+"XXXTTJSSLX",
+"XXXXTJJSSX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#125",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XXXXXXXXXX",
+"XXXXTTTOOX",
+"XXXSSTLOOX",
+"XXXXSSLLLX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#127",
+"opener": "TKI",
+"label": "Unnamed continuation · 6-height PC",
+"rows": [
+"XXXXXXXXXX",
+"XXXXTLLLLX",
+"XXXTTLLLLX",
+"XXXXTIIIIX"
+],
+"next": [],
+"src": "https://four.lol/openers/tki",
+"plain_t": true
+},
+{
+"id": "TKI#128",
+"opener": "TKI",
+"label": "Unnamed continuation · 8-height PC",
+"rows": [
+"XS.XXXXXXI",
+"SSTXLLLOOI",
+"STTTZZLOOI",
+"...ZZ.JJJI",
+"......J..."
+],
+"next": [
+"TKI#83"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#129",
+"opener": "TKI",
+"label": "Unnamed continuation · 8-height PC",
+"rows": [
+"XS.XXXXXXI",
+"SSTXLLLOOI",
+"STTTZZLOOI",
+"...ZZJJJ.I",
+".....J...."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#135",
+"opener": "TKI",
+"label": "Castle top continuation · 6-height PC",
+"rows": [
+"XZZXX.XIXX",
+"ZZSS...IJX",
+"OOLSS..IJX",
+"OOLLL..IJJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#138",
+"opener": "TKI",
+"label": "Castle top continuation · 6-height PC",
+"rows": [
+"X..XXTXIXX",
+"....TTTIJX",
+".....OOIJX",
+".....OOIJJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#139",
+"opener": "TKI",
+"label": "Castle top continuation · Imperial Cross",
+"rows": [
+"XSLXXJX.XX",
+"SSLJJJ...X",
+"SLLIIII.ZX",
+"........ZZ",
+".......OOZ",
+".......OO."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#140",
+"opener": "TKI",
+"label": "Castle top continuation · Imperial Cross",
+"rows": [
+"XSLXXJX.XX",
+"SSLLLJ...X",
+"SIIIIJJ.ZX",
+"........ZZ",
+".......OOZ",
+".......OO."
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#141",
+"opener": "TKI",
+"label": "Castle top continuation · Imperial Cross",
+"rows": [
+"XOOXXJX.XX",
+"LOOJJJ...X",
+"LLLIIII.ZX",
+"........ZZ",
+".......SSZ",
+"........SS"
+],
+"next": [],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "TKI#142",
+"opener": "TKI",
+"label": "Castle top continuation · Imperial Cross",
+"rows": [
+"XOOXXJXTXX",
+"LOOJJJ.TTX",
+"LLLIIIITZX",
+"........ZZ",
+".......SSZ",
+"........SS"
+],
+"next": [
+"TKI#73"
+],
+"src": "https://four.lol/openers/tki"
+},
+{
+"id": "DT Cannon#0",
+"opener": "DT Cannon",
+"label": "LS base",
+"rows": [
+"OO.LLLIJJJ",
+"OO.SSLIJZZ",
+"....SSIZZ.",
+"...TTTI...",
+"....T....."
+],
+"next": [
+"DT Cannon#2",
+"DT Cannon#14",
+"DT Cannon#22",
+"DT Cannon#23",
+"DT Cannon#24",
+"DT Cannon#27"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#1",
+"opener": "DT Cannon",
+"label": "JZ base",
+"rows": [
+"OO.ZJJILLS",
+"OO.ZZJILSS",
+"....ZJILS.",
+"...TTTI...",
+"....T....."
+],
+"next": [
+"DT Cannon#2",
+"DT Cannon#14",
+"DT Cannon#22",
+"DT Cannon#23",
+"DT Cannon#24",
+"DT Cannon#27"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#2",
+"opener": "DT Cannon",
+"label": "",
+"rows": [
+"XX.XXXXXXX",
+"XX.XXXXXXX",
+"J...XXXXXI",
+"J..XXXXOOI",
+"JJ.LXZZOOI",
+"...LZZ.SSI",
+"..LL....SS"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#10",
+"opener": "DT Cannon",
+"label": "TSZ base",
+"rows": [
+"OO.ZTTTSLI",
+"OO.ZZTSSLI",
+"....Z.SLLI",
+"...JJ....I",
+"....J.....",
+"....J....."
+],
+"next": [
+"DT Cannon#11",
+"DT Cannon#12"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#11",
+"opener": "DT Cannon",
+"label": "",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXIXXXX",
+"J..XXIOOZX",
+"JJ.LXIOOZZ",
+"...LXI.SSZ",
+"..LL....SS"
+],
+"next": [
+"DT Cannon#25",
+"DT Cannon#31"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#12",
+"opener": "DT Cannon",
+"label": "",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXIXXXX",
+"J..XXIZSSX",
+"JJ.LXIZZSS",
+"...LXI.ZOO",
+"..LL....OO"
+],
+"next": [
+"DT Cannon#25",
+"DT Cannon#31"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#13",
+"opener": "DT Cannon",
+"label": "DT Perfect Clear",
+"rows": [
+"XX.XXXXXXX",
+"XX.XXXXXXX",
+"X...XXXXXI",
+"X..XXXXOOI",
+"XX.XXZZOOI",
+"...XZZSSSI",
+"..XXJSSLSS",
+"..OOJSZLLL",
+"..OOJJZZ..",
+"...IIIIZ.."
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#14",
+"opener": "DT Cannon",
+"label": "DT Perfect Clear",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXXXXXI",
+"J..XXXXOOI",
+"JJ.LXZZOOI",
+"...LZZS..I",
+"..LL.SS...",
+".....S...."
+],
+"next": [
+"DT Cannon#15",
+"DT Cannon#43"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#15",
+"opener": "DT Cannon",
+"label": "DT Perfect Clear",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"...XXXXSSX",
+"..XXJXXLSS",
+"..OOJXZLLL",
+"..OOJJZZ..",
+"...IIIIZ.."
+],
+"next": [
+"DT Cannon#20",
+"DT Cannon#21"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#20",
+"opener": "DT Cannon",
+"label": "Amemiya Cannon",
+"rows": [
+".LLXXXXXXX",
+".LXXXXXXXX",
+".LXXXXXXXX",
+".SXXXXXX.I",
+"SS.XXXXXJI",
+"S...ZZJJJI",
+"...ZZ....I"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#21",
+"opener": "DT Cannon",
+"label": "Amemiya Cannon",
+"rows": [
+".LLXXXXXXX",
+".LXXXXXXXX",
+".LXXXXXXXX",
+".SXXXXXX.I",
+"SS.XXXXXJI",
+"S...OOJJJI",
+"...ZOO...I",
+"...ZZ.....",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#22",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XX.XXXXXXX",
+"XX.XXXXXXX",
+"J...XXXXXI",
+"J..XXXXOOI",
+"JJ.LXZZOOI",
+"LL.LZZZSSI",
+"L.LLSSZZSS",
+"L..ZZSSZOO",
+"J.ZZIIIIOO",
+"J.........",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#23",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XX.XXXXXXX",
+"XX.XXXXXXX",
+"J...XXXXXI",
+"J..XXXXOOI",
+"JJ.LXSZOOI",
+"LL.LSSZZZI",
+"L.LLSOOZZZ",
+"L..ZZOOSSZ",
+"J.ZZIIIISS",
+"J.........",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#24",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXXXXXI",
+"J..XXXXOOI",
+"JJ.LXZZOOI",
+"...LZZ.SSI",
+"..LL....SS"
+],
+"next": [
+"DT Cannon#25",
+"DT Cannon#31"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#25",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"LL.XXXZXXX",
+"L.XXSSZZXX",
+"L....SSZOO",
+"J...IIIIOO",
+"J.........",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#27",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXXXXXI",
+"J..XXXXOOI",
+"JJ.LXSZOOI",
+"...LSSZZ.I",
+"..LLS..Z.."
+],
+"next": [
+"DT Cannon#28"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#28",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"LL.XXXXXZX",
+"L.XXXOOXZZ",
+"L....OOSSZ",
+"J...IIIISS",
+"J.........",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#31",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"LL.XXXZXXX",
+"L.XXSSZZXX",
+"L....SSZJI",
+"......JJJI",
+".......OOI",
+".......OOI"
+],
+"next": [
+"DT Cannon#32"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#32",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"XX.XXXXXXX",
+"X.XXXXXXXX",
+"X..ZZXXXXX",
+"J.ZZSSXXXX",
+"J....SSXXX",
+"JJ.....XXX"
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#34",
+"opener": "DT Cannon",
+"label": "DT C-Spin (DTTKI)",
+"rows": [
+"LL.XXXZXXX",
+"L.XXSSZZXX",
+"L....SSZJ.",
+"......JJJ."
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#43",
+"opener": "DT Cannon",
+"label": "DT DT",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"ILLXXXX.ZX",
+"ILXXJXX.ZZ",
+"ILJJJX...Z",
+"I...SS..OO",
+".....SS.OO"
+],
+"next": [
+"DT Cannon#44"
+],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "DT Cannon#44",
+"opener": "DT Cannon",
+"label": "DT DT",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXXTXX",
+"XXXXXXTTTX",
+"XLLLXX..XX",
+"JOOLIXX.XX",
+"JOOSI...ZZ",
+"JJSSI..ZZ.",
+"..S.I....."
+],
+"next": [],
+"src": "https://four.lol/methods/dt-cannon"
+},
+{
+"id": "PCO#0",
+"opener": "PCO",
+"label": "",
+"rows": [
+"JJJ....ZZT",
+"JOO...ZZTT",
+"LOO....SST",
+"LLL.....SS"
+],
+"next": [
+"PCO#4",
+"PCO#5",
+"PCO#6",
+"PCO#7",
+"PCO#8",
+"PCO#26",
+"PCO#27",
+"PCO#28",
+"PCO#29",
+"PCO#30"
+],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#1",
+"opener": "PCO",
+"label": "",
+"rows": [
+"JJJI...ZZT",
+"JOOI..ZZTT",
+"LOOI...SST",
+"LLLI....SS"
+],
+"next": [
+"PCO#43",
+"PCO#46",
+"PCO#52",
+"PCO#54",
+"PCO#55",
+"PCO#56",
+"PCO#57"
+],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#3",
+"opener": "PCO",
+"label": "",
+"rows": [
+"JOOL...ZZT",
+"JOOL..ZZTT",
+"JJLL...SST",
+"IIII....SS"
+],
+"next": [
+"PCO#43",
+"PCO#46",
+"PCO#52",
+"PCO#54",
+"PCO#55",
+"PCO#56",
+"PCO#57"
+],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#4",
+"opener": "PCO",
+"label": "Solutions · Vertical I",
+"rows": [
+"XXXIILLXXX",
+"XXXIILXXXX",
+"XXXIILTXXX",
+"XXXIITTTXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#5",
+"opener": "PCO",
+"label": "Solutions · Vertical I",
+"rows": [
+"XXXIJJJXXX",
+"XXXIJTXXXX",
+"XXXITTTXXX",
+"XXXIIIIIXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#6",
+"opener": "PCO",
+"label": "Solutions · Vertical I",
+"rows": [
+"XXXIJJJXXX",
+"XXXIJSXXXX",
+"XXXISSTXXX",
+"XXXISTTTXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#7",
+"opener": "PCO",
+"label": "Solutions · Vertical I",
+"rows": [
+"XXXITTTXXX",
+"XXXILTXXXX",
+"XXXILLLXXX",
+"XXXIIIIIXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#8",
+"opener": "PCO",
+"label": "Solutions · Vertical I",
+"rows": [
+"XXXITTTXXX",
+"XXXIJTXXXX",
+"XXXIJSSXXX",
+"XXXIJJSSXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#26",
+"opener": "PCO",
+"label": "Solutions · 1st Row I",
+"rows": [
+"XXXIIIIXXX",
+"XXXJJJXXXX",
+"XXXJZZTXXX",
+"XXXZZTTTXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#27",
+"opener": "PCO",
+"label": "Solutions · 1st Row I",
+"rows": [
+"XXXIIIIXXX",
+"XXXTSSXXXX",
+"XXXTTSSXXX",
+"XXXTIIIIXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#28",
+"opener": "PCO",
+"label": "Solutions · 1st Row I",
+"rows": [
+"XXXIIIIXXX",
+"XXXJOOXXXX",
+"XXXJOOTXXX",
+"XXXJJTTTXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#29",
+"opener": "PCO",
+"label": "Solutions · 1st Row I",
+"rows": [
+"XXXIIIIXXX",
+"XXXTTTXXXX",
+"XXXLTSSXXX",
+"XXXLLLSSXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#30",
+"opener": "PCO",
+"label": "Solutions · 1st Row I",
+"rows": [
+"XXXIIIIXXX",
+"XXXLLLXXXX",
+"XXXOOLTXXX",
+"XXXOOTTTXX"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener",
+"plain_t": true
+},
+{
+"id": "PCO#43",
+"opener": "PCO",
+"label": "Recovery · Tetris",
+"rows": [
+"XXXXILLXXX",
+"XXXXILXXXX",
+"XXXXILSXXX",
+"XXXXISSZXX",
+".....S.ZZ.",
+"........Z."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#46",
+"opener": "PCO",
+"label": "Recovery · Kaidan",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LZXXX",
+"XXXX.SZZXX",
+"....SS.ZOO",
+"....S...OO",
+".......JJJ",
+".......J.."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#52",
+"opener": "PCO",
+"label": "Recovery · Kaidan",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LSXXX",
+"XXXX.SSZXX",
+".....S.ZZ.",
+"........Z."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#54",
+"opener": "PCO",
+"label": "Recovery · TST",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LSXXX",
+"XXXX.SS.XX",
+".....S..OO",
+"...IIII.OO"
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#55",
+"opener": "PCO",
+"label": "Recovery · TST",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LSXXX",
+"XXXXJSS.XX",
+"..JJJS..OO",
+"...IIII.OO",
+"........ZZ",
+".......ZZ."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#56",
+"opener": "PCO",
+"label": "Recovery · Unnamed Technique",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LJXXX",
+"XXXXJJJ.XX",
+"OOIIII...S",
+"OO......SS",
+"........S."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "PCO#57",
+"opener": "PCO",
+"label": "Recovery · Unnamed Technique",
+"rows": [
+"XXXX.LLXXX",
+"XXXX.LXXXX",
+"XXXX.LJXXX",
+"XXXXJJJ.XX",
+"OO.......S",
+"OO......SS",
+"........S."
+],
+"next": [],
+"src": "https://four.lol/perfect-clears/opener"
+},
+{
+"id": "Hachispin#0",
+"opener": "Hachispin",
+"label": "",
+"rows": [
+"IL...OOSS.",
+"ILLLJOOTSS",
+"I.JJJZTTT.",
+"I....ZZ...",
+"......Z..."
+],
+"next": [
+"Hachispin#2",
+"Hachispin#9",
+"Hachispin#22",
+"Hachispin#23"
+],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#2",
+"opener": "Hachispin",
+"label": "",
+"rows": [
+"XX...XXXXL",
+"XTXXXXXXXL",
+"XTTZZXXILL",
+"JTZZSSXIOO",
+"J....SSIOO",
+"JJ.....I.."
+],
+"next": [
+"Hachispin#4",
+"Hachispin#13",
+"Hachispin#25",
+"Hachispin#28",
+"Hachispin#31",
+"Hachispin#34",
+"Hachispin#35",
+"Hachispin#36",
+"Hachispin#37"
+],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#4",
+"opener": "Hachispin",
+"label": "",
+"rows": [
+"XXZZTXXXXX",
+"XZZTTXXXXX",
+"XXJLTSSXOO",
+"JJJLLLSSOO"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin",
+"plain_t": true
+},
+{
+"id": "Hachispin#9",
+"opener": "Hachispin",
+"label": "TST · 1",
+"rows": [
+"XX...XXXXL",
+"X.XXXXXXXL",
+"X..ZZXXILL",
+"J.ZZSSXIOO",
+"J....SSIOO",
+"JJ.....I.."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#13",
+"opener": "Hachispin",
+"label": "TST · 1",
+"rows": [
+"XXTLLXXXXX",
+"XTTLJXXXXX",
+"XXTLJSSXOO",
+"IIIIJJSSOO"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin",
+"plain_t": true
+},
+{
+"id": "Hachispin#22",
+"opener": "Hachispin",
+"label": "TST · 2 and 3",
+"rows": [
+"XX...XXXXI",
+"X.XXXXXXXI",
+"X..ZZXXOOI",
+"J.ZZSSXOOI",
+"J....SSLLL",
+"JJ.......L"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#23",
+"opener": "Hachispin",
+"label": "TST · 2 and 3",
+"rows": [
+"XX...XXXXI",
+"X.XXXXXXXI",
+"X..ZZXXOOI",
+"J.ZZSSXOOI",
+"J....SSLL.",
+"JJ.....L..",
+".......L.."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#25",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 7-2 Stacking",
+"rows": [
+"XXTJJXXXXX",
+"XTTTJXXXXX",
+"XX..JOOXZZ",
+"LL...OOZZI",
+"L........I",
+"LS.......I",
+"SS.......I",
+"S........."
+],
+"next": [
+"Hachispin#27"
+],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#27",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 7-2 Stacking",
+"rows": [
+"XX.ZXXXXXX",
+"XXTZZXXXXX",
+"XTTTZJLLLX",
+"XX...JSSLX",
+"XX...JJSSX",
+"X........."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#28",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 6-3 Stacking",
+"rows": [
+"XXTJJXXXXX",
+"XTT.JXXXXX",
+"XXT.JOOXZZ",
+"LL...OOZZS",
+"L...IIIISS",
+"L.......S."
+],
+"next": [
+"Hachispin#30"
+],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#30",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 6-3 Stacking",
+"rows": [
+"XXX.XXXXXX",
+"XXX.XXXXXX",
+"XX...XXXXX",
+"XLL.XXXXXX",
+"XL...SJZXI",
+".L..SSJZZI",
+"....S.JJZI",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#31",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 6-3 Stacking",
+"rows": [
+"XXTJJXXXXX",
+"XTTTJXXXXX",
+"XX..JZZXOO",
+"I...ZZSLOO",
+"I....SSLLL",
+"I....S....",
+"I........."
+],
+"next": [
+"Hachispin#33"
+],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#33",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · 6-3 Stacking",
+"rows": [
+"XXS.XXXXXX",
+"XSS.XXXXXX",
+"XS...XXXXX",
+"XOO..XIIII",
+"XOO......."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#34",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Others",
+"rows": [
+"XX.JJXXXXX",
+"X...JXXXXX",
+"XX.ZJLLXOO",
+"...ZZL..OO",
+"..SSZL...I",
+"...SS....I",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#35",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Others",
+"rows": [
+"XX.Z.XXXXX",
+"X..ZZXXXXX",
+"XX.LZSSXOO",
+"...L..SSOO",
+"..LL......"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#36",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Others",
+"rows": [
+"XX.LLXXXXX",
+"X..LIXXXXX",
+"XX.LIOOXZZ",
+"...SIOOZZJ",
+"..SSI..JJJ",
+"..S......."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#37",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Others",
+"rows": [
+"XX..LXXXXX",
+"X...LXXXXX",
+"XX.LLSSXOO",
+"JZ....SSOO",
+"JZZ.......",
+"JJZ......."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#43",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX.JJXXXXX",
+"X...JXXXXS",
+"XX..JOOXSS",
+"LL...OOXS.",
+"L.........",
+"L........."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#44",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX.JJXXXXX",
+"X...JXXXXI",
+"XX..JOOXLI",
+".....OOXLI",
+".......LLI"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#45",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX..LXXXXX",
+"X...LXXXXS",
+"XX.LLOOXSS",
+"JZ...OOXS.",
+"JZZ..IIII.",
+"JJZ......."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#46",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX..LXXXXX",
+"X...LXXXXS",
+"XX.LLOOXSS",
+"IZ...OOXS.",
+"IZZ..JJ...",
+"I.Z...J...",
+"I.....J..."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#47",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX.JJXXXXX",
+"X...JXXXX.",
+"XX.ZJOOXLL",
+"...ZZOOXL.",
+"..SSZ...L.",
+"...SS....."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#48",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XX.OOXXXXX",
+"X..OOXXXXS",
+"XX.IIIIXSS",
+"...ZZ..XSJ",
+"..ZZ...JJJ"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#49",
+"opener": "Hachispin",
+"label": "T-Spin Continuation · Continuations for TST 3",
+"rows": [
+"XXZZ.XXXXX",
+"XZZT.XXXXS",
+"XXTT.OOXSS",
+"...T.OOXS."
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "Hachispin#51",
+"opener": "Hachispin",
+"label": "",
+"rows": [
+"IL...OOSS.",
+"ILLLJOO.SS",
+"I.JJJZ....",
+"I..ZZZZ...",
+"J.ZZSSZ...",
+"J....SS...",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/openers/hachispin"
+},
+{
+"id": "MKO#0",
+"opener": "MKO",
+"label": "",
+"rows": [
+"JJJ.LLLOOI",
+"JS...ZLOOI",
+"SS...ZZ..I",
+"S.....Z..I"
+],
+"next": [
+"MKO#2",
+"MKO#3",
+"MKO#4",
+"MKO#5",
+"MKO#7",
+"MKO#25",
+"MKO#26",
+"MKO#31",
+"MKO#32",
+"MKO#38"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#1",
+"opener": "MKO",
+"label": "",
+"rows": [
+"JJJ.LLLIOO",
+"JS...ZLIOO",
+"SS...ZZI..",
+"S.....ZI.."
+],
+"next": [
+"MKO#10",
+"MKO#11",
+"MKO#12"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#2",
+"opener": "MKO",
+"label": "PC Continuation",
+"rows": [
+"XXXTXXXXXX",
+"XXLTTXXXXX",
+"XXLTTXXOOX",
+"XLLTTTXOOX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#3",
+"opener": "MKO",
+"label": "PC Continuation",
+"rows": [
+"XXXTXXXXXX",
+"XXTTJXXXXX",
+"XXTTJXXOOX",
+"XTTTJJXOOX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#4",
+"opener": "MKO",
+"label": "PC Continuation",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXTSSXXOOX",
+"XTTTSSXOOX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#5",
+"opener": "MKO",
+"label": "PC Continuation",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXZZTXXOOX",
+"XZZTTTXOOX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#7",
+"opener": "MKO",
+"label": "PC Continuation",
+"rows": [
+"XXXIXXXXXX",
+"XXLIJXXXXX",
+"XXLIJXXOOX",
+"XLLIJJXOOX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#10",
+"opener": "MKO",
+"label": "T-Spin Continuations · 6-3 Stacking",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS.ZXXXOO",
+"XSSTZZXXOO",
+"LSTTTZIIII",
+"LLL.JJ....",
+".....J....",
+".....J...."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#11",
+"opener": "MKO",
+"label": "T-Spin Continuations · 6-3 Stacking",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS.ZXXXOO",
+"XSSTZZXXOO",
+"ISTTTZJLLL",
+"I...JJJ..L",
+"I.........",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#12",
+"opener": "MKO",
+"label": "T-Spin Continuations · 6-3 Stacking",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS.ZXXX.I",
+"XSSTZZXXJI",
+"LSTTTZJJJI",
+"LLL...OO.I",
+"......OO.."
+],
+"next": [
+"MKO#14",
+"MKO#15"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#14",
+"opener": "MKO",
+"label": "T-Spin Continuations · 6-3 Stacking",
+"rows": [
+"XXX.XXXX.X",
+"XXX.JJXXZX",
+"LL...JXXZZ",
+"LOO..J...Z",
+"LOO......."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#15",
+"opener": "MKO",
+"label": "T-Spin Continuations · 6-3 Stacking",
+"rows": [
+"XXX.XXXX.X",
+"XXX.JJXXZX",
+"SS...JXXZZ",
+"LSS..JOO.Z",
+"LLL...OO.."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#25",
+"opener": "MKO",
+"label": "T-Spin Continuations · Incomplete TST",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS.ZXXLJX",
+"XSSTZZXLJX",
+"ISTTTZLLJJ",
+"IOO.......",
+"IOO.......",
+"I........."
+],
+"next": [
+"MKO#28"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#26",
+"opener": "MKO",
+"label": "T-Spin Continuations · Incomplete TST",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS.ZXXOOX",
+"XSSTZZXOOX",
+"LSTTTZIIII",
+"LLL.......",
+"JJJ.......",
+"J........."
+],
+"next": [
+"MKO#28"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#28",
+"opener": "MKO",
+"label": "T-Spin Continuations · Incomplete TST",
+"rows": [
+"XXX.XXXXXX",
+"XXX..ZZJJJ",
+"XXX.ZZ.JOO",
+"XSS.....OO",
+"..SS......"
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#31",
+"opener": "MKO",
+"label": "T-Spin Continuations · Unnamed Technique",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XX..ZXX.JX",
+"XLL.ZZXSJX",
+"IL...ZSSJJ",
+"IL..OOS...",
+"I...OO....",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#32",
+"opener": "MKO",
+"label": "T-Spin Continuations · Unnamed Technique",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXS..XXL.X",
+"XSS.JJXLZX",
+"IS...JLLZZ",
+"IOO..J...Z",
+"IOO.......",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#33",
+"opener": "MKO",
+"label": "T Overhang",
+"rows": [
+"JJJ.LLLOOI",
+"JS...ZLOOI",
+"SST..ZZ..I",
+"STT...Z..I",
+"..T......."
+],
+"next": [
+"MKO#35",
+"MKO#36"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#35",
+"opener": "MKO",
+"label": "T Overhang · Kaidan",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXX.SXXOOX",
+"XXXSS.XOOX",
+"LLXS...ZZI",
+"L.....ZZJI",
+"L.....JJJI",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#36",
+"opener": "MKO",
+"label": "T Overhang · Kaidan",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXX.SXXJJX",
+"XXXSS.XLJX",
+"OOXS...LJI",
+"OO....LL.I",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#37",
+"opener": "MKO",
+"label": "T Overhang · Stacking",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XXX.ZXXXOO",
+"XXX.ZZXXOO",
+"SSX.LZIIII",
+".SS.LLLJJJ",
+".......J.."
+],
+"next": [],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#38",
+"opener": "MKO",
+"label": "Other PC Continuations · 6-height PC",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXX",
+"XX..ZXXLJX",
+"X...ZZXLJX",
+".....ZLLJJ",
+"......IIII"
+],
+"next": [
+"MKO#42"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#39",
+"opener": "MKO",
+"label": "Other PC Continuations · 6-height PC",
+"rows": [
+"XX..ZXXLJX",
+"X...ZZXLJX",
+".....ZLLJJ",
+"......IIII"
+],
+"next": [
+"MKO#42"
+],
+"src": "https://four.lol/openers/mko"
+},
+{
+"id": "MKO#42",
+"opener": "MKO",
+"label": "Other PC Continuations · 6-height PC",
+"rows": [
+"XXOOXXXXXX",
+"XTOOXXXXXX",
+"TTTSSXXXXX",
+"IIIISSXXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "MKO#52",
+"opener": "MKO",
+"label": "Other PC Continuations · 8-height PC",
+"rows": [
+"XXXXXXXXXX",
+"XXXXXOOLLL",
+"XXXJXOOSSL",
+"XJJJIIIISS"
+],
+"next": [],
+"src": "https://four.lol/openers/mko",
+"plain_t": true
+},
+{
+"id": "C-Spin#0",
+"opener": "C-Spin",
+"label": "",
+"rows": [
+"LL.ZZSIIII",
+"L.ZZSS..OO",
+"L..TS...OO",
+"J.TTT.....",
+"J.........",
+"JJ........"
+],
+"next": [
+"C-Spin#10",
+"C-Spin#11",
+"C-Spin#12",
+"C-Spin#16",
+"C-Spin#17"
+],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#10",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 1 (35.71%)",
+"rows": [
+"XX.XXXXXXX",
+"XTXXXXZZXX",
+"XTTXXZZJXX",
+"XTXXXJJJSL",
+"X....OOSSL",
+"XX...OOSLL"
+],
+"next": [],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#11",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 1 (35.71%)",
+"rows": [
+"XX.XXXXXXX",
+"XTXXXXSLXX",
+"XTTXXSSLXX",
+"XTXXXSLLZZ",
+"X....OOZZJ",
+"XX...OOJJJ"
+],
+"next": [],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#12",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 1 (35.71%)",
+"rows": [
+"XX.XXXXXXX",
+"XTXXXXZZXX",
+"XTTXXZZSXX",
+"XTXXXJSSOO",
+"X....JSLOO",
+"XX...JJLLL"
+],
+"next": [],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#16",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 2 (16.67%)",
+"rows": [
+"XX.XXXXXXX",
+"XTXXXXZZXX",
+"XTTXXZZLXX",
+"XTXXXSSLLL",
+"X.....SSOO",
+"XX......OO"
+],
+"next": [
+"C-Spin#18",
+"C-Spin#19"
+],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#17",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 2 (16.67%)",
+"rows": [
+"XX.XXXXXXX",
+"XTXXXXOOXX",
+"XTTXXZOOXX",
+"XTXXXZZLLL",
+"X.....ZSSL",
+"XX......SS"
+],
+"next": [
+"C-Spin#18",
+"C-Spin#19"
+],
+"src": "https://four.lol/methods/triple-double"
+},
+{
+"id": "C-Spin#18",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 2 (16.67%)",
+"rows": [
+"XXTXXXXXXX",
+"XTTJJJXXXX",
+"XXTJIIIIXX"
+],
+"next": [],
+"src": "https://four.lol/methods/triple-double",
+"plain_t": true
+},
+{
+"id": "C-Spin#19",
+"opener": "C-Spin",
+"label": "Perfect Clear · Pattern 2 (16.67%)",
+"rows": [
+"XXTXXXXXXX",
+"XTTTJLXXXX",
+"XXJJJLLLXX"
+],
+"next": [],
+"src": "https://four.lol/methods/triple-double",
+"plain_t": true
+},
+{
+"id": "BT Cannon#0",
+"opener": "BT Cannon",
+"label": "1st Bag",
+"rows": [
+"JJJIIII.ZZ",
+"JOOTTT.ZZS",
+"LOO.T...SS",
+"LLL.....S."
+],
+"next": [
+"BT Cannon#3",
+"BT Cannon#4"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#1",
+"opener": "BT Cannon",
+"label": "1st Bag",
+"rows": [
+"IIIITTT.ZZ",
+"OOLLLT.ZZS",
+"OOJ.L...SS",
+"JJJ.....S."
+],
+"next": [
+"BT Cannon#3",
+"BT Cannon#4"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#2",
+"opener": "BT Cannon",
+"label": "1st Bag",
+"rows": [
+"IJJJTTT.ZZ",
+"IJLLLT.ZZS",
+"IOO.L...SS",
+"IOO.....S."
+],
+"next": [
+"BT Cannon#3",
+"BT Cannon#4"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#3",
+"opener": "BT Cannon",
+"label": "2nd Bag",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXJXTTTXX",
+"XXXJSS..XI",
+"OOZJJSS.LI",
+"OOZZ....LI",
+"...Z...LLI"
+],
+"next": [
+"BT Cannon#5",
+"BT Cannon#6",
+"BT Cannon#8"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#4",
+"opener": "BT Cannon",
+"label": "2nd Bag",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXLXTTTXX",
+"XXXLLL..XS",
+"OOZIIII.SS",
+"OOZZ....SJ",
+"...Z...JJJ"
+],
+"next": [
+"BT Cannon#5",
+"BT Cannon#6",
+"BT Cannon#8"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#5",
+"opener": "BT Cannon",
+"label": "3rd bag · Path 1",
+"rows": [
+"XXXXXXXTXX",
+"XXXXXXTTXX",
+"XXXXXXXTXX",
+"XXXXILL.XX",
+"JJJXIL.XXX",
+"JSOOIL..ZZ",
+"SSOOI..ZZ.",
+"S........."
+],
+"next": [
+"BT Cannon#10",
+"BT Cannon#11",
+"BT Cannon#12",
+"BT Cannon#13",
+"BT Cannon#14",
+"BT Cannon#15",
+"BT Cannon#23",
+"BT Cannon#24"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#6",
+"opener": "BT Cannon",
+"label": "3rd bag · Path 1",
+"rows": [
+"XXXXXXXTXX",
+"XXXXXXTTXX",
+"XXXXXXXTXX",
+"XXXXJJJ.XX",
+"ILLXJS.XXX",
+"ILOOSS..ZZ",
+"ILOOS..ZZ.",
+"I........."
+],
+"next": [
+"BT Cannon#10",
+"BT Cannon#11",
+"BT Cannon#12",
+"BT Cannon#13",
+"BT Cannon#14",
+"BT Cannon#15",
+"BT Cannon#23",
+"BT Cannon#24"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#8",
+"opener": "BT Cannon",
+"label": "3rd bag · Path 2",
+"rows": [
+"XXXXXXXTXX",
+"XXXXXXTTXX",
+"XXXXXXXTXX",
+"XXXXILL.XX",
+"JOOXIL.XXX",
+"JOOSIL..ZZ",
+"JJSSI..ZZ.",
+"..S......."
+],
+"next": [
+"BT Cannon#16",
+"BT Cannon#17",
+"BT Cannon#18",
+"BT Cannon#19",
+"BT Cannon#20",
+"BT Cannon#21"
+],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#10",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XSLLLJ...I",
+"SSZZLJJ..I",
+"SZZ......I",
+"OO........",
+"OO........"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#11",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XSLOOJ...I",
+"SSLOOJJ..I",
+"SLLZZ....I",
+"..ZZ......"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#12",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XZZSLJ...I",
+"ZZSSLJJ..I",
+"..SLL....I",
+"...OO.....",
+"...OO....."
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#13",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XSOOLJ...I",
+"SSOOLJJ..I",
+"S..LLZZ..I",
+"....ZZ...."
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#14",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XSOOLJ...I",
+"SSOOLJJ..I",
+"SZZLL....I",
+"ZZ........"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#15",
+"opener": "BT Cannon",
+"label": "4th bag · Path 1",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"XZZSLJ...I",
+"ZZSSLJJ..I",
+"OOSLL....I",
+"OO........"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#16",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"SSXOOJ...I",
+"ZSSOOJJ..I",
+"ZZ.......I",
+"LZ........",
+"LLL......."
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#17",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"OOXZZJ...I",
+"OOZZSJJ..I",
+"LLLSS....I",
+"..LS......"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#18",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXJTXXI",
+"SSXOOJ...I",
+"LSSOOJJ..I",
+"LLLZZ....I",
+"..ZZ......"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#19",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXLTXXI",
+"OOXZZL...I",
+"OOZZLLS..I",
+"J....SS..I",
+"J....S....",
+"JJ........"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#20",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXLTXXI",
+"OOXZZL...I",
+"OOZZLLJ..I",
+"..SSJJJ..I",
+"...SS....."
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#21",
+"opener": "BT Cannon",
+"label": "4th bag · Path 2",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXXTXXX",
+"XXXXXXTTXX",
+"XXXXXSTXXI",
+"LLXJSS...I",
+"LJJJSOO..I",
+"LZZ..OO..I",
+"ZZ........"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#23",
+"opener": "BT Cannon",
+"label": "4th bag",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXX.XXX",
+"XXXXXX..XX",
+"XXXXXJ.XXI",
+"X.LOOJ...I",
+"..LOOJJ..I",
+".LLZZ....I",
+"SSZZ......",
+".SS......."
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "BT Cannon#24",
+"opener": "BT Cannon",
+"label": "4th bag",
+"rows": [
+"XXXXXXX.XX",
+"XXXXXX.XXX",
+"XXXXXX..XX",
+"XXXXXJ.XXI",
+"XSLOOJ...I",
+"SSLOOJJ..I",
+"SLLZZ....I",
+"..ZZ......"
+],
+"next": [],
+"src": "https://four.lol/methods/bt-cannon"
+},
+{
+"id": "Mr. T-Spin's STD#0",
+"opener": "Mr. T-Spin's STD",
+"label": "",
+"rows": [
+"OO.S.ZZTJJ",
+"OOSSZZTTTJ",
+"I.S..LL..J",
+"I....L....",
+"I....L....",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#11",
+"opener": "Mr. T-Spin's STD",
+"label": "TSD",
+"rows": [
+"XXXXXXXTXX",
+"IXXJJJTTTX",
+"ISSJOO..XX",
+"IZSSOO..XL",
+"IZZ.....XL",
+"..Z.....LL"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#12",
+"opener": "Mr. T-Spin's STD",
+"label": "TSD",
+"rows": [
+"XXXXXXXTXX",
+"IXXSOOTTTX",
+"IJSSOO..XX",
+"IJSZ....XL",
+"IJJZZ...XL",
+"....Z...LL"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#15",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXXTXX",
+"LXXJOO.TTX",
+"LLLJOO.TXX",
+"...JJ...XI",
+"...SS..ZXI",
+"....SS.ZZI",
+"........ZI"
+],
+"next": [
+"Mr. T-Spin's STD#34",
+"Mr. T-Spin's STD#35",
+"Mr. T-Spin's STD#36"
+],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#18",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJ.....X",
+"LLLJ....XX",
+"...JJ...XI",
+"....OO.ZXI",
+"....OO.ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#20",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJ.OO..X",
+"LLLJ.OO.XX",
+"...JJ...XI",
+".......ZXI",
+".......ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#23",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJOO...X",
+"LLLJOO..XX",
+"...JJ...XI",
+"...TTT.ZXI",
+"....T..ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#24",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJOO...X",
+"LLLJOO..XX",
+"...JJ...XI",
+"....TTTZXI",
+".....T.ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#25",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJOO...X",
+"LLLJOO..XX",
+"...JJT..XI",
+"....TT.ZXI",
+".....T.ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#27",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJOO...X",
+"LLLJOOT.XX",
+"...JJTT.XI",
+"......TZXI",
+".......ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#28",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXX.XX",
+"LXXJOO...X",
+"LLLJOOT.XX",
+"...JJTTTXI",
+".......ZXI",
+".......ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#31",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · TSS",
+"rows": [
+"XXXXXXXTXX",
+"LXXJOOTTTX",
+"LLLJOO..XX",
+"...JJ...XI",
+".......ZXI",
+".......ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#34",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · DT Cannon",
+"rows": [
+"XXXXXX.XXX",
+"XXXXXX.XXX",
+"JJJXX...XX",
+"JOOXX..XXX",
+"LOOIXX.XXX",
+"LLLI...SXX",
+"...I..SSZZ",
+"...I..SZZ."
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#35",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · DT Cannon",
+"rows": [
+"XXXXXX.XXX",
+"XXXXXX.XXX",
+"ZJJXX...XX",
+"ZZJXX..XXX",
+"LZJIXX.XXX",
+"LLLI...SXX",
+"...I..SSOO",
+"...I..S.OO"
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Mr. T-Spin's STD#36",
+"opener": "Mr. T-Spin's STD",
+"label": "Nosomi Cannon · DT Cannon",
+"rows": [
+"XXXXXX.XXX",
+"XXXXXX.XXX",
+"IOOXX...XX",
+"IOOXX..XXX",
+"IJJJXX.XXX",
+"IJS....LXX",
+".SS...ZLLL",
+".S....ZZ..",
+".......Z.."
+],
+"next": [],
+"src": "https://four.lol/openers/mr-tspin"
+},
+{
+"id": "Albatross#2",
+"opener": "Albatross",
+"label": "",
+"rows": [
+".S.OOL...I",
+"SSTOOLLLJI",
+"STTTZZJJJI",
+"...ZZ....I"
+],
+"next": [
+"Albatross#4",
+"Albatross#5",
+"Albatross#35"
+],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#4",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 2",
+"rows": [
+"JX.XXXSOOX",
+"J..XXSSOOX",
+"JJ.LZSIIII",
+"...LZZ....",
+"..LL.Z...."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#5",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 2",
+"rows": [
+"JXTXXXSOOX",
+"JTTXXSSOOX",
+"JJTLZSIIII",
+"...LZZ....",
+"..LL.Z...."
+],
+"next": [
+"Albatross#7",
+"Albatross#8",
+"Albatross#10",
+"Albatross#11",
+"Albatross#13",
+"Albatross#14"
+],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#7",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXX.OOI",
+"J.XXZXLOOI",
+"...SZZLLLI",
+"..SS.Z...I",
+"..S......."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#8",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXX.OOI",
+"JTXXZXLOOI",
+"TTTSZZLLLI",
+"..SS.Z...I",
+"..S......."
+],
+"next": [
+"Albatross#16",
+"Albatross#17",
+"Albatross#22",
+"Albatross#23"
+],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#10",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXXILL.",
+"J.XXZXILOO",
+"...SZZILOO",
+"..SS.ZI...",
+"..S......."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#11",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXXILL.",
+"JTXXZXILOO",
+"TTTSZZILOO",
+"..SS.ZI...",
+"..S......."
+],
+"next": [
+"Albatross#18",
+"Albatross#24",
+"Albatross#25"
+],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#13",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXXI.OO",
+"J.XXZXILOO",
+"...SZZILLL",
+"..SS.ZI...",
+"..S......."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#14",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 3",
+"rows": [
+"JJJXXXI.OO",
+"JTXXZXILOO",
+"TTTSZZILLL",
+"..SS.ZI...",
+"..S......."
+],
+"next": [
+"Albatross#19",
+"Albatross#20",
+"Albatross#21"
+],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#16",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXX.XXX",
+"OOXX.XZSSX",
+"OOX...ZZSS",
+"IIII...Z.."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#17",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXX.XXX",
+"OOXXSX.JJX",
+"OOXSS...JI",
+"...S...ZJI",
+".......ZZI",
+"........ZI"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#18",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXXXX.",
+"OOXX.XXLLL",
+"OOX...JJJL",
+"IIII..J..."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#19",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXX.XX",
+"OOXX.XXZJJ",
+"OOX...SZZJ",
+".....SS.ZJ",
+".....S...."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#20",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXX.XX",
+"IJXX.XXOOL",
+"IJX...SOOL",
+"IJJ..SS.LL",
+"I....S...."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#21",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXX.XX",
+"OOXXSXX.JJ",
+"OOXSSZ...J",
+"LLLS.ZZ..J",
+"..L...Z..."
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Albatross#22",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXJXXX",
+"OOXXTXJSSX",
+"OOXTTTJJSS"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#23",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXLXXX",
+"OOXXTXLLLX",
+"OOXTTTIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#24",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXXXXL",
+"OOXXTXXZZL",
+"OOXTTTZZLL"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#25",
+"opener": "Albatross",
+"label": "T-Spin Continuation · Bag 4+",
+"rows": [
+"XXXXXXXXXJ",
+"OOXXTXXJJJ",
+"OOXTTTIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#29",
+"opener": "Albatross",
+"label": "PC Continuation · 6-height PC",
+"rows": [
+"XXXXXXTJZX",
+"XXXXXTTJZZ",
+"XXXXXXTJJZ"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#31",
+"opener": "Albatross",
+"label": "PC Continuation · 6-height PC",
+"rows": [
+"XXXXXXZZZX",
+"XXXXXZZTZZ",
+"XXXXXXTTTZ"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#32",
+"opener": "Albatross",
+"label": "PC Continuation · 6-height PC",
+"rows": [
+"XXXXXXZZTX",
+"XXXXXZZTTT",
+"XXXXXXIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross",
+"plain_t": true
+},
+{
+"id": "Albatross#35",
+"opener": "Albatross",
+"label": "PC Continuation · 8-height PC",
+"rows": [
+"JX.XXXZZTX",
+"J..XXZZTTX",
+"JJ.LOOSSTI",
+"...LOO.SSI",
+"..LL.....I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/albatross"
+},
+{
+"id": "Gamushiro#0",
+"opener": "Gamushiro",
+"label": "",
+"rows": [
+"JJJ.ZZTIOO",
+"JS.ZZTTIOO",
+"SS....TILL",
+"S......IL.",
+"........L."
+],
+"next": [
+"Gamushiro#1",
+"Gamushiro#5",
+"Gamushiro#44"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#1",
+"opener": "Gamushiro",
+"label": "",
+"rows": [
+"XXX.XXXXXX",
+"XXTXXXXXXX",
+"XXTTZZXXXX",
+"XJTZZSSXXL",
+"IJ....SSXL",
+"IJJ.....LL",
+"I.......OO",
+"I.......OO"
+],
+"next": [
+"Gamushiro#2",
+"Gamushiro#8",
+"Gamushiro#10",
+"Gamushiro#11"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#2",
+"opener": "Gamushiro",
+"label": "",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTZXXXX",
+"XXXSSZZLXX",
+"XJJJSSZLXX",
+"XJIIIILLXX"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#5",
+"opener": "Gamushiro",
+"label": "Bag 2",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXXX",
+"XJ.ZZSSXXL",
+"IJ....SSXL",
+"IJJ.....LL",
+"I.......OO",
+"I.......OO"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#8",
+"opener": "Gamushiro",
+"label": "Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTLXXXX",
+"XXXSSLLLXX",
+"XJJJSSOOXX",
+"XJIIIIOOXX"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#10",
+"opener": "Gamushiro",
+"label": "Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTSXXXX",
+"XXXJSSOOXX",
+"XJJJSLOOXX",
+"XIIIILLLXX"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#11",
+"opener": "Gamushiro",
+"label": "Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTLXXXX",
+"XXXJZLLLXX",
+"XJJJZZOOXX",
+"XIIIIZOOXX"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#14",
+"opener": "Gamushiro",
+"label": "Early O · Holding L",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXOO",
+"XJ.ZZSSXOO",
+"IJ....SSLL",
+"IJJ.....LL",
+"I.......LL",
+"I.......LL"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#17",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 1",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTJXXXX",
+"XXXJJJZZXX",
+"XXXOOZZLLL",
+"XXXOOIIIIL"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#18",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 1",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTSXXXX",
+"XXXJSSZZXX",
+"XXXJSZZLLL",
+"XXXJJIIIIL"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#19",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 1",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTZXXXX",
+"XXXOOZZLXX",
+"XXXOOJZLLL",
+"XXXJJJIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#20",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 1",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTJXXXX",
+"XXXJJJSLXX",
+"XXXOOSSLLL",
+"XXXOOSIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#23",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"JJJ.ZZTIOO",
+"JS.ZZTTIOO",
+"SS....TI..",
+"S....LLI..",
+".....L....",
+".....L...."
+],
+"next": [
+"Gamushiro#25",
+"Gamushiro#26",
+"Gamushiro#28",
+"Gamushiro#30",
+"Gamushiro#47"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#25",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXOO",
+"XJ.ZZXXXOO",
+"IJ...XLLS.",
+"IJJ..XLSS.",
+"I.....LS..",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#26",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXX.XXXXXX",
+"XXTXXXXXXX",
+"XXTTZZXXOO",
+"XJTZZXXXOO",
+"IJ...XLLS.",
+"IJJ..XLSS.",
+"I.....LS..",
+"I........."
+],
+"next": [
+"Gamushiro#32",
+"Gamushiro#33"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#28",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXOO",
+"XJ.ZZXXXOO",
+"IJ...X..S.",
+"IJJ..X.SS.",
+"I......S..",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#30",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXOO",
+"XJ.ZZXXXOO",
+"IJ...XL.S.",
+"IJJ..XLSS.",
+"I....LLS..",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#32",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXI",
+"XXXZZXXXXI",
+"XLZZOOXXJI",
+"XLLLOOJJJI"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#33",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 2",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXXXXI",
+"XXXSSXXXXI",
+"XOOLSSXXJI",
+"XOOLLLJJJI"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#34",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"JJJ.ZZTIOO",
+"JS.ZZTTIOO",
+"SS....TIL.",
+"S......IL.",
+".......LL."
+],
+"next": [
+"Gamushiro#36",
+"Gamushiro#37"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#36",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXXI",
+"XS.ZZLLXXI",
+"SS...L.XXI",
+"SJJ..L...I",
+"OOJ.......",
+"OOJ......."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#37",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXX.XXXXXX",
+"XXTXXXXXXX",
+"XXTTZZXXXI",
+"XSTZZLLXXI",
+"SS...L.XXI",
+"SJJ..L...I",
+"OOJ.......",
+"OOJ......."
+],
+"next": [
+"Gamushiro#39",
+"Gamushiro#40",
+"Gamushiro#41",
+"Gamushiro#42"
+],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#39",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXIXXX",
+"XXXOOXISSX",
+"XXXOOJILSS",
+"XXXJJJILLL"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#40",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXIXXX",
+"XXXJZXILLX",
+"XXXJZZILOO",
+"XXXJJZILOO"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#41",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXJXXX",
+"XXXLLXJSSX",
+"XXXLOOJJSS",
+"XXXLOOIIII"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#42",
+"opener": "Gamushiro",
+"label": "Early O · Alternate Pattern 3",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTXIXXX",
+"XXXSSXIJZX",
+"XXXLSSIJZZ",
+"XXXLLLIJJZ"
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro",
+"plain_t": true
+},
+{
+"id": "Gamushiro#44",
+"opener": "Gamushiro",
+"label": "Early O · Other",
+"rows": [
+"XXX.XXXXXX",
+"XX.XXXXXXX",
+"XX..ZZXXXX",
+"XJ.ZZSSXXL",
+"IJ....SSXL",
+"IJJ...OOLL",
+"I.....OO..",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "Gamushiro#47",
+"opener": "Gamushiro",
+"label": "Early O · Other",
+"rows": [
+"XXX.XXXXXX",
+"XXTXXXXXXX",
+"XXTTZZXXOO",
+"XJTZZXXXOO",
+"IJ...X.LLS",
+"IJJ..X.LSS",
+"I......LS.",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/gamushiro"
+},
+{
+"id": "New DT Cannon#0",
+"opener": "New DT Cannon",
+"label": "LS base",
+"rows": [
+"OO.LLLIJJJ",
+"OO.SSLIJZZ",
+"....SSIZZ.",
+"...TTTI...",
+"....T....."
+],
+"next": [
+"New DT Cannon#3",
+"New DT Cannon#5"
+],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#1",
+"opener": "New DT Cannon",
+"label": "JZ base",
+"rows": [
+"OO.ZJJILLS",
+"OO.ZZJILSS",
+"....ZJILS.",
+"...TTTI...",
+"....T....."
+],
+"next": [
+"New DT Cannon#3",
+"New DT Cannon#5"
+],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#3",
+"opener": "New DT Cannon",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+"JTTTXXXXXI",
+"J..XXXXOOI",
+"JJ.LXSZOOI",
+"...LSSZZ.I",
+"..LLS..Z.."
+],
+"next": [
+"New DT Cannon#6"
+],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#5",
+"opener": "New DT Cannon",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XX.XXXXXXX",
+"XXTXXXXXXX",
+".TTTXXXXXI",
+"...XXXXOOI",
+"...LXS.OOI",
+"...LSS...I",
+"..LLS....."
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#6",
+"opener": "New DT Cannon",
+"label": "Bag 3",
+"rows": [
+"XXTXXXXXXX",
+"XTTXXXXXXX",
+"XXTXXXXXXX",
+"...XXXXXZX",
+"..XXXIJXZZ",
+"..OOLIJSSZ",
+"..OOLIJJSS",
+"...LLI...."
+],
+"next": [
+"New DT Cannon#8",
+"New DT Cannon#9",
+"New DT Cannon#13",
+"New DT Cannon#18",
+"New DT Cannon#24",
+"New DT Cannon#27"
+],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#8",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Kaidan Route 1",
+"rows": [
+".LLXXXXXXX",
+".LXXXXXXXX",
+".LXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXIIII",
+"STTTZZOOJJ",
+"...ZZ.OO.J",
+".........J"
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#9",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Kaidan Route 1",
+"rows": [
+".LLXXXXXXX",
+".LXXXXXXXX",
+".LXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXJOOI",
+"STTTZZJOOI",
+"...ZZ.JJ.I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#13",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Kaidan Route 2",
+"rows": [
+".LLXXXXXXX",
+".LXXXXXXXX",
+".LXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXJJOO",
+"STTTZZIJOO",
+"...ZZ.IJ..",
+"......I...",
+"......I..."
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#18",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Anchor Set Route 1",
+"rows": [
+"JJ.XXXXXXX",
+".JXXXXXXXX",
+".JXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXOOLL",
+"STTTZZOOLI",
+"...ZZ...LI",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#24",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Anchor Set Route 2",
+"rows": [
+"JJ.XXXXXXX",
+".JXXXXXXXX",
+".JXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXIIII",
+"STTTZZOOLL",
+"...ZZ.OOL.",
+"........L."
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "New DT Cannon#27",
+"opener": "New DT Cannon",
+"label": "Bag 4 & Bag 5 · Anchor Set Route 3",
+"rows": [
+"JJ.XXXXXXX",
+".JXXXXXXXX",
+".JXXXXXXXX",
+".SXXXXXXXX",
+"SSTXXXOOLI",
+"STTTZZOOLI",
+"...ZZ..LLI",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/new-dt-cannon"
+},
+{
+"id": "Sailboat#1",
+"opener": "Sailboat",
+"label": "Basic Form · Bag 1",
+"rows": [
+".ZZJJJSS.I",
+"ZZTJLOOSSI",
+".TTTLOO..I",
+"...LL....I"
+],
+"next": [
+"Sailboat#3",
+"Sailboat#4"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#3",
+"opener": "Sailboat",
+"label": "Basic Form · Bag 2",
+"rows": [
+"JXXXXXXX.X",
+"JXXXXXX..X",
+"JJIXX.SS.X",
+"OOIZ...SSL",
+"OOIZZ....L",
+"..I.Z...LL"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#4",
+"opener": "Sailboat",
+"label": "Basic Form · Bag 2",
+"rows": [
+"JXXXXXXX.X",
+"JXXXXXX..X",
+"JJIXXTSS.X",
+"OOIZTTTSSL",
+"OOIZZ....L",
+"..I.Z...LL"
+],
+"next": [
+"Sailboat#7",
+"Sailboat#10",
+"Sailboat#26",
+"Sailboat#28",
+"Sailboat#30",
+"Sailboat#32",
+"Sailboat#33",
+"Sailboat#39"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#7",
+"opener": "Sailboat",
+"label": "3D Cannon",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXXOO..X",
+"IZXJXOO.XX",
+"IZZJSS...L",
+"I.ZJJSS..L",
+"I.......LL"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#10",
+"opener": "Sailboat",
+"label": "SMBC",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXX..X",
+"XXXXXXXX.X",
+"XXXXX....X",
+"LLXJXZZTXX",
+"LJJJZZTTTS",
+"LOO.....SS",
+"IOO.....S.",
+"I.........",
+"I.........",
+"I........."
+],
+"next": [
+"Sailboat#14",
+"Sailboat#19",
+"Sailboat#21"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#14",
+"opener": "Sailboat",
+"label": "SMBC · OverFuture",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXXZZ..X",
+"XXXLZZ..XX",
+"XXXLLL..XJ",
+"X.IIII.JJJ",
+"X...SS....",
+"X....SS...",
+".....OO...",
+".....OO..."
+],
+"next": [
+"Sailboat#17"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#15",
+"opener": "Sailboat",
+"label": "SMBC · OverFuture",
+"rows": [
+"XXXXXZZ..X",
+"XXXLZZ..XX",
+"XXXLLL..XJ",
+"X.IIII.JJJ",
+"X...SS....",
+"X....SS...",
+".....OO...",
+".....OO..."
+],
+"next": [
+"Sailboat#17"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#17",
+"opener": "Sailboat",
+"label": "SMBC · OverFuture",
+"rows": [
+"XXXXXXX..X",
+"XXXXXXT.XX",
+"XXXXXXTTXX",
+"XJXXXXTXXX",
+"XJSSXX...L",
+"XJJSSXX..L",
+"ZIIIIXX.LL",
+"ZZ...XX...",
+".Z....OO..",
+"......OO.."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#19",
+"opener": "Sailboat",
+"label": "SMBC · SMBC TD",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXX..X",
+"XXXXXXXX.X",
+"XXXXXJOO.X",
+"XXXJJJOOXX",
+"XXXZZSI.XL",
+"XIZZSSI..L",
+"XILLSSI.LL",
+"XILJSSI...",
+"ZILJS.OO..",
+"ZZ.JJ.OO..",
+".Z........"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#21",
+"opener": "Sailboat",
+"label": "SMBC · SMBC TD",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXXJOO.X",
+"XXXJJJOOXX",
+"XXXZZS..XL",
+"XIZZSS...L",
+"XI..S...LL",
+"XI........",
+".I........"
+],
+"next": [
+"Sailboat#24"
+],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#24",
+"opener": "Sailboat",
+"label": "SMBC · SMBC TD",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXITXX",
+"XXXXXXITTX",
+"XXLLXSITXX",
+"XXLJSSI...",
+"ZXLJS.OO..",
+"ZZ.JJ.OO..",
+".Z........"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#26",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXX....X",
+"LLXJX...XX",
+"LOOJ.....I",
+"LOOJJ....I",
+"..SS.....I",
+"...SS....I",
+"...Z......",
+"...ZZ.....",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#27",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXX....X",
+"LLXJX...XX",
+"LOOJ.....I",
+"LOOJJ....I",
+"..SS.....I",
+"...SS....I",
+"...Z......",
+"...ZZ.....",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#28",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXX....X",
+"LLXJX.SSXX",
+"LOOJ...SSI",
+"LOOJJ....I",
+"...Z.....I",
+"...ZZ....I",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#29",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXX....X",
+"LLXJX.SSXX",
+"LOOJ...SSI",
+"LOOJJ....I",
+"...Z.....I",
+"...ZZ....I",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#30",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXX..X",
+"XXXXXXXX.X",
+"XXXXX....X",
+"LLXJXTSSXX",
+"LOOJTTTSSI",
+"LOOJJ....I",
+"...Z.....I",
+"...ZZ....I",
+"....Z....."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#32",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXX..X",
+"XXXXXXXX.X",
+"XXXXX....X",
+"LLXJX.SSXX",
+"LOOJ...SSI",
+"LOOJJ...II",
+"...Z....II",
+"...ZZ...II",
+"....Z...I."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#33",
+"opener": "Sailboat",
+"label": "Jinius Tower",
+"rows": [
+"XXXXXXXX.X",
+"XXXXXXX..X",
+"XXXXXXXX.X",
+"XXXXX....X",
+"LLXJXTSSXX",
+"LOOJTTTSSI",
+"LOOJJ...II",
+"...Z....II",
+"...ZZ...II",
+"....Z...I."
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#37",
+"opener": "Sailboat",
+"label": "Jinius Tower · Fractal",
+"rows": [
+"XXXXX.OOLX",
+"XXXXX.OOLX",
+"..XX...LLX",
+"...XX.JJZX",
+"...X...JZZ",
+"...XX..J.Z",
+"....X....I",
+".........I",
+".........I",
+".........I"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "Sailboat#39",
+"opener": "Sailboat",
+"label": "RJ Special",
+"rows": [
+"XXXXXXXXTX",
+"XXXXXXXTTX",
+"XXXXXXXXTX",
+"XXXXX....X",
+"..XJX...XX",
+"...J...LLL",
+"...JJ....L"
+],
+"next": [],
+"src": "https://four.lol/openers/sailboat"
+},
+{
+"id": "SD PC#1",
+"opener": "SD PC",
+"label": "TSS",
+"rows": [
+"OOSS...JLI",
+"OOTSSJJJLI",
+"ZTTT...LLI",
+"ZZ.......I",
+".Z........"
+],
+"next": [
+"SD PC#3",
+"SD PC#4"
+],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#3",
+"opener": "SD PC",
+"label": "TSD",
+"rows": [
+"XXXXSS.XXX",
+"XXXX.SSXXX",
+"XXZ...LLLX",
+"IXZZ....LJ",
+"IOOZ...JJJ",
+"IOO.......",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#4",
+"opener": "SD PC",
+"label": "TSD",
+"rows": [
+"XXXXSS.XXX",
+"XXXXTSSXXX",
+"XXZTTTLLLX",
+"IXZZ....LJ",
+"IOOZ...JJJ",
+"IOO.......",
+"I........."
+],
+"next": [
+"SD PC#6",
+"SD PC#7"
+],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#6",
+"opener": "SD PC",
+"label": "PC · General",
+"rows": [
+"XXXXXXTXXX",
+"XXXXITTTXX",
+"XXXXISSXXX",
+"XXXJILSSOO",
+"XJJJILLLOO"
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc",
+"plain_t": true
+},
+{
+"id": "SD PC#7",
+"opener": "SD PC",
+"label": "PC · General",
+"rows": [
+"XXXXXXTXXX",
+"XXXXLTTTXX",
+"XXXXLJZXXX",
+"XXXLLJZZOO",
+"XIIIIJJZOO"
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc",
+"plain_t": true
+},
+{
+"id": "SD PC#22",
+"opener": "SD PC",
+"label": "Stickspin · TSS",
+"rows": [
+"OOSS...JLI",
+"OOTSSJJJLI",
+"ZTT....LLI",
+"ZZT......I",
+".Z........"
+],
+"next": [
+"SD PC#24",
+"SD PC#25",
+"SD PC#26"
+],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#24",
+"opener": "SD PC",
+"label": "Stickspin · TSD",
+"rows": [
+"XXXX.SLXXX",
+"XXX.SSLXXX",
+"XXX.SLLJZX",
+"IX...JJJZZ",
+"IOO......Z",
+"IOO.......",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#25",
+"opener": "SD PC",
+"label": "Stickspin · TSD",
+"rows": [
+"XXXX.SJXXX",
+"XXX.SSJXXX",
+"XXX.SLJJZX",
+"IX...LLLZZ",
+"IOO......Z",
+"IOO.......",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#26",
+"opener": "SD PC",
+"label": "Stickspin · TSD",
+"rows": [
+"XXXX.SLXXX",
+"XXX.SSLXXX",
+"XXXTSLLJZX",
+"IXTTTJJJZZ",
+"IOO......Z",
+"IOO.......",
+"I........."
+],
+"next": [
+"SD PC#30",
+"SD PC#31",
+"SD PC#32"
+],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#30",
+"opener": "SD PC",
+"label": "Stickspin · TD",
+"rows": [
+"XXXX.XXXXX",
+"XXX.XXXXXX",
+"XXX..ZZOOX",
+"XXX.ZZIOOJ",
+"XSS...IJJJ",
+"..SS..ILLL",
+"......I..L"
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#31",
+"opener": "SD PC",
+"label": "Stickspin · TD",
+"rows": [
+"XXXX.XXXXX",
+"XXX.XXXXXX",
+"XXX..ZZOOX",
+"XXX.ZZLOOI",
+"XSS...LLLI",
+"..SS..JJJI",
+"......J..I"
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#32",
+"opener": "SD PC",
+"label": "Stickspin · TD",
+"rows": [
+"XXXX.XXXXX",
+"XXXTXXXXXX",
+"XXXTTZZOOX",
+"XXXTZZIOOJ",
+"XSS...IJJJ",
+"..SS..ILLL",
+"......I..L"
+],
+"next": [
+"SD PC#34"
+],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "SD PC#34",
+"opener": "SD PC",
+"label": "Stickspin · TD",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTXXXX",
+"IZXXS.XXXX",
+"IZZSS.XOOX",
+"ILZS...OOJ",
+"ILLL...JJJ"
+],
+"next": [],
+"src": "https://four.lol/openers/sd-pc"
+},
+{
+"id": "TT PC#0",
+"opener": "TT PC",
+"label": "",
+"rows": [
+"LLS.TJJJZZ",
+"LSSTTJ.ZZI",
+"LS..T..OOI",
+".......OOI",
+".........I"
+],
+"next": [
+"TT PC#10",
+"TT PC#11",
+"TT PC#13",
+"TT PC#14"
+],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#1",
+"opener": "TT PC",
+"label": "",
+"rows": [
+"LLS.TJJJZZ",
+"LSSTTJ.ZZI",
+"LSSLT..OOI",
+"ISSLLL.OOI",
+"IS.....ZZI",
+"I.....ZZJJ",
+"I......OOJ",
+".......OOJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#10",
+"opener": "TT PC",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XXX.XXXXXX",
+"XXXXXX.XXX",
+"XXSLX..XXX",
+"ISSLLL.XXX",
+"IS.....ZZX",
+"I.....ZZJJ",
+"I......OOJ",
+".......OOJ"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#11",
+"opener": "TT PC",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XXX.XXXXXX",
+"XXXXXXTXXX",
+"XXSLXTTXXX",
+"ISSLLLTXXX",
+"IS.....ZZX",
+"I.....ZZJJ",
+"I......OOJ",
+".......OOJ"
+],
+"next": [
+"TT PC#16",
+"TT PC#17",
+"TT PC#18",
+"TT PC#19",
+"TT PC#20",
+"TT PC#23",
+"TT PC#29"
+],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#13",
+"opener": "TT PC",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XXX.XXXXXX",
+"XXXXXX.XXX",
+"XXSLX..XXX",
+"ISSLLL.XXX",
+"IS.....ZZX",
+"I.....ZZOO",
+"I.......OO",
+"........JJ",
+".........J",
+".........J"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#14",
+"opener": "TT PC",
+"label": "Bag 1 & Bag 2",
+"rows": [
+"XXX.XXXXXX",
+"XXXXXXTXXX",
+"XXSLXTTXXX",
+"ISSLLLTXXX",
+"IS.....ZZX",
+"I.....ZZOO",
+"I.......OO",
+"........JJ",
+".........J",
+".........J"
+],
+"next": [
+"TT PC#31",
+"TT PC#32"
+],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#16",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTZZXXX",
+"XOOLZZXXXX",
+"XOOLLLJXXX",
+"IIIIJJJXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#17",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXIXXXXXX",
+"XXSITTTXXX",
+"XSSILTXXXX",
+"XSJILOOXXX",
+"JJJLLOOXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#18",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXSXXXXXX",
+"XXSSJJJXXX",
+"XLSTJZXXXX",
+"XLTTTZZXXX",
+"LLIIIIZXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#19",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXTTJJJXXX",
+"XOOTJZXXXX",
+"XOOSSZZXXX",
+"IIIISSZXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#20",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXTXXXXXX",
+"XXSTTZZXXX",
+"XSSTZZXXXX",
+"XSLLLOOXXX",
+"IIIILOOXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#23",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXXZXXXXXX",
+"XXSZZLLXXX",
+"XSSTZLXXXX",
+"XSTTTLJXXX",
+"IIIIJJJXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "TT PC#29",
+"opener": "TT PC",
+"label": "Route 1 · Bag 3 (PC)",
+"rows": [
+"XXX.XXXXXX",
+"XXS..ZZXXX",
+"XSS.ZZXXXX",
+"XS.....XXX",
+"IIII...XXX"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#31",
+"opener": "TT PC",
+"label": "Route 2 · Bag 3 & Bag 4",
+"rows": [
+"XXX.XXXXXX",
+"XX...ZZXXX",
+"XI..ZZXXXX",
+"XI...OOLXX",
+"JI...OOLXX",
+"JI....LLSX",
+"JJ.....SSX",
+".......S.."
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#32",
+"opener": "TT PC",
+"label": "Route 2 · Bag 3 & Bag 4",
+"rows": [
+"XXXTXXXXXX",
+"XXTTTZZXXX",
+"XI..ZZXXXX",
+"XI...OOLXX",
+"JI...OOLXX",
+"JI....LLSX",
+"JJ.....SSX",
+".......S.."
+],
+"next": [
+"TT PC#34",
+"TT PC#35"
+],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#34",
+"opener": "TT PC",
+"label": "Route 2 · Bag 3 & Bag 4",
+"rows": [
+"XXI.XXXXXX",
+"XXI..XXXXX",
+"XXI..XXXXX",
+"XXI.SSXXXX",
+"XX...SSXXX",
+"JOO...ZXLL",
+"JOO...ZZL.",
+"JJ.....ZL."
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#35",
+"opener": "TT PC",
+"label": "Route 2 · Bag 3 & Bag 4",
+"rows": [
+"XXI.XXXXXX",
+"XXI..XXXXX",
+"XXI..XXXXX",
+"XXITSSXXXX",
+"XXTTTSSXXX",
+"JOO...ZXLL",
+"JOO...ZZL.",
+"JJ.....ZL."
+],
+"next": [
+"TT PC#38"
+],
+"src": "https://four.lol/openers/tt-pc"
+},
+{
+"id": "TT PC#38",
+"opener": "TT PC",
+"label": "Route 2 · Bag 5 (PC)",
+"rows": [
+"XXXZXXXXXX",
+"XXXZZXXXXX",
+"XXXIZXXXXX",
+"XXXIOOXXXX",
+"XXXIOOXXXL",
+"XXJITSSXXL",
+"JJJTTTSSLL"
+],
+"next": [],
+"src": "https://four.lol/openers/tt-pc",
+"plain_t": true
+},
+{
+"id": "Black Tea Cannon#1",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · TSD \\u2192 PC",
+"rows": [
+"IIIIZZTLLL",
+"JOOZZTTTSL",
+"JOO....SS.",
+"JJ.....S.."
+],
+"next": [
+"Black Tea Cannon#3",
+"Black Tea Cannon#4",
+"Black Tea Cannon#8",
+"Black Tea Cannon#18",
+"Black Tea Cannon#19"
+],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Black Tea Cannon#3",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · TSD \\u2192 PC",
+"rows": [
+"XXXS...XXI",
+"XXSSZZ.XLI",
+"OOSZZ...LI",
+"OO.....LLI"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Black Tea Cannon#4",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · TSD \\u2192 PC",
+"rows": [
+"XXXS...XXI",
+"XXSSZZTXLI",
+"OOSZZTTTLI",
+"OO.....LLI"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Black Tea Cannon#8",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · PC Only",
+"rows": [
+"XXXS...XXI",
+"XXSS...XLI",
+"OOS.....LI",
+"OO.....LLI"
+],
+"next": [
+"Black Tea Cannon#9",
+"Black Tea Cannon#10",
+"Black Tea Cannon#12"
+],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Black Tea Cannon#9",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · PC Only",
+"rows": [
+"XXXXJJJXXX",
+"XXXXJLTXXX",
+"XXXZZLTTXX",
+"XXZZLLTXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon",
+"plain_t": true
+},
+{
+"id": "Black Tea Cannon#10",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · PC Only",
+"rows": [
+"XXXXJJJXXX",
+"XXXXJSSXXX",
+"XXXZZTSSXX",
+"XXZZTTTXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon",
+"plain_t": true
+},
+{
+"id": "Black Tea Cannon#12",
+"opener": "Black Tea Cannon",
+"label": "6-height PC · PC Only",
+"rows": [
+"XXXXJJJXXX",
+"XXXXJZZXXX",
+"XXXTZZZZXX",
+"XXTTTZZXXX"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon",
+"plain_t": true
+},
+{
+"id": "Black Tea Cannon#18",
+"opener": "Black Tea Cannon",
+"label": "8-height PC · TSDs",
+"rows": [
+"XXX..ZZXXI",
+"XXSSZZ.XLI",
+"JJJSS...LI",
+"J......LLI",
+"........OO",
+"........OO"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Black Tea Cannon#19",
+"opener": "Black Tea Cannon",
+"label": "8-height PC · TSDs",
+"rows": [
+"XXX..ZZXXI",
+"XXSSZZTXLI",
+"JJJSSTTTLI",
+"J......LLI",
+"........OO",
+"........OO"
+],
+"next": [],
+"src": "https://four.lol/openers/black-tea-cannon"
+},
+{
+"id": "Viper#1",
+"opener": "Viper",
+"label": "TSD",
+"rows": [
+"ILL..S...J",
+"ILOOSSTJJJ",
+"ILOOSTTTZZ",
+"I......ZZ."
+],
+"next": [
+"Viper#6",
+"Viper#7",
+"Viper#8",
+"Viper#13",
+"Viper#14",
+"Viper#15",
+"Viper#16"
+],
+"src": "https://four.lol/openers/viper"
+},
+{
+"id": "Viper#6",
+"opener": "Viper",
+"label": "Perfect Clear",
+"rows": [
+"XXXOOXJJJX",
+"XSSOOTJXXL",
+"OOSSTTTZZL",
+"OOIIIIZZLL"
+],
+"next": [],
+"src": "https://four.lol/openers/viper",
+"plain_t": true
+},
+{
+"id": "Viper#7",
+"opener": "Viper",
+"label": "Perfect Clear",
+"rows": [
+"XXXOOXJJJX",
+"XSLOOTJXXL",
+"SSLLLTTZZL",
+"SIIIITZZLL"
+],
+"next": [],
+"src": "https://four.lol/openers/viper",
+"plain_t": true
+},
+{
+"id": "Viper#8",
+"opener": "Viper",
+"label": "Perfect Clear",
+"rows": [
+"XXXSSXJJJX",
+"XSOOSSJXXL",
+"SSOOTTTZZL",
+"SIIIITZZLL"
+],
+"next": [],
+"src": "https://four.lol/openers/viper",
+"plain_t": true
+},
+{
+"id": "Viper#13",
+"opener": "Viper",
+"label": "Perfect Clear",
+"rows": [
+"XXXSSXJJJX",
+"XTTTSSJXXL",
+"OOTZZIIIIL",
+"OOZZIIIILL"
+],
+"next": [],
+"src": "https://four.lol/openers/viper",
+"plain_t": true
+},
+{
+"id": "Viper#14",
+"opener": "Viper",
+"label": "Perfect Clear",
+"rows": [
+"XXXSSXJJJX",
+"XTTTSSJXXL",
+"OOTIIIIZZL",
+"OOIIIIZZLL"
+],
+"next": [],
+"src": "https://four.lol/openers/viper",
+"plain_t": true
+},
+{
+"id": "Viper#15",
+"opener": "Viper",
+"label": "TSD Continuation",
+"rows": [
+"XXXZZX...X",
+"X.ZZOOLXXI",
+"...SOOLLLI",
+"..SS.....I",
+"..S......I"
+],
+"next": [],
+"src": "https://four.lol/openers/viper"
+},
+{
+"id": "Viper#16",
+"opener": "Viper",
+"label": "TSD Continuation",
+"rows": [
+"XXXSSXL..X",
+"XZZ.SSLXXJ",
+"ZZ...LLJJJ",
+"IOO.......",
+"IOO.......",
+"I.........",
+"I........."
+],
+"next": [],
+"src": "https://four.lol/openers/viper"
+},
+{
+"id": "Ajanba TSD#1",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"JJJTIIIIOO",
+"JSTTTZZLOO",
+"SS..ZZ.LLL",
+"S........."
+],
+"next": [
+"Ajanba TSD#3",
+"Ajanba TSD#4",
+"Ajanba TSD#5",
+"Ajanba TSD#6"
+],
+"src": "https://cdn.harddrop.com/b/bd/Opener_ajanbatki_1.png"
+},
+{
+"id": "Ajanba TSD#3",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"XXSSXX.XXX",
+"XZZSS...JJ",
+"ZZLLL..OOJ",
+"IIIIL..OOJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/e/e2/Opener_ajanbatki_2.png"
+},
+{
+"id": "Ajanba TSD#4",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"XXZZXX.XXX",
+"XZZOO...SL",
+"JJJOO..SSL",
+"JIIII..SLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/e/e2/Opener_ajanbatki_2.png"
+},
+{
+"id": "Ajanba TSD#5",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"XXJZXX.XXX",
+"XSJZZ...OO",
+"SSJJZ..LOO",
+"SIIII..LLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/e/e2/Opener_ajanbatki_2.png"
+},
+{
+"id": "Ajanba TSD#6",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"XXLLXX.XXX",
+"XSLOO...ZZ",
+"SSLOO..ZZJ",
+"SIIII..JJJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/e/e2/Opener_ajanbatki_2.png"
+},
+{
+"id": "Ajanba TSD#11",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"JJJ.IIIIOO",
+"JS...ZZLOO",
+"SSSSZZ.LLL",
+"SOOSS...ZZ",
+"LOO....ZZJ",
+"LLL....JJJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/3/3f/Opener_ajanbatki_3.png"
+},
+{
+"id": "Ajanba TSD#15",
+"opener": "Ajanba TSD",
+"label": "",
+"rows": [
+"JJJ.IIIIOO",
+"JS...ZZLOO",
+"SSSSZZTLLL",
+"SZZSSTTTOO",
+"ZZJ....LOO",
+"JJJ....LLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/3/3f/Opener_ajanbatki_3.png"
+},
+{
+"id": "Pokemino's STD#1",
+"opener": "Pokemino's STD",
+"label": "",
+"rows": [
+"ILLTJJOO.S",
+"ILTTTJOOSS",
+"IL..ZJ..S.",
+"I...ZZ....",
+".....Z...."
+],
+"next": [],
+"src": "https://cdn.harddrop.com/5/5c/Opener_pokemino_1.png"
+},
+{
+"id": "Number One#1",
+"opener": "Number One",
+"label": "",
+"rows": [
+"..J.TOO...",
+"JJJTTOOZZS",
+"IIIITLZZSS",
+".....L..S.",
+"....LL...."
+],
+"next": [],
+"src": "https://cdn.harddrop.com/c/cc/Opener_numberone_1.png"
+},
+{
+"id": "Number One#14",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XJJTTTSXXL",
+"XXJOOSSZZL",
+"XXJOOSZZLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f7/Opener_numberone_4.png",
+"plain_t": true
+},
+{
+"id": "Number One#15",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTTJXXL",
+"XXSSJJJZZL",
+"XXIIIIZZLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f7/Opener_numberone_4.png",
+"plain_t": true
+},
+{
+"id": "Number One#16",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTOOXXL",
+"XXSSTOOZZL",
+"XXIIIIZZLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f7/Opener_numberone_4.png",
+"plain_t": true
+},
+{
+"id": "Number One#19",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTTXXJJ",
+"XXSSLLLOOJ",
+"XXIIIILOOJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/b/bf/Opener_numberone_5.png",
+"plain_t": true
+},
+{
+"id": "Number One#21",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTTXXZZ",
+"XXSSLLLZZJ",
+"XXIIIILJJJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/b/bf/Opener_numberone_5.png",
+"plain_t": true
+},
+{
+"id": "Number One#23",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTZXXOO",
+"XXSSTZZLOO",
+"XXIIIIZLLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/b/bf/Opener_numberone_5.png",
+"plain_t": true
+},
+{
+"id": "Number One#25",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XSSTTZXXJJ",
+"XXSSTZZOOJ",
+"XXIIIIZOOJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/b/bf/Opener_numberone_5.png",
+"plain_t": true
+},
+{
+"id": "Number One#33",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTJXXL",
+"OOXXJJJZZL",
+"OOIIIIZZLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/c/c7/Opener_numberone_7.png",
+"plain_t": true
+},
+{
+"id": "Number One#34",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTSXXL",
+"OOXXJSSZZL",
+"OOJJJSZZLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/c/c7/Opener_numberone_7.png",
+"plain_t": true
+},
+{
+"id": "Number One#36",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTSSXX",
+"OOXXLLLSSJ",
+"OOIIIILJJJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/8/88/Opener_numberone_8.png",
+"plain_t": true
+},
+{
+"id": "Number One#37",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTZZXX",
+"OOXXJZZLLL",
+"OOJJJIIIIL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/8/88/Opener_numberone_8.png",
+"plain_t": true
+},
+{
+"id": "Number One#38",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTTSLXX",
+"OOXXJSSLLL",
+"OOJJJSIIII"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/8/88/Opener_numberone_8.png",
+"plain_t": true
+},
+{
+"id": "Number One#39",
+"opener": "Number One",
+"label": "",
+"rows": [
+"XXXXTXXXXX",
+"XXXTTZSSXX",
+"OOXXTZZSSJ",
+"OOIIIIZJJJ"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/8/88/Opener_numberone_8.png",
+"plain_t": true
+},
+{
+"id": "Pelican#1",
+"opener": "Pelican",
+"label": "",
+"rows": [
+".S...JJJ.I",
+"SSZZTJLOOI",
+"SZZTTTLOOI",
+".....LL..I"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/3/31/Opener_pelican_1.png"
+},
+{
+"id": "Pelican#10",
+"opener": "Pelican",
+"label": "",
+"rows": [
+"XXXXXTXXXX",
+"OOXXTTTLXX",
+"OOXIIIILLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f6/Opener_pelican_3.png",
+"plain_t": true
+},
+{
+"id": "Pelican#11",
+"opener": "Pelican",
+"label": "",
+"rows": [
+"XXXXXZXXXX",
+"OOXXTZZLXX",
+"OOXTTTZLLL"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f6/Opener_pelican_3.png",
+"plain_t": true
+},
+{
+"id": "Pelican#12",
+"opener": "Pelican",
+"label": "",
+"rows": [
+"XXXXXLXXXX",
+"OOXXTLLLXX",
+"OOXTTTIIII"
+],
+"next": [],
+"src": "https://cdn.harddrop.com/f/f6/Opener_pelican_3.png",
+"plain_t": true
+}
+]
+}

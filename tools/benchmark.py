@@ -69,7 +69,10 @@ def play(agents, kinds, seed, rules, max_frames):
         think[i] += time.perf_counter() - t0
         moves[i] += 1
         if kinds[i] == "tetris":
-            m.apply_tmove(i, d.move, getattr(agents[i], "delay_frames", 0))
+            delay = getattr(agents[i], "delay_frames", 0)
+            if (getattr(d, "extra", None) or {}).get("fast"):     # as in the app (AIController)
+                delay = min(delay, getattr(agents[i], "fast_delay_frames", delay))
+            m.apply_tmove(i, d.move, delay)
         else:
             m.apply_move(i, d.x, d.rot)
     return m, think, moves
@@ -82,12 +85,22 @@ def _side_stats(p):
     return dict(chain=p.max_chain, sent=p.sent)
 
 
+def agent_for(spec, store, game):
+    """make_agent, plus an opener choice after '@' for Tetris AIs (tsearch:strong@none, tsearch:hard@TKI,
+    bot:<id>@any; see openbook.Follow)."""
+    base, _, opener = spec.partition("@")
+    ag = make_agent(base, store, game=game)
+    if opener and hasattr(ag, "set_opener"):
+        ag.set_opener(opener)
+    return ag
+
+
 def _game(args):
     spec_a, spec_b, seed, swap, colors, max_frames = args
     _warm()
     store = BotStore()
-    ka, kb = spec_game(spec_a, store) or "puyo", spec_game(spec_b, store) or "puyo"
-    agents = [make_agent(spec_a, store, game=ka), make_agent(spec_b, store, game=kb)]
+    ka, kb = spec_game(spec_a.partition("@")[0], store) or "puyo", spec_game(spec_b.partition("@")[0], store) or "puyo"
+    agents = [agent_for(spec_a, store, ka), agent_for(spec_b, store, kb)]
     kinds = [ka, kb]
     if swap:
         agents.reverse()

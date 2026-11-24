@@ -41,40 +41,22 @@ def fact_preset(key):
     from dataclasses import replace
     p = TPRESETS.get(key or "strong", TPRESETS["strong"])
     # without the opener term: the networks learnt from facts without it, and its rewards shift the value facts
-    # (a bot reading facts with openers lost 36-46% to itself without); bots follow the openers through
-    # opener_move instead
+    # (a bot reading facts with openers lost 36-46% to itself without); bots follow the opening book instead
+    # (TNeuralAgent.follow)
     return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6,
                    weights=dict(p.weights, opener=0.0))
 
 
-def opener_move(o, key, rng=None, variety=0.005):
-    """While the field is on one of the named openers' boards (or still empty), the move the teacher level's own
-    search with its openers picks (one of the near-equal best at random), with the openers it fits; else None.
-    Bots play the openers this way: their teacher's full search, for the opening only."""
-    from . import openers as topen
-    p = TPRESETS.get(key or "strong", TPRESETS["strong"])
-    w = weight_vector(p.weights, p.style)
-    if w[sc.W_OPENER] <= 0:
+def opener_move(o, key=None, rng=None, variety=0.005):
+    """The opening book's move for this field and queue when it is on an opener (or empty): (TMove, opener
+    title), else None. ``key`` and ``variety`` are unused (kept for older callers)."""
+    from . import openbook
+    plan = openbook.Follow("suited", rng=rng).choose(o)
+    if plan is None:
         return None
-    oset = int(w[sc.W_OPENER_SET])
-    names = [n for k, n in enumerate(topen.NAMES) if oset == 0 or (oset >> k) & 1]
-    board = np.asarray(o.board)
-    if board.any():
-        fits = topen.fits(board, names, fresh_field=topen.fresh(o))
-        if not fits:
-            return None
-    else:
-        if int(o.move_no) > 0:
-            return None                 # an empty field after a perfect clear is not an opening
-        fits = []
-    first, vals, _, _ = run_beam(o, [int(o.piece)] + [int(q) for q in o.queue], p.depth, p.width, w, None,
-                                 p.use_hold, 0.0, 0)
-    if not first:
-        return None
-    best = float(np.max(vals))
-    near = [k for k in range(len(first)) if float(vals[k]) >= best - abs(best) * variety - 1e-9]
-    k = near[int(rng.integers(len(near)))] if (rng is not None and len(near) > 1) else int(np.argmax(vals))
-    return first[k], fits
+    return plan.moves[0], plan.stage.title
+
+
 MAXC = 80                 # candidates per position (padded); boards are stored as ROWS int16 bit rows
 C_V = 4.0                 # weight of the value against the preference when choosing
 VARIETY = 0.02            # choices scoring within this of the best are equal: one is picked at random
@@ -339,10 +321,11 @@ class TNeuralSession(Session):
             near = np.flatnonzero(score >= score.max() - margin)
             j = int(near[int(a.rng.integers(len(near)))]) if len(near) > 1 else int(np.argmax(score))
         book = None
-        if a.openers and a.temperature <= 0:
-            book = opener_move(o, a.fact_key, a.rng)
+        if a.follow.on and a.temperature <= 0:
+            # the opening book (openbook.py): the opener's next piece, when the field is on one
+            book = a.follow.choose(o)
             if book is not None:
-                bm = book[0]
+                bm = book.moves[0]
                 hit = [k for k, m in enumerate(c.moves) if (m.hold, m.x, m.y, m.rot) == (bm.hold, bm.x, bm.y, bm.rot)
                        and not c.dead[k]]
                 if hit:
@@ -361,7 +344,7 @@ class TNeuralSession(Session):
         else:
             intent = "build"
         what = describe_clear(dict(lines=lines, spin=spin, b2b=False, combo=-1, pc=pc)) if (lines or spin) else ""
-        note = ((f"opener: {', '.join(book[1][:3]) or 'starting one'}; " if book is not None else "")
+        note = ((f"opener: {book.describe()}; " if book is not None else "")
                 + f"instinct {prior[j] * 100:.0f}% for this placement; expects to win {(v[j] + 1) * 50:.0f}%"
                 + (f"; {what}" + (f", sends {att}" if att else "") if what else ""))
         order = np.argsort(-score)[:5]
@@ -379,7 +362,11 @@ class TNeuralSession(Session):
 
         extra = dict(depth=1, cands=[dict(move=c.moves[k], words=move_label(o, c.moves[k]), prior=float(prior[k]),
                                           win=float((v[k] + 1) / 2), chain=0, fact=fact(k)) for k in order[:3]])
-        self._best = TDecision(move=mv, intent=intent, lines=lines, spin=spin, attack=att, pc=pc, plan=[mv],
+        if book is not None:
+            extra.update(fast=True, book=True, opener=book.stage.title, opener_name=book.opener,
+                         progress=(book.placed, book.total), target=book.target_cells())
+        self._best = TDecision(move=mv, intent=intent, lines=lines, spin=spin, attack=att, pc=pc,
+                               plan=list(book.moves) if book is not None else [mv],
                                value=float(v[j]), win=float((v[j] + 1) / 2), confidence=float(prior[j]),
                                note=note, candidates=cands, work=1, source=a.name, piece=held_piece(o, mv.hold),
                                garbage=att, extra=extra)
@@ -414,10 +401,26 @@ class TNeuralAgent(Agent):
         self.mode = "fast"
         self._last = None            # (obs, preferences, values, candidates) of the last decision
         self.open_variety = OPEN_VARIETY
-        self.openers = False         # follow the teacher level's openers in the opening (opener_move); a bot
-                                     # setting, off by default: bots doing so scored 43.8% (Allrounder) and 47.7%
-                                     # (T-Spin Bot) against themselves without, 128 games each
+        from . import openbook
+        self.follow = openbook.Follow("off", rng=self.rng)
+        self.fast_delay_frames = max(2, self.delay_frames // 3)
         net.eval()
+
+    @property
+    def openers(self) -> bool:
+        """Follow the opening book (openbook.py) when the first bag suits an opener: a bot setting, off by
+        default (bots following the earlier template openers scored 43.8% / 47.7% against themselves without)."""
+        return self.follow.base_mode != "off"
+
+    @openers.setter
+    def openers(self, on):
+        choice = self.follow.choice
+        self.follow.base_mode = "suited" if on else "off"
+        self.follow.set_choice(choice)
+
+    def set_opener(self, choice):
+        """The opener the user picked for this bot (openbook.AUTO keeps its own setting)."""
+        self.follow.set_choice(choice)
 
     def start(self, obs, deep=False):
         return TNeuralSession(self, obs)

@@ -184,7 +184,14 @@ class AIController:
             self.decision = None
         if self.kind == "tetris":
             # reaction time of the AI's level plus the timing's AI delay
-            wait = int(getattr(self.agent, "delay_frames", 0)) + int(match.ttiming.ai_delay)
+            wait = int(getattr(self.agent, "delay_frames", 0))
+            job = self.job
+            if job is not None and job.done and job.decision is not None \
+                    and (getattr(job.decision, "extra", None) or {}).get("fast"):
+                # a placement it knows without thinking (an opener's next piece, a 4-wide side): a player
+                # building a pattern they know places faster than one reading the field
+                wait = min(wait, int(getattr(self.agent, "fast_delay_frames", wait)))
+            wait += int(match.ttiming.ai_delay)
             if match.frame - getattr(p, "spawn_frame", 0) < wait:
                 return
         if self.steer.target is None:

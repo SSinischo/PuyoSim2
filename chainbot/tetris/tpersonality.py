@@ -183,6 +183,18 @@ class Personality:
     def agent(self, seed=None) -> TetrisSearchAI:
         ag = TetrisSearchAI(self.preset(), seed=seed, weights=self.weights())
         ag.name = f"Custom Tetris AI ({self.name})"
+        if "opener" in self.values:
+            # the opening book follows the same choice: none, any opener the bag suits, or one opener every game
+            from . import openbook
+            v = self.values["opener"]
+            f = ag.follow
+            if v == "off":
+                f.base_mode = "off"
+            elif v == "all":
+                f.base_mode, f.base_names = (f.base_mode if f.base_mode != "off" else "suited"), None
+            else:
+                f.base_mode, f.base_names = "always", (v,)
+            f.set_choice(openbook.AUTO)
         return ag
 
     def to_dict(self):

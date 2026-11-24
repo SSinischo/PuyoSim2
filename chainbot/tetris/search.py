@@ -12,6 +12,7 @@ from ..ai.base import Agent, Session
 from . import core as tc
 from . import search_core as sc
 from . import openers as topen
+from . import openbook as obook
 from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
 from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES
 
@@ -116,6 +117,11 @@ class TPreset:
     variety: float = 0.005    # picks at random among placements within this share of the best value, so two
                               # equal AIs do not play the same game move for move
     cheat: bool = False       # desktop only: peek further ahead in the real queue (o.cheat_queue)
+    book: str = "off"         # the opening book (openbook.py): "off", "suited" (when the first bag suits an
+                              # opener) or "always" (every game, as far as the pieces allow)
+    book_names: tuple = ()    # its openers (empty = the classical ones of the Hard Drop wiki)
+    fast_delay: int = -1      # reaction time for a placement it knows without searching (an opener's next
+                              # piece, a 4-wide side): -1 = a third of delay
 
     def to_dict(self):
         return asdict(self)
@@ -129,12 +135,14 @@ PRESETS = {p.key: p for p in [
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=32),
     TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins, at a top human's pace "
-            "(~1.5 pieces/s).", width=56, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON)),
+            "(~1.5 pieces/s).", width=56, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON),
+            book="suited"),
     TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears, "
-            "and the named openers.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON)),
+            "and the named openers.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON),
+            book="suited"),
     TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
             "back-to-back.", width=128, depth=6, think_ms=300, delay=16, style="tspin",
-            weights=dict(opener=OPENERS_ON)),
+            weights=dict(opener=OPENERS_ON), book="suited"),
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
             "Tetrises.", width=128, depth=6, think_ms=300, delay=16, style="tetris"),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
@@ -142,14 +150,16 @@ PRESETS = {p.key: p for p in [
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
             "clears (10 lines against Tetris), opening with the PC opener.", width=128, depth=6, think_ms=350,
             delay=16, style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
-                                                if "PCO" in topen.NAMES else 0.0)),
+                                                if "PCO" in topen.NAMES else 0.0), book="suited", book_names=("PCO",)),
     TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=128, depth=6,
             think_ms=300, delay=16, style="aggressive"),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
             width=128, depth=6, think_ms=300, delay=16, style="defensive"),
-    TPreset("openers", "Opener master", "Strong search that opens with the named openers its first bags suit "
-            "(TKI, DT Cannon, PCO, MKO, Albatross and 16 more, from four.lol and the Hard Drop wiki) and follows "
-            "their continuations.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE)),
+    TPreset("openers", "Opener master", "Opens every game with a named opener, like a player: picks the one its "
+            "first bag suits (TKI, DT Cannon, PCO, MKO, Albatross, C-Spin... from the Hard Drop wiki), places "
+            "each piece where the opener puts it, holds what cannot go in yet, switches to another opener when "
+            "the pieces come badly, and follows the continuations; then a Strong search.", width=128, depth=6,
+            think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE), book="always"),
     TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
             "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
             "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
@@ -344,6 +354,13 @@ class TSearchSession(Session):
 
     def step(self):
         o = self.o
+        if self.stage == 0 and not self.cheating and self.ai.follow.on:
+            plan = self.ai.follow.choose(o, bool(self.p.use_hold))
+            if plan is not None:
+                self.decision = book_decision(self.ai, o, plan, self.params, self.pieces)
+                self.stage = 1
+                self.futures = 0
+                return False
         if self.stage == 0:
             # the queue alone
             moves, vals, plan, reached = self._run(self.pieces, self.depth, self.width,
@@ -450,6 +467,29 @@ class TSearchSession(Session):
                                   garbage=att)
 
 
+def book_decision(ai, o, plan, params=None, pieces=None) -> TDecision:
+    """The decision for the next piece of an opener (openbook.BookPlan): no search, the book's placement."""
+    mv = plan.moves[0]
+    b, lines, spin, att, pc, b2b, combo = simulate(o, mv, params)
+    inc = int(o.pending) + int(o.incoming)
+    intent = "counter" if (lines and att and inc) else ("fire" if lines and att else "build")
+    bits = [f"opener: {plan.describe()}"]
+    c = describe_clear(dict(lines=lines, spin=spin, b2b=bool(o.b2b and (lines == 4 or spin != TS_NONE)),
+                            combo=combo, pc=pc)) if (lines or spin) else ""
+    if c:
+        bits.append(c + (f", sends {att}" if att else ""))
+    if len(plan.moves) > 1:
+        follow = simulate_plan_text(o, plan.moves, pieces)
+        if follow:
+            bits.append(follow)
+    extra = dict(fast=True, book=True, opener=plan.stage.title, opener_name=plan.opener,
+                 progress=(plan.placed, plan.total), target=plan.target_cells())
+    return TDecision(move=mv, intent=intent, lines=lines, spin=spin, attack=att, pc=pc, plan=list(plan.moves),
+                     value=0.0, note="; ".join(bits), candidates=[(mv, 0.0, move_label(o, mv) + " (opener)")],
+                     work=1, source=ai.name, extra=extra, piece=held_piece(o, mv.hold), chain=max(0, combo),
+                     garbage=att)
+
+
 def simulate_plan_text(o, plan, pieces=None) -> str:
     """What the planned line does after this move ('then T-spin double, Tetris')."""
     from .engine import TObs
@@ -499,6 +539,13 @@ class TetrisSearchAI(Agent):
         self.delay_frames = int(self.preset.delay)
         self.rng = np.random.default_rng(seed)
         self.w = weight_vector({**self.preset.weights, **(weights or {})}, self.preset.style)
+        p = self.preset
+        self.fast_delay_frames = int(p.fast_delay) if p.fast_delay >= 0 else max(2, int(p.delay) // 3)
+        self.follow = obook.Follow(p.book, p.book_names or obook.CLASSIC, rng=self.rng)
+
+    def set_opener(self, choice):
+        """The opener the user picked for this AI (openbook.AUTO keeps its own)."""
+        self.follow.set_choice(choice)
 
     def start(self, obs, deep=False):
         return TSearchSession(self, obs, deep)
@@ -526,6 +573,7 @@ class TetrisSearchAI(Agent):
                     think_ms=max(20, int(self.preset.think_ms * factor)))
         ai = TetrisSearchAI(p)
         ai.w = self.w.copy()
+        ai.follow = self.follow
         return ai
 
 

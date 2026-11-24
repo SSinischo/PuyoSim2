@@ -527,8 +527,8 @@ def test_bots_can_follow_the_openers():
     from chainbot.tetris.search import weight_vector, WEIGHT_NAMES
     m = Match(kinds=["tetris"], seed=3)
     i = m.advance()
-    mv, fits = opener_move(m.observe(i), "strong", np.random.default_rng(0))
-    assert mv is not None and fits == []                   # an empty field: an opener starts
+    mv, title = opener_move(m.observe(i), "strong", np.random.default_rng(0))
+    assert mv is not None and title                        # an empty field: an opener of the book starts
     fp = fact_preset("strong")                              # the facts stay without the opener term
     assert weight_vector(fp.weights, fp.style)[WEIGHT_NAMES.index("opener")] == 0
 
