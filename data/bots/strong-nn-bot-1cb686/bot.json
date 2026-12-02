@@ -10,11 +10,12 @@
   "budget_games": 3000,
   "user_mix": 0.3,
   "keep_opening": false,
-  "play_mode": "strong",
+  "play_mode": "balanced",
   "learn_user": false,
   "learn_search": true,
   "selfplay": true,
-  "search_opponents": true
+  "search_opponents": true,
+  "tetris_opponents": true
  },
  "best": 3,
  "versions": [
@@ -97,7 +98,7 @@
   "w": 0,
   "l": 0
  },
- "updated": 1795030581.8281066,
+ "updated": 1795551303.4025664,
  "vs_prev": {
   "wr": 0.671875,
   "games": 64
