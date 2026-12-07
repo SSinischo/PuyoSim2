@@ -10,13 +10,13 @@ from .tetris.rules import TetrisRules, TetrisTiming
 
 # (action, label, default keys) - keys are Qt portable key names; up to two keys per action
 CONTROLS = [
-    ("left", "Move left", ["Left", "A"]),
-    ("right", "Move right", ["Right", "D"]),
-    ("down", "Soft drop", ["Down", "S"]),
-    ("cw", "Rotate clockwise", ["Up", "X"]),
-    ("ccw", "Rotate counter-clockwise", ["Z"]),
-    ("hard", "Instant drop (falling blocks; Puyo when enabled)", ["Space"]),
-    ("hold", "Hold piece (falling blocks)", ["C", "Shift"]),
+    ("left", "Move left", ["Left"]),
+    ("right", "Move right", ["Right"]),
+    ("down", "Soft drop", ["S", "Down"]),
+    ("cw", "Rotate clockwise", ["D", "X"]),
+    ("ccw", "Rotate counter-clockwise", ["A", "Z"]),
+    ("hard", "Instant drop (falling blocks; Puyo when enabled)", ["W", "Space"]),
+    ("hold", "Hold piece (falling blocks)", ["Shift", "C"]),
     ("hint", "Play the suggested move", ["Return", "Tab"]),
     ("toggle_hints", "Hints on/off", ["H"]),
     ("toggle_plan", "Plan preview on/off", ["G"]),
