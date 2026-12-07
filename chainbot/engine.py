@@ -461,6 +461,15 @@ class Match:
             return 1.0
         return self.rules.target_points / max(1, self.target_points())
 
+    def stored_attack(self, p) -> int:
+        """Nuisance a falling-block opponent has charged in its gauge against Puyo player p (sent when
+        its combo ends); 0 against anyone else."""
+        opp = self.opponent(p)
+        if opp is None or opp.kind != "tetris" or p.kind == "tetris" or not opp.gauge:
+            return 0
+        from .tetris.rules import gauge_nuisance
+        return int(gauge_nuisance(opp.gauge) * self.tetris_attack_mult())
+
     def on_tetris_lock(self, p, lines, att, gauge):
         """A falling-block piece locked: its attack first offsets the garbage queued for it (in lines,
         Tetris-vs-Tetris values), then goes to the opponent: at once as lines to a Tetris player, or
@@ -551,7 +560,7 @@ class Match:
         elif opp.kind == "tetris":
             # a falling-block opponent: no Puyo field to read; its garbage queue and the room left in
             # its field are given in nuisance, the attack it has stored counts as incoming
-            from .tetris.rules import gauge_nuisance, VIS as TVIS, W as TW
+            from .tetris.rules import VIS as TVIS, W as TW
             from .tetris import core as tcore
             per = max(1, int(self.trules.nuisance_per_line))
             # their field as a Puyo player would read it: garbage rows up to the height of their stack, so
@@ -569,8 +578,7 @@ class Match:
             hs = np.zeros(TW, np.int32)
             tcore.heights(opp.board, hs)
             o.opp_room = max(0, TVIS - int(hs.max()) - opp.queued()) * per
-            stored = int(gauge_nuisance(opp.gauge) * self.tetris_attack_mult()) if opp.gauge else 0
-            o.incoming_final = o.pending + stored
+            o.incoming_final = o.pending + self.stored_attack(p)
         else:
             o.opp_board = opp.board.copy()
             if opp.phase == PH_POP:

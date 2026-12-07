@@ -238,7 +238,9 @@ class GameView(QWidget):
             d = s.analysis[i] if i != s.human else None
             ac = ("ALL CLEAR" if d is not None else "ALL CLEAR BONUS") if pl.all_clear else ""
             _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text=ac)
-            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+            # a Tetris opponent's combo charges its gauge clear by clear: show it as incoming as it grows
+            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending,
+                                   pl.incoming + m.stored_attack(pl), cell)
             # score footer directly beneath the board, then wrapped trigger info
             draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
             if trig:
