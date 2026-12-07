@@ -33,9 +33,9 @@ install the CUDA build of PyTorch as noted in that file.
 
 | Key | Action |
 |---|---|
-| Left / Right | move |
+| A / D | move |
 | S (Down) | soft drop |
-| D or X / A or Z | rotate clockwise / counter-clockwise |
+| Right or X / Left or Z | rotate clockwise / counter-clockwise |
 | W or Space | hard drop (Tetris; Puyo: off by default, Settings) |
 | Shift or C | hold (Tetris; pressed during a line clear or the entry delay, it holds the next piece as it appears, and rotations pressed then are kept too) |
 | Enter or Tab | play the suggested move |
