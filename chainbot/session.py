@@ -16,6 +16,15 @@ from .settings import HUMAN, NOBODY, seats, spec_game
 COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
 GO_FRAMES = 40                     # how long "GO!" stays up once play starts
 
+# An attack in flight, as in Puyo Puyo Tetris 2 (training_resources video): a glowing orb gathers where
+# the chain popped or the lines cleared, flies to the garbage tray it changes (the opponent's when it
+# attacks, its own when it offsets), and bursts there; the tray shows the change only when it lands.
+# Display frames at 60 per second, scaled by the game speed.
+SHOT_CHARGE = 8
+SHOT_FLY = 18
+SHOT_ARRIVE = SHOT_CHARGE + SHOT_FLY
+SHOT_END = SHOT_ARRIVE + 22
+
 
 def make_agent(spec: str, store=None, device="auto", game=None):
     """'search:<preset>', 'custom:<personality id>', 'bot:<id>' (Puyo or falling-block bots),
@@ -222,6 +231,8 @@ class GameSession:
         self.analysis = [None] * n
         self.trigger = [None] * n
         self.popups = [None] * n                  # popup dict (or legacy (text, frame)) per player
+        self.shots = []                           # attacks in flight to a garbage tray (see SHOT_*)
+        self.fx_now = 0.0                         # display clock of the shots, in frames
         self.finished = False
         self.result = ""
         self.replay_path = None
@@ -388,6 +399,7 @@ class GameSession:
         self.finished = False
         self.result = ""
         self.popups = [None] * len(self.match.players)
+        self.shots = []
         self._log(-1, 1, "undo")
         self._refresh_trigger()
         if self.s["hints"]:
@@ -463,9 +475,47 @@ class GameSession:
                 # (falling blocks: soft drop still moves the piece; hard drop locks it)
                 m.idle_inputs(h)                 # the clock stands still while the human thinks
                 return True
+        before = [sum(self.tray(i)) for i in range(len(m.players))]
         m.tick()
-        self._events()
+        self._events(before)
         return True
+
+    # ------------------------------------------------------------------ garbage trays and shots
+    def tray(self, i):
+        """(garbage that can fall now, garbage still on its way) above player i: nuisance for a Puyo
+        player (a Tetris opponent's charging gauge counts as on its way), lines for a Tetris player."""
+        m = self.match
+        pl = m.players[i]
+        if pl.kind == "tetris":
+            return int(pl.pending), int(pl.incoming)
+        return int(pl.pending), int(pl.incoming) + m.stored_attack(pl)
+
+    def tray_shown(self, i):
+        """The tray as drawn: attacks still flying to it are not in it yet, offsets still flying to it
+        have not taken anything away yet."""
+        ready, inc = self.tray(i)
+        for s in self.shots:
+            if s["dst"] != i or self.fx_now - s["t0"] >= SHOT_ARRIVE:
+                continue
+            d = s["delta"]
+            if d > 0:
+                k = min(inc, d)
+                inc -= k
+                ready = max(0, ready - (d - k))
+            elif ready or not inc:
+                ready -= d          # offsets take garbage that can fall first, then what is on its way
+            else:
+                inc -= d
+        return ready, inc
+
+    def advance_fx(self, frames: float):
+        self.fx_now += frames
+        if self.shots:
+            self.shots = [s for s in self.shots if self.fx_now - s["t0"] < SHOT_END]
+
+    def _shoot(self, src, dst, where, delta):
+        self.shots.append({"src": src, "dst": dst, "col": where[0], "row": where[1], "delta": int(delta),
+                           "t0": self.fx_now})
 
     # ------------------------------------------------------------------ bookkeeping
     def _log(self, player, level, text):
@@ -494,12 +544,14 @@ class GameSession:
             except Exception:
                 self.trigger[i] = None
 
-    def _events(self):
+    def _events(self, before=None):
         m = self.match
         if not m.events:
             return
         events, m.events = m.events, []
         human_spawn = False
+        sources = {}            # player -> (col, row) of its pop / cleared lines this frame
+        dropped = {}            # player -> garbage that fell / rose on it this frame
         for frame, idx, kind, data in events:
             if kind == "lock":
                 if self.untimed and self.human is not None:
@@ -519,6 +571,9 @@ class GameSession:
             elif kind == "clear":
                 from .tetris.engine import describe_clear
                 text = describe_clear(data)
+                if data.get("lines"):
+                    rows = getattr(m.players[idx], "clear_rows", None) or [0]
+                    sources[idx] = (None, sum(rows) / len(rows))
                 if data.get("lines") or data.get("spin"):
                     self.popups[idx] = {
                         "lines": int(data.get("lines", 0)),
@@ -540,6 +595,7 @@ class GameSession:
             elif kind == "chain":
                 n, score = data
                 col, row, color = _puyo_pop_origin(m.players[idx].board, m.players[idx].mark)
+                sources[idx] = (col, row)
                 self.popups[idx] = {
                     "text": f"{n}-chain!" if n > 1 else "1-chain",
                     "frame": frame,
@@ -554,6 +610,7 @@ class GameSession:
                 n, score, sent = data
                 self._log(idx, 1, f"{n}-chain finished: {score:,} pts, {sent} garbage generated")
             elif kind == "garbage":
+                dropped[idx] = dropped.get(idx, 0) + int(data)
                 unit = " line" + ("s" if data != 1 else "") if m.players[idx].kind == "tetris" else ""
                 self._log(idx, 1, f"{data}{unit} garbage {'rises' if unit else 'falls'}")
             elif kind == "all_clear":
@@ -569,6 +626,16 @@ class GameSession:
                     human_spawn = True
             elif kind == "over":
                 self._finish()
+        if sources and before is not None and len(m.players) == 2:
+            after = [sum(self.tray(i)) for i in range(2)]
+            for src, where in sources.items():
+                opp = 1 - src
+                sent = after[opp] - before[opp] + dropped.get(opp, 0)
+                if sent > 0:
+                    self._shoot(src, opp, where, sent)
+                offset = before[src] - after[src] - dropped.get(src, 0)
+                if offset > 0:
+                    self._shoot(src, src, where, -offset)
         if human_spawn and not m.over:
             self.undo_stack.append((copy.deepcopy(m), self._untimed_ai_budget))
             self.auto.clear()

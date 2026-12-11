@@ -21,6 +21,7 @@ from . import theme
 from .board import (draw_player, draw_next_queue, draw_garbage_indicator,
                     draw_name_header, draw_score_footer, plan_cells, font)
 from .controls import build_keymap, normalize, display_name
+from .garbagefx import draw_shots, source_point
 from .insight import BotInsight
 from .stats import stats_html
 from .widgets import Section
@@ -239,8 +240,8 @@ class GameView(QWidget):
             ac = ("ALL CLEAR" if d is not None else "ALL CLEAR BONUS") if pl.all_clear else ""
             _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text=ac)
             # a Tetris opponent's combo charges its gauge clear by clear: show it as incoming as it grows
-            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending,
-                                   pl.incoming + m.stored_attack(pl), cell)
+            # (attacks still flying to the tray are added when they land)
+            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell)
             # score footer directly beneath the board, then wrapped trigger info
             draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
             if trig:
@@ -256,6 +257,12 @@ class GameView(QWidget):
             k0 = pl.pair_idx + (1 if pl.phase == PH_FALL and pl.piece is not None else 0)
             draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=next_toward[i])
             del fp
+        if s.shots:
+            kinds = [pl.kind for pl in m.players]
+            tray_x = field_w - 0.85 * cell                  # the icons' part of the tray (the count is at the right)
+            draw_shots(p, s.shots, s.fx_now,
+                       lambda sh: source_point(kinds[sh["src"]], xs[sh["src"]], top, cell, sh["col"], sh["row"]),
+                       lambda i: QPointF(xs[i] + tray_x * 0.35, top - 0.625 * cell), cell)
         cd = s.countdown_text()
         if cd is not None:
             text, prog = cd
@@ -488,7 +495,7 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n, score_y, 
     draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
     d = s.analysis[i] if i != s.human else None
     _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text="B2B" if pl.b2b else "")
-    draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), pl.pending, pl.incoming, cell)
+    draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell)
     draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
     p.setPen(theme.INK2)
     p.setFont(font(cell * 0.28))
@@ -1050,6 +1057,8 @@ class PlayPage(QWidget):
         self.acc -= frames
         if frames:
             self.session.update(min(frames, 600))
+        if not self.session.paused or self.session.stepping:
+            self.session.advance_fx(dt * 60.0 / 1000.0 * float(self.settings["speed"]))
         self.view.update()
         self.ui_tick += 1
         if self.ui_tick % 6 == 0:

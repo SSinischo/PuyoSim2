@@ -361,3 +361,25 @@ def test_solo_modes(settings):
     assert sess.human == 0 and len(sess.match.players) == 1
     assert run(sess, lambda: sess.match.players[0].phase == PH_FALL)
     sess.close()
+
+
+def test_attacks_fly_to_the_tray_before_it_shows_them(settings):
+    from chainbot.session import SHOT_ARRIVE, SHOT_END
+    sess = GameSession(settings, players=["search:strong", "search:strong"], seed=11)
+    sess.countdown = 0
+
+    def shot():
+        sess.advance_fx(1.0)
+        return bool(sess.shots)
+    assert run(sess, shot, limit=60 * 300)
+    sh = sess.shots[0]
+    real = sum(sess.tray(sh["dst"]))
+    shown = sum(sess.tray_shown(sh["dst"]))
+    if sh["delta"] > 0:                 # an attack: not in the opponent's tray until it lands
+        assert sh["dst"] != sh["src"] and shown == max(0, real - sh["delta"])
+    else:                               # an offset: the garbage it cancels stays shown until it lands
+        assert sh["dst"] == sh["src"] and shown == real - sh["delta"]
+    sess.advance_fx(SHOT_ARRIVE)
+    assert sum(sess.tray_shown(sh["dst"])) == sum(sess.tray(sh["dst"])) or len(sess.shots) > 1
+    sess.advance_fx(SHOT_END)
+    assert sh not in sess.shots

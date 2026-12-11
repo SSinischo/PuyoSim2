@@ -350,6 +350,10 @@ between the lines of one attack.
   its own attack. As between Puyo players the lines can fall only after the chain ends.
 - The gauge is the bar beside the Tetris field; both fields show incoming garbage in the usual tray (in lines
   on a Tetris field).
+- In a two-player game every attack is shown on its way, as in Puyo Puyo Tetris 2: a glowing orb in the
+  sender's colour (player 1 cyan, player 2 pink) gathers where the chain popped or the lines cleared, flies to
+  the opponent's tray (or to the sender's own tray when it cancels incoming garbage) and bursts there; the tray
+  changes only when it lands, about 0.4 s later. This is display only and does not change the game.
 
 **Timing**, measured frame by frame on a Puyo Puyo Tetris 2 replay of a top Tetris player against Puyo
 (`training_resources/`, 30 fps footage, 590 placements over three rounds; the field read cell by cell, the Puyo
