@@ -237,6 +237,9 @@ class TetrisLabGame:
         self.edit_redo.clear()
         self.history.clear()
         self.popup = None
+        self.play_ms = 0.0
+        self.total_attack = 0
+        self.best_combo = 0
         self._init_challenge()
         self._init_opener()
         self.p.gravity = self.s.mode == "live" or self.is_challenge
@@ -456,6 +459,8 @@ class TetrisLabGame:
     def update(self, dt_ms: float):
         if self.s.mode == "edit" and not self.is_challenge:
             return
+        if not self.m.over and (self.ch.active or self.p.moves > 0):
+            self.play_ms += dt_ms
         if self.ch.active and not self.ch.finished and not self.m.over:
             self.ch.elapsed_ms += dt_ms
             if self.s.challenge.id in ("ultra_surge", "line_harvest", "spin_doctor", "combo_tower"):
@@ -549,6 +554,9 @@ class TetrisLabGame:
                 if len(self.history) > 40:
                     self.history = self.history[:40]
                 self.popup = dict(data, frame=frame)
+                self.total_attack += att
+                if int(data.get("combo", -1)) >= 1:
+                    self.best_combo = max(self.best_combo, int(data["combo"]))
                 if self.ch.active and not self.ch.finished:
                     self.ch.total_attack += att
                     if int(data.get("combo", -1)) >= 1:

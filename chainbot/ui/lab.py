@@ -852,9 +852,15 @@ class PuyoLabPage(QWidget):
 
     def refresh_info(self):
         g = self.game
+        secs = max(0.001, g.play_ms / 1000.0)
+        pps = f"{g.moves / secs:.2f}" if g.play_ms >= 400 else "0.00"
+        big = [c for c in g.chains if c >= 2]
+        avg = f"{sum(big) / len(big):.1f}" if big else "—"
         parts = [
             f"<div style='font-size:15px;font-weight:700;'>Score: {g.score:,} <span style='color:#8fa0bc;font-size:12px;'>({g.cols}×{g.vis})</span></div>",
-            f"<div style='color:#8fa0bc;font-size:12px;margin-bottom:6px;'>Pairs: <b>{g.moves}</b> · Max chain: <b>{g.max_chain}</b> · Sent: <b>{g.sent}</b> · All clears: <b>{g.all_clears}</b></div>",
+            f"<div style='color:#8fa0bc;font-size:12px;margin-bottom:6px;'>Pairs: <b>{g.moves}</b> ({pps}/s) · Time: <b>{format_time_ms(g.play_ms)}</b><br/>"
+            f"Max chain: <b>{g.max_chain}</b> · Avg (2+): <b>{avg}</b> · Chains 2+: <b>{len(big)}</b><br/>"
+            f"Popped: <b>{g.total_blobs_popped}</b> · Sent: <b>{g.sent}</b> · All clears: <b>{g.all_clears}</b></div>",
         ]
         rep = analyze_chain_dims(g.edit_board, g.vis, g.s.target_points) if g.s.mode == "edit" else g.report
         if rep and rep.links:
@@ -1545,9 +1551,15 @@ class TetrisLabPage(QWidget):
     def refresh_info(self):
         g = self.game
         p = g.p
+        secs = max(0.001, g.play_ms / 1000.0)
+        pps = f"{p.moves / secs:.2f}" if g.play_ms >= 400 else "0.00"
+        apm = f"{(g.total_attack / secs) * 60.0:.1f}" if g.play_ms >= 1000 else "0.0"
+        app = f"{g.total_attack / p.moves:.2f}" if p.moves > 0 else "0.00"
         parts = [
             f"<div style='font-size:15px;font-weight:700;'>Score: {p.score:,}</div>",
-            f"<div style='color:#8fa0bc;font-size:12px;margin-bottom:6px;'>Lines: <b>{p.lines}</b> · Pieces: <b>{p.moves}</b> · "
+            f"<div style='color:#8fa0bc;font-size:12px;margin-bottom:6px;'>"
+            f"Lines: <b>{p.lines}</b> · Pieces: <b>{p.moves}</b> · PPS: <b>{pps}</b> · Time: <b>{format_time_ms(g.play_ms)}</b><br/>"
+            f"Attack: <b>{g.total_attack}L</b> · APM: <b>{apm}</b> · APP: <b>{app}</b> · Max Combo: <b>{g.best_combo}</b><br/>"
             f"T-Spins: <b>{p.tspins}</b> · Tetrises: <b>{p.tetrises}</b> · B2B: <b>{p.b2b}</b> · PC: <b>{p.pcs}</b></div>",
         ]
         if g.history:

@@ -408,6 +408,9 @@ class PuyoLabGame:
         self.sent = 0
         self.chain = 0
         self.chain_score = 0
+        self.chains: list[int] = []
+        self.play_ms = 0.0
+        self.total_blobs_popped = 0
         self.phase = PH_SPAWN
         self.phase_start = 0
         self.phase_end = 0
@@ -643,6 +646,8 @@ class PuyoLabGame:
     def update(self, dt_ms: float):
         if self.s.mode == "edit" and not self.is_challenge:
             return
+        if not self.over and (self.ch.active or self.moves > 0):
+            self.play_ms += dt_ms
         if self.ch.active and not self.ch.finished and not self.over:
             self._tick_challenge_clock(dt_ms)
         if self.over or self.halted:
@@ -817,6 +822,7 @@ class PuyoLabGame:
                 g -= off
             self.sent += g
             self.popup = {"text": f"{self.chain}-chain!" if self.chain > 1 else "1-chain", "frame": self.frame, "chain": self.chain}
+            self.total_blobs_popped += popped
             if self.ch.active and not self.ch.finished:
                 self.ch.blobs_popped += popped
                 self.ch.garbage_cleared += garb
@@ -830,6 +836,7 @@ class PuyoLabGame:
 
         if self.chain > 0:
             self.max_chain = max(self.max_chain, self.chain)
+            self.chains.append(self.chain)
             if self.report is not None:
                 self.report.done = True
             if self.ch.active and not self.ch.finished:
