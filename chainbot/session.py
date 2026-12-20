@@ -17,13 +17,17 @@ COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
 GO_FRAMES = 40                     # how long "GO!" stays up once play starts
 
 # An attack in flight, as in Puyo Puyo Tetris 2 (training_resources video): a glowing orb gathers where
-# the chain popped or the lines cleared, flies to the garbage tray it changes (the opponent's when it
-# attacks, its own when it offsets), and bursts there; the tray shows the change only when it lands.
-# Display frames at 60 per second, scaled by the game speed.
-SHOT_CHARGE = 8
-SHOT_FLY = 18
+# the chain popped or the lines cleared (a falling-block attack on Puyo, sent when its combo ends, leaves
+# from its gauge), flies to the garbage tray it changes (the opponent's when it attacks, its own when it
+# offsets) and bursts there; the tray's icons change during the burst. Display frames at 60 per second,
+# scaled by the game speed. Measured on the video (30 fps) from the start of a pop: the orb leaves after
+# 7 frames, reaches the tray 5 frames later, the ring bursts from frame 15 and the icons change at 20.
+SHOT_CHARGE = 14                    # the orb gathers at its source
+SHOT_FLY = 14                       # flight to the tray
 SHOT_ARRIVE = SHOT_CHARGE + SHOT_FLY
-SHOT_END = SHOT_ARRIVE + 22
+SHOT_LAND = SHOT_ARRIVE + 12        # the tray changes (its icons slide in to the centre and out again)
+SHOT_END = SHOT_ARRIVE + 30
+TRAY_SLIDE = 12                     # frames of a tray change: old icons slide in, the new ones slide out
 
 
 def make_agent(spec: str, store=None, device="auto", game=None):
@@ -233,6 +237,8 @@ class GameSession:
         self.popups = [None] * n                  # popup dict (or legacy (text, frame)) per player
         self.shots = []                           # attacks in flight to a garbage tray (see SHOT_*)
         self.fx_now = 0.0                         # display clock of the shots, in frames
+        self.tray_last = [(0, 0)] * n             # each tray as last drawn, and the change it is showing:
+        self.tray_change = [None] * n             # (fx time, tray before) while its icons slide
         self.finished = False
         self.result = ""
         self.replay_path = None
@@ -400,6 +406,7 @@ class GameSession:
         self.result = ""
         self.popups = [None] * len(self.match.players)
         self.shots = []
+        self.tray_change = [None] * len(self.match.players)
         self._log(-1, 1, "undo")
         self._refresh_trigger()
         if self.s["hints"]:
@@ -495,7 +502,7 @@ class GameSession:
         have not taken anything away yet."""
         ready, inc = self.tray(i)
         for s in self.shots:
-            if s["dst"] != i or self.fx_now - s["t0"] >= SHOT_ARRIVE:
+            if s["dst"] != i or self.fx_now - s["t0"] >= SHOT_LAND:
                 continue
             d = s["delta"]
             if d > 0:
@@ -508,10 +515,24 @@ class GameSession:
                 inc -= d
         return ready, inc
 
+    def tray_anim(self, i):
+        """(progress 0..1, tray before) while player i's tray icons slide to a new total, else None."""
+        ch = self.tray_change[i]
+        if ch is None:
+            return None
+        k = (self.fx_now - ch[0]) / TRAY_SLIDE
+        return (k, ch[1]) if k < 1.0 else None
+
     def advance_fx(self, frames: float):
         self.fx_now += frames
         if self.shots:
             self.shots = [s for s in self.shots if self.fx_now - s["t0"] < SHOT_END]
+        for i in range(len(self.match.players)):
+            now = self.tray_shown(i)
+            if now != self.tray_last[i]:
+                if sum(now) != sum(self.tray_last[i]):
+                    self.tray_change[i] = (self.fx_now, self.tray_last[i])
+                self.tray_last[i] = now
 
     def _shoot(self, src, dst, where, delta):
         self.shots.append({"src": src, "dst": dst, "col": where[0], "row": where[1], "delta": int(delta),
@@ -587,6 +608,8 @@ class GameSession:
                     self._log(idx, lvl, text + (f": {data['attack']} line{'s' if data['attack'] != 1 else ''} "
                                                  "of attack" if data.get("attack") else ""))
             elif kind == "attack":
+                if m.players[idx].kind == "tetris" and idx not in sources:
+                    sources[idx] = ("gauge", 1.0)     # sent when its combo ends: from its gauge
                 if m.players[idx].kind == "tetris" and len(m.players) == 2 and m.players[1 - idx].kind == "puyo":
                     self._log(idx, 1, f"attack sent: {data} nuisance")
             elif kind == "dead":

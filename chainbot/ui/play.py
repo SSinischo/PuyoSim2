@@ -232,8 +232,11 @@ class GameView(QWidget):
                     result = ("DRAW", theme.INK)
                 else:
                     result = ("WIN", theme.GOOD) if m.winner == i else ("LOSE", theme.BAD)
+            # garbage from a falling-block opponent is drawn as blocks, as in Puyo Puyo Tetris 2
+            opp = m.opponent(pl)
+            from_blocks = opp is not None and opp.kind == "tetris"
             fp = draw_player(p, x0, top, cell, pl, m.frame, ghost=ghost, trigger=trig, popup=s.popups[i],
-                             result=result)
+                             result=result, nuisance_blocks=from_blocks)
             # header: wrapped player name, then 2-line aligned AI status, then garbage tray
             draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
             d = s.analysis[i] if i != s.human else None
@@ -241,7 +244,8 @@ class GameView(QWidget):
             _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text=ac)
             # a Tetris opponent's combo charges its gauge clear by clear: show it as incoming as it grows
             # (attacks still flying to the tray are added when they land)
-            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell)
+            draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell,
+                                   blocks=from_blocks, anim=s.tray_anim(i))
             # score footer directly beneath the board, then wrapped trigger info
             draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
             if trig:
@@ -261,7 +265,8 @@ class GameView(QWidget):
             kinds = [pl.kind for pl in m.players]
             tray_x = field_w - 0.85 * cell                  # the icons' part of the tray (the count is at the right)
             draw_shots(p, s.shots, s.fx_now,
-                       lambda sh: source_point(kinds[sh["src"]], xs[sh["src"]], top, cell, sh["col"], sh["row"]),
+                       lambda sh: source_point(kinds[sh["src"]], xs[sh["src"]], top, cell, sh["col"], sh["row"],
+                                               _gauge_x(sh["src"], xs[sh["src"]], field_w, cell) + 0.08 * cell),
                        lambda i: QPointF(xs[i] + tray_x * 0.35, top - 0.625 * cell), cell)
         cd = s.countdown_text()
         if cd is not None:
@@ -490,25 +495,30 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n, score_y, 
         # an AI's decision is cleared while it decides the next piece: keep showing its last one meanwhile
         last = d if (d is not None or i == s.human) else s.analysis[i]
         chip = pattern_text((getattr(last, "extra", None) or {}) if last is not None else {})
+    opp = m.opponent(pl)
     draw_tetris_player(p, x0, top, cell, pl, m.frame, ghost=ghost, popup=s.popups[i], result=_result_for(m, i, n),
-                       target=target, chip=chip)
+                       target=target, chip=chip, nuisance_garbage=opp is not None and opp.kind == "puyo")
     draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
     d = s.analysis[i] if i != s.human else None
     _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text="B2B" if pl.b2b else "")
-    draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell)
+    draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell,
+                           anim=s.tray_anim(i))
     draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
     p.setPen(theme.INK2)
     p.setFont(font(cell * 0.28))
     p.drawText(QRectF(x0, sub_y, field_w, cell * 0.85), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
                tetris_stats_line(pl))
     draw_tetris_side(p, nx, x0 - 2.35 * cell, top, cell, pl)
-    opp = m.opponent(pl)
     if opp is not None and opp.kind == "puyo" and pl.gauge > 0:
-        gx = x0 + field_w + 0.22 * cell if i == 0 else x0 - 0.38 * cell
-        draw_gauge(p, gx, top, cell, int(pl.gauge))
+        draw_gauge(p, _gauge_x(i, x0, field_w, cell), top, cell, int(pl.gauge))
 
 
 GameView._paint_tetris = _paint_tetris
+
+
+def _gauge_x(i, x0, field_w, cell):
+    """Left edge of a falling-block player's attack gauge (beside the field, on the side facing the middle)."""
+    return x0 + field_w + 0.22 * cell if i == 0 else x0 - 0.38 * cell
 
 
 def pattern_text(extra) -> str | None:

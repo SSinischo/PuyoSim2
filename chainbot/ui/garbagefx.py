@@ -1,7 +1,9 @@
 """Attacks in flight between the fields, drawn as in Puyo Puyo Tetris 2: a glowing orb in the sender's
-colour gathers where the chain popped or the lines cleared, flies in an arc to the garbage tray it changes
-(the opponent's when it attacks, the sender's own when it offsets) and bursts there. The session holds the
-shots and keeps the tray unchanged until each one lands (GameSession.tray_shown)."""
+colour gathers where the chain popped or the lines cleared (or at the gauge of a falling-block player whose
+stored attack goes out), streaks in an arc to the garbage tray it changes (the opponent's when it attacks,
+the sender's own when it offsets) and bursts there in rings while the tray's icons change. The session holds
+the shots and their timing (session.SHOT_*) and keeps the tray unchanged until each one lands
+(GameSession.tray_shown)."""
 from __future__ import annotations
 
 import math
@@ -24,9 +26,14 @@ def _alpha(c: QColor, a: float) -> QColor:
     return out
 
 
-def source_point(kind: str, x0: float, top: float, cell: float, col, row) -> QPointF:
-    """Pixel centre of a pop (Puyo cell col/row, row 0 at the bottom) or of the cleared lines (Tetris
-    row; col None) in a field whose hidden-row strip starts at `top`."""
+def source_point(kind: str, x0: float, top: float, cell: float, col, row, gauge_x=None) -> QPointF:
+    """Pixel centre of a pop (Puyo cell col/row, row 0 at the bottom), of the cleared lines (Tetris row;
+    col None) or of the bottom of a Tetris gauge (col "gauge", drawn at gauge_x) in a field whose
+    hidden-row strip starts at `top`."""
+    if col == "gauge":
+        b = cell * SCALE
+        x = gauge_x if gauge_x is not None else x0
+        return QPointF(x, top + cell + (TVIS - 0.5 - float(row)) * b)
     if kind == "tetris":
         b = cell * SCALE
         return QPointF(x0 + TW * b / 2, top + cell + (TVIS - 0.5 - float(row)) * b)

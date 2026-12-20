@@ -24,6 +24,27 @@ def block_color(c: int) -> QColor:
     return theme.TETRO.get(int(c), theme.MUTED)
 
 
+def _nuisance_cell(p: QPainter, x, y, r, alpha=1.0, glow=0.0):
+    """A glassy nuisance blob filling one block cell, with the garbage block's two eyes."""
+    white = QColor("#ffffff")
+    g = QRadialGradient(x - r * 0.25, y - r * 0.28, r * 1.35)
+    g.setColorAt(0.0, with_alpha(QColor("#eef4fb"), alpha * 0.95))
+    g.setColorAt(0.5, with_alpha(QColor("#a9b9cc"), alpha * 0.9))
+    g.setColorAt(1.0, with_alpha(QColor("#4b5a6e"), alpha))
+    p.setBrush(g)
+    p.setPen(QPen(with_alpha(QColor("#c7d8ed"), alpha * 0.85), max(1.0, r * 0.1)))
+    p.drawRoundedRect(QRectF(x - r, y - r, 2 * r, 2 * r), r * 0.55, r * 0.55)
+    p.setPen(Qt.NoPen)
+    p.setBrush(with_alpha(QColor("#2b3442"), alpha * 0.85))
+    for dx in (-0.36, 0.36):
+        p.drawEllipse(QPointF(x + dx * r, y + 0.05 * r), r * 0.2, r * 0.24)
+    p.setBrush(with_alpha(white, alpha * 0.7))
+    p.drawEllipse(QPointF(x - r * 0.42, y - r * 0.5), r * 0.26, r * 0.13)
+    if glow > 0:
+        p.setBrush(with_alpha(white, alpha * glow))
+        p.drawRoundedRect(QRectF(x - r, y - r, 2 * r, 2 * r), r * 0.55, r * 0.55)
+
+
 class TFieldPainter:
     """Draws one 10x20 field; (x0, y0) is the top-left of the visible field."""
 
@@ -32,6 +53,7 @@ class TFieldPainter:
         self.x0 = x0
         self.y0 = y0
         self.b = block
+        self.nuisance_garbage = False   # garbage drawn as nuisance blobs (sent by a Puyo opponent)
 
     def cx(self, col):
         return self.x0 + col * self.b
@@ -70,6 +92,10 @@ class TFieldPainter:
         if row >= VIS:
             alpha *= 0.45
         x, y = self.cx(col), self.cy(row)
+        if color == GARBAGE_COLOR and self.nuisance_garbage:
+            # as in Puyo Puyo Tetris 2, a Puyo opponent's garbage rises as nuisance
+            _nuisance_cell(p, x + b / 2, y + b / 2, b * 0.47, alpha, glow)
+            return
         base = block_color(color)
         inset = max(0.5, b * 0.04)
         r = QRectF(x + inset, y + inset, b - 2 * inset, b - 2 * inset)
@@ -344,12 +370,13 @@ def draw_tetris_popup(p: QPainter, fp: TFieldPainter, cell: float, popup, frame:
 
 
 def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, popup=None, result=None,
-                       shadow=True, target=None, chip=None):
+                       shadow=True, target=None, chip=None, nuisance_garbage=False):
     """A falling-block field in the area of a Puyo field whose hidden-row strip starts at `top`.
     target: [(piece, [(x, y)])], the slots an opener still has to fill (drawn faintly); chip: a label at the
     top of the field (the opener or pattern being built)."""
     block = cell * SCALE
     fp = TFieldPainter(p, x0, top + cell, block)
+    fp.nuisance_garbage = nuisance_garbage      # a Puyo opponent's garbage, drawn as nuisance
     fp.background()
     ph = player.phase
     if ph == PH_CLEAR and getattr(player, "clear_colors_before", None) is not None:

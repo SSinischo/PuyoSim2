@@ -49,6 +49,7 @@ class FieldPainter:
         self.x0 = x0
         self.y0 = y0            # top of the hidden row strip
         self.c = cell
+        self.nuisance_blocks = False    # nuisance drawn as blocks (sent by a falling-block opponent)
 
     # geometry: row 0 at the bottom; the hidden row (12) is the strip on top
     def cx(self, col):
@@ -134,6 +135,10 @@ class FieldPainter:
         if row >= VIS - 0.01:
             alpha *= 0.4                      # hidden row
         p.setPen(Qt.NoPen)
+        if colour == 6 and self.nuisance_blocks:
+            # as in Puyo Puyo Tetris 2, garbage from a falling-block player lands as blocks
+            draw_block_cell(p, x, y, c * 0.47 * scale, alpha, glow)
+            return
         if colour == 6:
             # clean translucent crystal/glass nuisance puyo
             white = QColor("#ffffff")
@@ -508,10 +513,34 @@ def _star_path(x, y, r, points=5, inner=0.45):
     return path
 
 
-def draw_garbage_icon(p: QPainter, kind: str, x: float, y: float, r: float, alpha: float = 1.0):
-    """One tray icon centred on (x, y), r = half the slot size."""
+BLOCK = QColor("#9aa3b0")          # garbage sent by a falling-block player, as blocks
+
+
+def draw_block_cell(p: QPainter, x: float, y: float, half: float, alpha: float = 1.0, glow: float = 0.0):
+    """A bevelled grey block centred on (x, y): a nuisance blob that a falling-block player sent."""
+    r = QRectF(x - half, y - half, 2 * half, 2 * half)
+    base = mix_color(BLOCK, QColor("#ffffff"), glow * 0.7) if glow > 0 else BLOCK
+    p.setPen(QPen(with_alpha(base.darker(210), alpha * 0.9), max(1.0, half * 0.08)))
+    p.setBrush(with_alpha(base, alpha))
+    p.drawRoundedRect(r, half * 0.22, half * 0.22)
     p.setPen(Qt.NoPen)
-    if kind in ("small", "large"):
+    p.setBrush(with_alpha(base.lighter(135), alpha * 0.85))
+    p.drawRect(QRectF(r.left() + half * 0.12, r.top() + half * 0.1, r.width() - half * 0.24, half * 0.3))
+    p.setBrush(with_alpha(base.darker(135), alpha * 0.75))
+    p.drawRect(QRectF(r.left() + half * 0.12, r.bottom() - half * 0.36, r.width() - half * 0.24, half * 0.26))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(with_alpha(base.darker(150), alpha * 0.6), max(1.0, half * 0.07)))
+    p.drawRoundedRect(r.adjusted(half * 0.42, half * 0.42, -half * 0.42, -half * 0.42), half * 0.1, half * 0.1)
+
+
+def draw_garbage_icon(p: QPainter, kind: str, x: float, y: float, r: float, alpha: float = 1.0,
+                      blocks: bool = False):
+    """One tray icon centred on (x, y), r = half the slot size; blocks: small and large drawn as blocks
+    (garbage from a falling-block opponent)."""
+    p.setPen(Qt.NoPen)
+    if blocks and kind in ("small", "large"):
+        draw_block_cell(p, x, y, r * (0.5 if kind == "small" else 0.8), alpha, glow=0.25 if kind == "large" else 0.0)
+    elif kind in ("small", "large"):
         rr = r * (0.58 if kind == "small" else 0.92)
         grad = QRadialGradient(x - rr * 0.25, y - rr * 0.25, rr * 1.35)
         grad.setColorAt(0.0, with_alpha(QColor("#e8f1fb"), alpha * 0.85))
@@ -567,10 +596,24 @@ def draw_garbage_icon(p: QPainter, kind: str, x: float, y: float, r: float, alph
         p.drawEllipse(QPointF(x, y + r * 0.22), r * 0.16, r * 0.16)
 
 
-def draw_garbage_indicator(p: QPainter, rect: QRectF, ready: int, incoming: int, cell: float):
+def draw_garbage_indicator(p: QPainter, rect: QRectF, ready: int, incoming: int, cell: float,
+                           blocks: bool = False, anim=None):
     """Pending garbage above a field as a Puyo Puyo 2 style tray (small 1, large 6, rock 30, star 180,
-    moon 360, crown 720; at most six icons). Icons covering garbage that can fall now are solid; the
-    part still being sent by a running chain is faded. The exact total is printed at the right."""
+    moon 360, crown 720; at most six icons). On a falling-block field the same icons count lines, as in
+    Puyo Puyo Tetris (seven lines at most rise at once: one large and one small). Icons covering garbage
+    that can fall now are solid; the part still being sent by a running chain is faded. The exact total is
+    printed at the right. blocks: small and large icons drawn as blocks (sent by a falling-block player).
+    anim (progress 0..1, (ready, incoming) before): the tray is changing, as in Puyo Puyo Tetris 2 the old
+    icons slide in to the centre, then the new ones slide out of it."""
+    squeeze = 0.0
+    if anim is not None:
+        k, before = anim
+        if k < 0.5:
+            ready, incoming = before
+            squeeze = k / 0.5
+        else:
+            squeeze = 1.0 - (k - 0.5) / 0.5
+        squeeze = squeeze * squeeze * (3 - 2 * squeeze)
     total = ready + incoming
     if total <= 0:
         return
@@ -578,11 +621,14 @@ def draw_garbage_indicator(p: QPainter, rect: QRectF, ready: int, incoming: int,
     slot = min((rect.width() - count_w) / TRAY_SLOTS, rect.height())
     r = slot * 0.46
     cy = rect.center().y()
+    icons = garbage_icons(total)
+    mid = rect.left() + len(icons) * slot / 2
     acc = 0
-    for k, (val, kind) in enumerate(garbage_icons(total)):
+    for k, (val, kind) in enumerate(icons):
         acc += val
         a = 1.0 if acc <= ready else 0.45
-        draw_garbage_icon(p, kind, rect.left() + (k + 0.5) * slot, cy, r, a)
+        x = rect.left() + (k + 0.5) * slot
+        draw_garbage_icon(p, kind, x + (mid - x) * squeeze, cy, r * (1.0 - 0.25 * squeeze), a, blocks)
     p.setPen(theme.BAD if ready else theme.INK2)
     p.setFont(font(cell * 0.32, True))
     p.drawText(QRectF(rect.right() - count_w, rect.top(), count_w, rect.height()),
@@ -782,9 +828,11 @@ def pop_preview_glow(frame: int) -> float:
 
 
 def draw_player(p: QPainter, x0, y0, cell, player, frame, name="", tag=None, tag_color=None, ghost=None,
-                trigger=None, popup=None, result=None, show_piece=True, timing_fall=24):
-    """One player's whole field from live engine state."""
+                trigger=None, popup=None, result=None, show_piece=True, timing_fall=24, nuisance_blocks=False):
+    """One player's whole field from live engine state. nuisance_blocks: its nuisance came from a
+    falling-block opponent and is drawn as blocks, as in Puyo Puyo Tetris 2."""
     fp = FieldPainter(p, x0, y0, cell)
+    fp.nuisance_blocks = nuisance_blocks
     fp.background()
     ph = player.phase
     pc = player.piece
