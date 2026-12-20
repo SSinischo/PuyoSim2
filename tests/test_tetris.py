@@ -200,11 +200,30 @@ def test_tetris_gauge_reaches_puyo_on_combo_end():
     m.on_tetris_lock(te, 2, 1, 1)          # a double in the combo
     assert te.gauge == 5 and pu.pending == 0
     m.on_tetris_lock(te, 0, 0, 0)          # a piece that clears nothing sends the gauge
-    assert te.gauge == 0 and pu.pending == gauge_nuisance(5)
+    # as in PPT2 it is on its way until it lands in the tray: a pair placed meanwhile drops none of it
+    assert te.gauge == 0 and pu.pending == 0 and pu.incoming == gauge_nuisance(5)
+    m.frame += m.ttiming.attack_travel - 1
+    m.land_attacks()
+    assert pu.pending == 0
+    m.frame += 1
+    m.land_attacks()
+    assert pu.pending == gauge_nuisance(5) and pu.incoming == 0
     # incoming lines are cancelled with Tetris-vs-Tetris values before the gauge charges
     te.receive(3, 9, True)
     m.on_tetris_lock(te, 4, 4, 4)
     assert te.pending == 0 and te.gauge == 1
+
+
+def test_a_tetris_attack_offset_on_its_way_lands_smaller():
+    m = Match(kinds=["tetris", "puyo"], seed=3)
+    te, pu = m.players
+    m.on_tetris_lock(te, 4, 4, 4)
+    m.on_tetris_lock(te, 0, 0, 0)
+    sent = gauge_nuisance(4)
+    pu.incoming -= 3                        # the Puyo player offsets 3 while it flies (Match.on_pop)
+    m.frame += m.ttiming.attack_travel
+    m.land_attacks()
+    assert pu.pending == sent - 3 and pu.incoming == 0
 
 
 def test_margin_time_scales_tetris_attack():

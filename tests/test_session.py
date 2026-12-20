@@ -387,3 +387,26 @@ def test_attacks_fly_to_the_tray_before_it_shows_them(settings):
     sess.advance_fx(max(SHOT_END, TRAY_SLIDE))
     assert sh not in sess.shots
     assert sess.tray_anim(sh["dst"]) is None
+
+
+def test_a_tetris_combo_shows_on_its_bar_not_in_the_puyo_tray(settings):
+    """As in Puyo Puyo Tetris 2: a Tetris player's combo charges its attack bar, the Puyo player's tray stays
+    as it was until the attack is sent (a piece that clears nothing), and then it flies there from the bar."""
+    sess = GameSession(settings, players=["tsearch:hard", "search:beginner"], seed=3)
+    sess.countdown = 0
+    m = sess.match
+    t, pz = m.players
+
+    def charged():
+        sess.advance_fx(1.0)
+        return t.gauge > 0
+    assert run(sess, charged, limit=60 * 120)
+    assert m.stored_attack(pz) > 0
+    assert sum(sess.tray(1)) == pz.pending + pz.incoming          # the charge is not in the tray
+
+    def sent():
+        sess.advance_fx(1.0)
+        return any(sh["col"] == "gauge" for sh in sess.shots)
+    assert run(sess, sent, limit=60 * 120)
+    sh = next(sh for sh in sess.shots if sh["col"] == "gauge")
+    assert sh["src"] == 0 and sh["dst"] == 1 and sh["delta"] > 0

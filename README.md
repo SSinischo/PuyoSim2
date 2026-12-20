@@ -348,8 +348,14 @@ between the lines of one attack.
   Puyo's margin time, Tetris attacks grow as the Puyo target points shrink.
 - A Puyo chain reaches a Tetris player as garbage lines, 4 nuisance per line (fractions carry over), each link
   its own attack. As between Puyo players the lines can fall only after the chain ends.
-- The gauge is the bar beside the Tetris field; both fields show incoming garbage in the usual tray (in lines
-  on a Tetris field).
+- The gauge is the attack bar beside the Tetris field (drawn wide, on the side facing the Puyo player): as in
+  Puyo Puyo Tetris 2 it has twenty segments, one per gauge point, filled green, then a second lap in yellow
+  over it and a third in red (the cap is 60). Once it reaches 10 the Puyo player gets a warning sign beside
+  their field (PPT2 footage: shown at 10, not at 8) until the attack goes out. The charge is not in the Puyo
+  player's tray: when the combo ends the attack flies over from the bar, and it can fall only once it has
+  landed, 40 frames later (a pair placed meanwhile drops none of it; it can be offset while on its way).
+  Both fields show incoming garbage in the usual tray (in lines on a Tetris field; block icons for garbage a
+  Tetris player sent, nuisance icons for a Puyo player's).
 - In a two-player game every attack is shown on its way, as in Puyo Puyo Tetris 2: a glowing orb in the
   sender's colour (player 1 cyan, player 2 pink) gathers where the chain popped or the lines cleared, streaks
   to the opponent's tray (or to the sender's own tray when it cancels incoming garbage) and bursts there. Timed

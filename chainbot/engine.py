@@ -305,6 +305,7 @@ class Player:
                 self.all_clear = True
                 self.all_clears += 1
                 m.events.append((m.frame, self.idx, "all_clear", None))
+        m.land_attacks()
         # garbage that is due falls now; under Fever rules only after a placement that popped nothing
         if self.pending > 0 and not (self.chain > 0 and m.rules.fever_garbage):
             n = min(self.pending, m.rules.max_garbage_drop)
@@ -368,6 +369,7 @@ class Match:
         self.pieces = make_pieces(self.seed, randomizer=self.trules.randomizer)
         self.rng = np.random.default_rng(self.seed + 7919)
         self._attack_id = 0
+        self._transit = []      # [(frame it lands, Puyo player index, nuisance)]: falling-block attacks on their way
         self.frame = 0
         self.winner = None      # None while running; 0/1 = that player won; -1 = draw / solo over
         self.over = False
@@ -502,8 +504,26 @@ class Match:
             from .tetris.rules import gauge_nuisance
             nuis = int(gauge_nuisance(send) * self.tetris_attack_mult())
             p.sent += nuis
-            opp.pending += nuis
+            # on its way (it can be offset meanwhile) until it lands in the tray, as in Puyo Puyo Tetris 2
+            opp.incoming += nuis
+            self._transit.append((self.frame + int(self.ttiming.attack_travel), opp.idx, nuis))
             self.events.append((self.frame, p.idx, "attack", nuis))
+
+    def land_attacks(self):
+        """Falling-block attacks on a Puyo player that have reached its tray become garbage that can fall
+        (less whatever the Puyo player offset while they were on their way)."""
+        if not self._transit:
+            return
+        keep = []
+        for due, idx, n in self._transit:
+            if self.frame < due:
+                keep.append((due, idx, n))
+                continue
+            q = self.players[idx]
+            d = min(n, q.incoming)
+            q.incoming -= d
+            q.pending += d
+        self._transit = keep
 
     def chain_projection(self, p):
         """(frames until p's running chain ends, score it will still make). Exact simulation."""
@@ -626,6 +646,7 @@ class Match:
         if self.over:
             return
         self.frame += 1
+        self.land_attacks()
         for p in self.players:
             if not p.alive:
                 continue

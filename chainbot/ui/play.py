@@ -1,6 +1,8 @@
 """The play screen: the boards, game controls, training aids, analysis and the decision log."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Qt, QTimer, QElapsedTimer, QRectF, QPointF
 from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QLinearGradient
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QPushButton, QCheckBox,
@@ -16,7 +18,8 @@ from ..settings import (SPEEDS, UNTIMED_RATIOS, UNTIMED_POP_MODES, untimed_ratio
 from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, move_label
 from ..tetris import tpersonality
 from ..tetris import openbook
-from .tboard import draw_tetris_player, draw_tetris_side, draw_gauge, tplan_cells, tetris_stats_line
+from .tboard import (draw_tetris_player, draw_tetris_side, draw_gauge, draw_warning, tplan_cells, tetris_stats_line,
+                     GAUGE_W)
 from . import theme
 from .board import (draw_player, draw_next_queue, draw_garbage_indicator,
                     draw_name_header, draw_score_footer, plan_cells, font)
@@ -181,13 +184,14 @@ class GameView(QWidget):
             xs = [x0, x1]
             # P0 NEXT sits to P0's right; P1 Puyo NEXT sits to P1's inner-left (classic symmetric layout),
             # while P1 Tetris has HOLD on its inner-left and NEXT on its outer-right.
-            nx0 = x0 + field_w + (0.60 if t0 else 0.65) * cell
+            nx0 = x0 + field_w + (0.80 if t0 else 0.65) * cell      # (a Tetris P1's attack bar sits between)
             nx1 = (x1 + field_w + 0.60 * cell) if t1 else (x1 - 1.65 * cell)
             next_x = [nx0, nx1]
             next_toward = [1, 1 if t1 else -1]
             # center HUD sits strictly inside the center bay, padded away from both fields and gauges
             info = QRectF(x0 + field_w + 0.45 * cell, 0, (center_bay - 0.90) * cell, 0)
-            info_y = top + (8.5 if t0 else 6.5) * cell
+            # (lower against a Tetris player: a Puyo player's warning sign goes beside its field at mid-height)
+            info_y = top + (8.5 if (t0 or t1) else 6.5) * cell
         else:
             x0 = left + outer_l * cell
             xs = [x0]
@@ -242,8 +246,8 @@ class GameView(QWidget):
             d = s.analysis[i] if i != s.human else None
             ac = ("ALL CLEAR" if d is not None else "ALL CLEAR BONUS") if pl.all_clear else ""
             _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text=ac)
-            # a Tetris opponent's combo charges its gauge clear by clear: show it as incoming as it grows
-            # (attacks still flying to the tray are added when they land)
+            # (attacks still flying to the tray are added when they land; as in Puyo Puyo Tetris 2, what a
+            # Tetris opponent's combo charges shows on its attack bar, not here, until the combo ends)
             draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell,
                                    blocks=from_blocks, anim=s.tray_anim(i))
             # score footer directly beneath the board, then wrapped trigger info
@@ -261,12 +265,20 @@ class GameView(QWidget):
             k0 = pl.pair_idx + (1 if pl.phase == PH_FALL and pl.piece is not None else 0)
             draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=next_toward[i])
             del fp
+            if s.warn_since[i] is not None:
+                # PPT2: a warning sign beside the Puyo field, on the side facing the Tetris player, once its
+                # attack bar grows strong; it pops in and then pulses until the attack goes out
+                t = s.fx_now - s.warn_since[i]
+                k = min(1.0, t / 10.0)
+                size = cell * 1.15 * (1.0 + 0.35 * (1 - k) * (1 - k) + 0.05 * math.sin(t * 0.22) * k)
+                wx = x0 + field_w + 0.62 * cell if i == 0 else x0 - 0.62 * cell
+                draw_warning(p, wx, top + 6.7 * cell, size, min(1.0, t / 4.0))
         if s.shots:
             kinds = [pl.kind for pl in m.players]
             tray_x = field_w - 0.85 * cell                  # the icons' part of the tray (the count is at the right)
             draw_shots(p, s.shots, s.fx_now,
                        lambda sh: source_point(kinds[sh["src"]], xs[sh["src"]], top, cell, sh["col"], sh["row"],
-                                               _gauge_x(sh["src"], xs[sh["src"]], field_w, cell) + 0.08 * cell),
+                                               _gauge_x(sh["src"], xs[sh["src"]], field_w, cell) + GAUGE_W * cell / 2),
                        lambda i: QPointF(xs[i] + tray_x * 0.35, top - 0.625 * cell), cell)
         cd = s.countdown_text()
         if cd is not None:
@@ -501,24 +513,27 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n, score_y, 
     draw_name_header(p, x0, top - 3.00 * cell, field_w, cell, s.names[i])
     d = s.analysis[i] if i != s.human else None
     _draw_ai_status(p, x0, top - 1.96 * cell, field_w, cell, d, flag_text="B2B" if pl.b2b else "")
+    # (block icons for a Tetris opponent's lines, nuisance icons for a Puyo opponent's, as in PPT2)
     draw_garbage_indicator(p, QRectF(x0, top - 1.05 * cell, field_w, cell * 0.85), *s.tray_shown(i), cell,
-                           anim=s.tray_anim(i))
+                           blocks=opp is not None and opp.kind == "tetris", anim=s.tray_anim(i))
     draw_score_footer(p, x0, score_y, field_w, cell, pl.score, accent=score_accent)
     p.setPen(theme.INK2)
     p.setFont(font(cell * 0.28))
     p.drawText(QRectF(x0, sub_y, field_w, cell * 0.85), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
                tetris_stats_line(pl))
-    draw_tetris_side(p, nx, x0 - 2.35 * cell, top, cell, pl)
-    if opp is not None and opp.kind == "puyo" and pl.gauge > 0:
-        draw_gauge(p, _gauge_x(i, x0, field_w, cell), top, cell, int(pl.gauge))
+    # HOLD at the upper left; a right-hand player's HOLD moves out a little to leave room for its attack bar
+    draw_tetris_side(p, nx, x0 - (2.35 if i == 0 else 2.55) * cell, top, cell, pl)
+    if opp is not None and opp.kind == "puyo":
+        draw_gauge(p, _gauge_x(i, x0, field_w, cell), top, cell, int(pl.gauge), m.frame, pl.last_chain_frame)
 
 
 GameView._paint_tetris = _paint_tetris
 
 
 def _gauge_x(i, x0, field_w, cell):
-    """Left edge of a falling-block player's attack gauge (beside the field, on the side facing the middle)."""
-    return x0 + field_w + 0.22 * cell if i == 0 else x0 - 0.38 * cell
+    """Left edge of a falling-block player's attack bar: beside the field on the side facing the middle,
+    where the Puyo player can see it."""
+    return x0 + field_w + 0.14 * cell if i == 0 else x0 - (0.14 + GAUGE_W) * cell
 
 
 def pattern_text(extra) -> str | None:

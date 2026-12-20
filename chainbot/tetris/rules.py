@@ -127,6 +127,7 @@ GAUGE_NUISANCE = (0, 4, 5, 6, 8, 10, 13, 16, 20, 24, 28, 33, 38, 43, 49, 55, 61,
                   425, 453, 482, 512, 543, 575, 608, 642, 677, 713, 750, 788, 827, 867, 908, 950, 993,
                   1037, 1082, 1128, 1175, 1223, 1272)
 GAUGE_MAX = 60
+GAUGE_WARN = 10     # PPT2 shows the Puyo player a warning sign once the gauge reaches this (footage: 10, not 8)
 
 # guideline score (before the level multiplier): line clears, T-spins, minis
 SCORE_CLEAR = (0, 100, 300, 500, 800)
@@ -205,6 +206,9 @@ class TetrisTiming:
     ai_input_interval: int = 2          # frames between AI inputs
     ai_delay: int = 0                   # extra frames every AI waits before moving a new piece (on top of
                                         # its level's reaction time; a strong human places ~1.5 pieces/s)
+    attack_travel: int = 40             # frames an attack on a Puyo player is on its way before it can fall
+                                        # (PPT2 replay: it reaches the tray 20 frames at 30 fps after the send,
+                                        # and a pair placed meanwhile drops none of it)
     model: str = TETRIS_TIMING_MODEL
 
     def clear_frames(self, lines: int, pc: bool = False) -> int:

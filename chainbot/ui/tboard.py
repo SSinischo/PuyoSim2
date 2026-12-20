@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, QRectF, QPointF
-from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient
+from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient, QPainterPath
 
 from ..tetris import core as tc
 from ..tetris.engine import PH_FALL, PH_CLEAR
@@ -479,22 +479,103 @@ def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):
                       1.0 if player.can_hold or player.phase != PH_FALL else 0.4)
 
 
-def draw_gauge(p: QPainter, x, top, cell, gauge, h_rows=12):
-    """The attack stored against a Puyo opponent: a bar beside the field (full at 20) and the number."""
-    if gauge <= 0:
-        return
+GAUGE_W = 0.34          # width of the attack bar, in cells
+GAUGE_LAYER = 20        # gauge points per lap of the bar, one per segment (PPT2: green, then yellow, then red)
+LAYER_COLORS = (QColor("#45d65c"), QColor("#f2d335"), QColor("#f0504c"))
+
+
+def draw_gauge(p: QPainter, x, top, cell, gauge, frame=0, last_clear=-10 ** 9, h_rows=12):
+    """The attack bar of a falling-block player against a Puyo opponent, as in Puyo Puyo Tetris 2: twenty
+    segments, one per gauge point; its clears fill it from the bottom in green, a second lap fills over that
+    in yellow and a third in red (the cap is 60), and it empties when the attack goes out (a piece that clears
+    nothing). Drawn wide and glowing on the side facing the Puyo player, flaring at each clear that charges
+    it, so it can be followed from the corner of the eye. x: left edge."""
     hgt = h_rows * cell
-    y1 = top + cell + hgt
-    frac = min(1.0, gauge / 20.0)
-    col = theme.GOOD if gauge < 20 else (theme.WARN if gauge < 40 else theme.BAD)
+    y0 = top + cell
+    y1 = y0 + hgt
+    w = cell * GAUGE_W
+    seg = hgt / GAUGE_LAYER
+    p.setPen(QPen(QColor("#2c3649"), max(1.0, cell * 0.04)))
+    p.setBrush(QColor("#0b0f17"))
+    p.drawRoundedRect(QRectF(x, y0, w, hgt).adjusted(-1.5, -1.5, 1.5, 1.5), w * 0.35, w * 0.35)
+    gauge = max(0, int(gauge))
+    layer = min(len(LAYER_COLORS) - 1, (gauge - 1) // GAUGE_LAYER) if gauge > 0 else -1
+    top_lit = gauge - layer * GAUGE_LAYER if gauge > 0 else 0          # segments of the newest lap
+    flare = max(0.0, 1.0 - (frame - last_clear) / 24.0) if gauge > 0 else 0.0
+    if gauge > 0:
+        # glow around the lit part, stronger the more laps it has and at each charging clear
+        lit_top = y0 if layer > 0 else y1 - top_lit * seg
+        col = LAYER_COLORS[layer]
+        halo = QRectF(x, lit_top, w, y1 - lit_top).adjusted(-w * 0.9, -w * 0.6, w * 0.9, w * 0.6)
+        g = QLinearGradient(halo.left(), 0, halo.right(), 0)
+        a = 0.28 + 0.12 * layer + 0.35 * flare
+        g.setColorAt(0.0, with_alpha(col, 0.0))
+        g.setColorAt(0.5, with_alpha(col, a))
+        g.setColorAt(1.0, with_alpha(col, 0.0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(halo, w, w)
+    gap = max(1.0, seg * 0.12)
+    for k in range(GAUGE_LAYER):
+        r = QRectF(x + w * 0.14, y1 - (k + 1) * seg + gap / 2, w * 0.72, seg - gap)
+        if k < top_lit:
+            col = LAYER_COLORS[layer]
+        elif layer > 0:
+            col = LAYER_COLORS[layer - 1]
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#161c28"))
+            p.drawRoundedRect(r, w * 0.12, w * 0.12)
+            continue
+        hot = flare if (k == top_lit - 1) else 0.0
+        body = QLinearGradient(r.left(), 0, r.right(), 0)
+        body.setColorAt(0.0, col.darker(125))
+        body.setColorAt(0.45, mix(col.lighter(125), QColor("#ffffff"), hot * 0.7))
+        body.setColorAt(1.0, col.darker(115))
+        p.setPen(QPen(col.darker(180), max(1.0, cell * 0.025)))
+        p.setBrush(body)
+        p.drawRoundedRect(r, w * 0.12, w * 0.12)
+
+
+def mix(a: QColor, b: QColor, k: float) -> QColor:
+    k = max(0.0, min(1.0, k))
+    return QColor(int(a.red() + (b.red() - a.red()) * k), int(a.green() + (b.green() - a.green()) * k),
+                  int(a.blue() + (b.blue() - a.blue()) * k))
+
+
+def draw_warning(p: QPainter, cx, cy, size, alpha=1.0):
+    """PPT2's warning sign beside a Puyo field when the opposing Tetris attack bar grows strong: a yellow
+    triangle with '!' over a small red WARNING label, centred on (cx, cy)."""
+    h = size * 0.87
+    path = QPainterPath()
+    path.moveTo(QPointF(cx, cy - h * 0.62))
+    path.lineTo(QPointF(cx + size * 0.5, cy + h * 0.38))
+    path.lineTo(QPointF(cx - size * 0.5, cy + h * 0.38))
+    path.closeSubpath()
+    ink = with_alpha(QColor("#1a1206"), alpha)
+    p.setPen(QPen(with_alpha(QColor("#ffffff"), alpha), max(2.0, size * 0.14), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+    p.setPen(QPen(ink, max(1.5, size * 0.06), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    g = QLinearGradient(cx, cy - h * 0.6, cx, cy + h * 0.4)
+    g.setColorAt(0.0, with_alpha(QColor("#fff27a"), alpha))
+    g.setColorAt(1.0, with_alpha(QColor("#f2c200"), alpha))
+    p.setBrush(g)
+    p.drawPath(path)
+    # the '!' drawn as shapes (no font needed): a tapered bar and a dot
     p.setPen(Qt.NoPen)
-    p.setBrush(with_alpha(theme.LINE, 0.8))
-    p.drawRoundedRect(QRectF(x, top + cell, cell * 0.16, hgt), 3, 3)
-    p.setBrush(col)
-    p.drawRoundedRect(QRectF(x, y1 - hgt * frac, cell * 0.16, hgt * frac), 3, 3)
-    p.setPen(col)
-    p.setFont(font(cell * 0.3, True))
-    p.drawText(QRectF(x - cell * 0.32, top + cell * 0.50, cell * 0.80, cell * 0.42), Qt.AlignCenter, str(gauge))
+    p.setBrush(ink)
+    bar = QPainterPath()
+    bar.moveTo(QPointF(cx - size * 0.07, cy - h * 0.33))
+    bar.lineTo(QPointF(cx + size * 0.07, cy - h * 0.33))
+    bar.lineTo(QPointF(cx + size * 0.035, cy + h * 0.08))
+    bar.lineTo(QPointF(cx - size * 0.035, cy + h * 0.08))
+    bar.closeSubpath()
+    p.drawPath(bar)
+    p.drawEllipse(QPointF(cx, cy + h * 0.22), size * 0.055, size * 0.055)
+    p.setPen(with_alpha(QColor("#ff3b3b"), alpha))
+    p.setFont(font(size * 0.24, True))
+    p.drawText(QRectF(cx - size, cy + h * 0.42, size * 2, size * 0.3), Qt.AlignCenter, "WARNING")
 
 
 def tetris_stats_line(player) -> str:

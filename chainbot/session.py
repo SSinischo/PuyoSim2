@@ -239,6 +239,7 @@ class GameSession:
         self.fx_now = 0.0                         # display clock of the shots, in frames
         self.tray_last = [(0, 0)] * n             # each tray as last drawn, and the change it is showing:
         self.tray_change = [None] * n             # (fx time, tray before) while its icons slide
+        self.warn_since = [None] * n              # fx time a Puyo player's warning sign came up (a strong Tetris bar)
         self.finished = False
         self.result = ""
         self.replay_path = None
@@ -490,12 +491,10 @@ class GameSession:
     # ------------------------------------------------------------------ garbage trays and shots
     def tray(self, i):
         """(garbage that can fall now, garbage still on its way) above player i: nuisance for a Puyo
-        player (a Tetris opponent's charging gauge counts as on its way), lines for a Tetris player."""
-        m = self.match
-        pl = m.players[i]
-        if pl.kind == "tetris":
-            return int(pl.pending), int(pl.incoming)
-        return int(pl.pending), int(pl.incoming) + m.stored_attack(pl)
+        player, lines for a Tetris player. As in Puyo Puyo Tetris 2, what a Tetris opponent's combo charges
+        is not in a Puyo player's tray (it shows on the Tetris attack bar) until the combo ends and it is sent."""
+        pl = self.match.players[i]
+        return int(pl.pending), int(pl.incoming)
 
     def tray_shown(self, i):
         """The tray as drawn: attacks still flying to it are not in it yet, offsets still flying to it
@@ -527,6 +526,15 @@ class GameSession:
         self.fx_now += frames
         if self.shots:
             self.shots = [s for s in self.shots if self.fx_now - s["t0"] < SHOT_END]
+        from .tetris.rules import GAUGE_WARN
+        for i, pl in enumerate(self.match.players):
+            opp = self.match.opponent(pl)
+            strong = (pl.kind == "puyo" and opp is not None and opp.kind == "tetris" and opp.gauge >= GAUGE_WARN
+                      and not self.match.over)
+            if not strong:
+                self.warn_since[i] = None
+            elif self.warn_since[i] is None:
+                self.warn_since[i] = self.fx_now
         for i in range(len(self.match.players)):
             now = self.tray_shown(i)
             if now != self.tray_last[i]:
