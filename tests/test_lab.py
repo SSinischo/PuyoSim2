@@ -149,3 +149,26 @@ def test_tetris_lab_opener_trainer_and_challenges(tmp_path):
     assert int(ed.edit_colors[0, 0]) == 0
     ed.edit_add_garbage_row()
     assert int(np.sum(ed.edit_colors[:, 0] == GARBAGE_COLOR)) == TW - 1
+
+
+def test_lab_ui_pages_smoke(tmp_path):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
+
+    app = QApplication.instance() or QApplication([])
+    hs = HighScoreStore(tmp_path / "ui_hs.json")
+    puyo_page = PuyoLabPage(None, hs)
+    tetris_page = TetrisLabPage(None, hs)
+    # Switch Puyo Lab to Tiny Puyo 10x18 and render offscreen
+    puyo_page.cb_preset.setCurrentIndex(1)
+    assert puyo_page.game.cols == 10 and puyo_page.game.vis == 18
+    puyo_page.canvas.grab()
+    # Switch Tetris Lab to Opening Trainer and render offscreen
+    tetris_page.set_mode("opener")
+    assert tetris_page.game.s.mode == "opener"
+    tetris_page.canvas.grab()
+    puyo_page.timer.stop()
+    tetris_page.timer.stop()
+    app.processEvents()

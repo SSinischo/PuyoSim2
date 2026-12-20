@@ -21,7 +21,9 @@ from .controls import ControlsDialog
 from .bots import BotsPage
 from .replays import ReplaysPage
 from .personalities import PersonalitiesTabs
+from .lab import PuyoLabPage, TetrisLabPage
 from .widgets import Section
+from ..lab.highscores import HighScoreStore
 
 
 # Falling-block settings: (source r=rules / t=timing, key, label, kind, lo, hi, step, suffix, tip).
@@ -329,10 +331,15 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.play = PlayPage(self)
+        self.lab_scores = HighScoreStore()
+        self.puyo_lab = PuyoLabPage(self, self.lab_scores)
+        self.tetris_lab = TetrisLabPage(self, self.lab_scores)
         self.bots = BotsPage(self)
         self.replays = ReplaysPage(self)
         self.personalities = PersonalitiesTabs(self)
         self.tabs.addTab(self.play, "Play")
+        self.tabs.addTab(self.puyo_lab, "Puyo Lab")
+        self.tabs.addTab(self.tetris_lab, "Tetris Lab")
         self.tabs.addTab(self.personalities, "AI Personalities")
         self.tabs.addTab(self.bots, "Bots && Training")
         self.tabs.addTab(self.replays, "Replays")
@@ -376,11 +383,17 @@ class MainWindow(QMainWindow):
         self.settings.save()
 
     def on_tab(self, i):
-        if self.tabs.widget(i) is self.play:
+        w = self.tabs.widget(i)
+        if w is self.play:
             self.play.view.setFocus()
-        elif self.play.session is not None and not self.play.session.paused and self.play.session.human is not None \
-                and not self.play.session.match.over:
-            self.play.toggle_pause()          # do not let a human game run unattended
+        else:
+            if self.play.session is not None and not self.play.session.paused and self.play.session.human is not None \
+                    and not self.play.session.match.over:
+                self.play.toggle_pause()          # do not let a human game run unattended
+            if w is self.puyo_lab:
+                self.puyo_lab.canvas.setFocus()
+            elif w is self.tetris_lab:
+                self.tetris_lab.canvas.setFocus()
 
     def open_bot(self, bot_id):
         """Show a bot on the Bots & Training page."""

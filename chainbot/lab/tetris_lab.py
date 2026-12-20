@@ -591,10 +591,13 @@ class TetrisLabGame:
             self.opener.status = "building"
             self._prev_plan = plan
             return
-        if after_placement and prev is not None and prev.placed + 1 >= prev.total and len(prev.left) <= 1:
-            self.opener.stages_completed += 1
-            self.opener.placed = prev.total
-            self.opener.total = prev.total
+        if after_placement and prev is not None and (
+            (prev.placed + 1 >= prev.total and len(prev.left) <= 1) or self.opener.stages_completed > 0
+        ):
+            if prev.placed + 1 >= prev.total and len(prev.left) <= 1:
+                self.opener.stages_completed += 1
+                self.opener.placed = prev.total
+                self.opener.total = prev.total
             self.opener.status = "complete"
             self.opener.message = f"Opener complete! ({'Clean build!' if self.opener.mistakes == 0 else f'{self.opener.mistakes} mistake(s)'})"
             self.mastery.record(prev.stage.opener, self.opener.mistakes == 0, self.opener.elapsed_ms)
