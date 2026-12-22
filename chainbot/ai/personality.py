@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
 from .forms import OPENERS, OPENER_NAMES
-from .search import PRESETS, PRESET_ORDER, Preset, SearchAI  # noqa: F401  (PRESET_ORDER: the page's base levels)
+from .search import PRESETS, SCALE, Preset, SearchAI
 
 SPEC = "custom"                 # player spec prefix ("custom:<id>")
 GAME = "puyo"
@@ -203,7 +203,7 @@ class Personality:
     builtin: bool = False
 
     def base_preset(self) -> Preset:
-        return PRESETS.get(self.base, PRESETS["strong"])
+        return SCALE.find(self.base) or PRESETS["strong"]
 
     def value(self, key):
         """The setting's value: the personality's own, else the base preset's (or default weight)."""
@@ -229,6 +229,8 @@ class Personality:
                 kw[k] = int(round(v))
             else:
                 kw[k] = float(v)
+        # a setting the user chose holds for every move
+        kw["dither"] = tuple(d for d in p.dither if d[0] not in kw)
         return replace(p, key=f"custom:{self.id}", label=self.name, about=self.about or p.about, **kw)
 
     def weights(self):
@@ -257,8 +259,8 @@ class Personality:
 def default_value(base, key):
     prm = PARAM_BY_KEY[key]
     if prm.weight is not None:
-        return float(PRESETS.get(base, PRESETS["strong"]).weights()[prm.weight])
-    p = PRESETS.get(base, PRESETS["strong"])
+        return float((SCALE.find(base) or PRESETS["strong"]).weights()[prm.weight])
+    p = SCALE.find(base) or PRESETS["strong"]
     if key == "opener":
         ops = tuple(p.openers or ())
         return "" if not ops else ("random" if len(ops) > 1 else ops[0])

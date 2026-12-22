@@ -198,6 +198,18 @@ Not measured: Tetris Defender, the four opener personalities, Speed Demon, Casua
   scale came with 69% in matches. 160 paired games measure it to about 0.035, which is worth some 190 matches at a
   fraction of their cost. It says nothing about when to fire.
 
+## Difficulty 1-10 (22 December 2026)
+
+`chainbot/ai/levels.py`: `Scale` blends the named presets (beginner ... max) into a line and spaces it with
+(difficulty, position) pairs, given below each game's preset table. Player specs: `search:6.5`, `tsearch:tspin:4`; the
+named keys still work and are what training, ratings and tests use. UI: `chainbot/ui/picker.py`.
+
+- Changing a named preset from Beginner to Maximum moves the scale. Check it with
+  `tools.benchmark --steps search --games 128` (and `tsearch`): each whole step should win 72-80% (Puyo) or 87-96%
+  (Tetris) against the one below. If not, move the pairs: more difficulty between two of them makes the steps smaller.
+- Whole-number and on/off settings must be mixed per move (`Preset.dither`), not rounded: rounding gave jumps of up to
+  800 rating points. `fire_score` 0 means "judge", so it is mixed too; blending it as a number made a dip.
+
 ## Verification & Remaining Optional Next Steps
 
 - **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).

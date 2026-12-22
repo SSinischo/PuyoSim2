@@ -13,6 +13,7 @@ from .. import core
 from ..rules import W, H, MOVE_X, MOVE_ROT, Timing, Rules
 from . import search_core as sc
 from . import forms
+from . import levels
 from .base import Agent, Session, Decision, fallback_decision
 
 ALL_CLEAR_POINTS = 2100
@@ -103,6 +104,7 @@ class Preset:
     nn_weight: float = 0.0        # eval points per unit of NN value guidance added to building moves (0 = off)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
     tuned: bool = False           # judge positions by the weights found by simulation (search_core.TUNED)
+    dither: tuple = ()            # settings raised on a share of the moves: (name, value, share) (levels.py)
 
     def to_dict(self):
         return asdict(self)
@@ -128,7 +130,7 @@ PRESETS = {p.key: p for p in [
     Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
            lookahead=3, width=128, depth=12, futures=12, think_ms=500, grow_ratio=1.08, crowd=64, verify=True,
            garbage_sim=True, tetris_defence=True, tuned=True),
-    Preset("aggressive", "Aggressive", "Strong search that harasses with quick small chains.",
+    Preset("aggressive", "Aggressive", "Harasses with quick small chains.",
            lookahead=3, width=96, depth=11, futures=10, think_ms=400, fire_score=9000, harass=0.8,
            grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True, tuned=True),
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
@@ -142,7 +144,7 @@ PRESETS = {p.key: p for p in [
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
     # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
     # fresh seeds - openers change the style, not the strength, so the other levels do not use them
-    Preset("openers", "Opener master", "Strong's search that opens with a different named form every game: "
+    Preset("openers", "Opener master", "Opens with a different named form every game: "
            "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
            lookahead=3, width=96, depth=11, futures=10, think_ms=400, grow_ratio=1.08, crowd=64, verify=True,
            garbage_sim=True, tetris_defence=True, tuned=True,
@@ -154,6 +156,25 @@ PRESETS = {p.key: p for p in [
            resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True, tuned=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"]
+
+
+def _restyle(p, s):
+    """What a playing style changes on a preset of any difficulty."""
+    if s.key == "openers":
+        return dict(openers=s.openers)
+    if s.key == "builder":
+        return dict(grow_ratio=s.grow_ratio, crowd=max(p.crowd, s.crowd))
+    return dict(harass=s.harass, grow_ratio=s.grow_ratio, crowd=min(p.crowd, s.crowd),
+                fire_score=p.fire_score or s.fire_score,       # (weak levels fire even smaller chains)
+                dither=tuple((k, s.fire_score if k == "fire_score" else v, share) for k, v, share in p.dither))
+
+
+# (difficulty, position between the named levels), from paired games between near positions. Checked on new games
+# (128 a step, no time limit): each whole step wins 72-80% against the step below, about 190 rating points
+SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "max"),
+                     ((1.00, 0), (2.07, 0.05), (2.49, 0.12), (2.77, 0.25), (4.01, 0.55), (5.04, 1),
+                      (5.14, 1.55), (6.32, 2), (6.96, 2.35), (7.58, 2.5), (8.65, 3), (9.64, 4), (10.00, 5)),
+                     ("aggressive", "builder", "openers"), _restyle)
 
 
 class _Scratch:
@@ -311,7 +332,7 @@ def _fut_pool() -> ThreadPoolExecutor:
 class SearchSession(Session):
     def __init__(self, ai, obs, deep=False):
         self.ai = ai
-        self.p = ai.preset
+        self.p = levels.this_move(ai.preset, ai.rng)
         self.o = obs
         self.rng = ai.rng
         self.wts = ai.weights
@@ -987,7 +1008,7 @@ class SearchAI(Agent):
 
     def __init__(self, preset="normal", seed=None, weights=None, threads=None):
         if isinstance(preset, str):
-            preset = PRESETS.get(preset, PRESETS["normal"])
+            preset = SCALE.find(preset) or PRESETS["normal"]
         self.preset = preset
         self.name = f"Search AI ({preset.label})"
         self.think_ms = preset.think_ms

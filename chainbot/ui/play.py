@@ -8,14 +8,14 @@ from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QLinearGradie
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QPushButton, QCheckBox,
                                QLabel, QPlainTextEdit, QGridLayout, QSizePolicy, QTextEdit, QFrame, QScrollArea)
 
-from ..ai.search import PRESETS, PRESET_ORDER
+from ..ai.search import SCALE
 from ..ai import personality
 from ..engine import PH_FALL
 from ..rules import H, VIS
-from ..session import GameSession
+from ..session import GameSession, split_level
 from ..settings import (SPEEDS, UNTIMED_RATIOS, UNTIMED_POP_MODES, untimed_ratio_tag, PLAY_ACTIONS, DEFAULTS,
                         HUMAN, NOBODY, GAMES, GAME_LABELS, seats, fix_seats, spec_game, fallback_ai)
-from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, move_label
+from ..tetris.search import SCALE as TSCALE, move_label
 from ..tetris import tpersonality
 from ..tetris import openbook
 from .tboard import (draw_tetris_player, draw_tetris_side, draw_gauge, draw_warning, tplan_cells, tetris_stats_line,
@@ -26,12 +26,15 @@ from .board import (draw_player, draw_next_queue, draw_garbage_indicator,
 from .controls import build_keymap, normalize, display_name
 from .garbagefx import draw_shots, source_point
 from .insight import BotInsight
+from .picker import PlayerPicker, level_choices
 from .stats import stats_html
 from .widgets import Section
 
 GAME_HELP = """
 <p><b>Player 1 / Player 2.</b> First choose what the seat plays, <b>Puyo</b> (the chain puzzle) or <b>Tetris</b>
-(falling blocks), then who plays it: you, any AI or neural bot of that game, or None for a solo game. Puyo and
+(falling blocks), then who plays it: you, any AI or neural bot of that game, or None for a solo game. <b>Difficulty</b>
+sets how strong a search AI plays, from 1 to 10; it can be changed during a game and counts from the AI's next piece.
+Every step is about the same gain in strength, and the styles (Aggressive, T-spin...) have it too. Puyo and
 Tetris players can play each other: Tetris attacks reach a Puyo field as nuisance and Puyo attacks reach a Tetris
 field as garbage lines, converted as in Puyo Puyo Tetris 2. Only one seat can be human (there is one keyboard);
 if you pick a combination that cannot be played, the other seat changes and says so.</p>
@@ -85,17 +88,15 @@ their fastest round) and sent about 0.2-0.35 lines per piece.</p>
 
 
 def player_choices(store, game="puyo", include_cheat=True):
-    """[(spec, label)] for every AI of a game that can be chosen as a player or hint source."""
+    """[(spec, label)] for every AI of a game that can be chosen as a player or hint source; a spec ending in ":"
+    still needs a difficulty (PlayerPicker adds it)."""
+    out = level_choices(game, include_cheat)
     if game == "tetris":
-        out = [(f"tsearch:{k}", f"Tetris AI - {TPRESETS[k].label}") for k in TPRESET_ORDER
-               if include_cheat or not TPRESETS[k].cheat]
         out += [(f"tcustom:{p.id}", f"Custom Tetris AI - {p.name}") for p in tpersonality.load_all()
-                if include_cheat or not TPRESETS.get(p.base, TPRESETS["normal"]).cheat]
+                if include_cheat or not p.base_preset().cheat]
     else:
-        out = [(f"search:{k}", f"Search AI - {PRESETS[k].label}") for k in PRESET_ORDER
-               if include_cheat or not PRESETS[k].cheat]
         out += [(f"custom:{p.id}", f"Custom AI - {p.name}") for p in personality.load_all()
-                if include_cheat or not PRESETS.get(p.base, PRESETS["normal"]).cheat]
+                if include_cheat or not p.base_preset().cheat]
     if store is not None:
         for meta in store.list():
             if meta.get("game", "puyo") == game:
@@ -575,11 +576,10 @@ class PlayPage(QWidget):
 
         g = Section("Game", help_html=GAME_HELP, help_tip="Seats, speed and the game buttons")
         gl = QGridLayout(g)
-        self.p1 = QComboBox()
-        self.p2 = QComboBox()
-        for c in (self.p1, self.p2):
-            c.setToolTip("Human (you), any AI or neural bot of the seat's game, or None for a solo game.\n"
-                         "Only one seat can be human (one keyboard).")
+        tip = ("Human (you), any AI or neural bot of the seat's game, or None for a solo game.\n"
+               "Only one seat can be human (one keyboard).")
+        self.p1 = PlayerPicker(tip)
+        self.p2 = PlayerPicker(tip)
         self.g1 = QComboBox()
         self.g2 = QComboBox()
         for c in (self.g1, self.g2):
@@ -595,7 +595,7 @@ class PlayPage(QWidget):
             for val, label in openbook.choice_items():
                 c.addItem(label, val)
             c.setToolTip("Tetris opener for this seat (Hard Drop wiki openers: TKI, DT Cannon, PCO, MKO...).\n"
-                         "Bot's choice: the AI's own (Opener master always opens with one, Strong when the\n"
+                         "Bot's choice: the AI's own (Opener master always opens with one, strong levels when the\n"
                          "first bag suits one). Picking an opener makes any Tetris AI build it whenever the\n"
                          "pieces allow. For a human seat, the hints follow it.")
         self.speed = QComboBox()
@@ -665,21 +665,20 @@ class PlayPage(QWidget):
         self.hints = QCheckBox("Hints  (H)")
         self.plan = QCheckBox("Plan preview  (G)")
         self.trigger = QCheckBox("Chain trigger view  (T)")
-        self.hint_src = QComboBox()
+        self.hint_src = PlayerPicker("Which AI the hints come from")
         self.btn_hint = QPushButton("Play suggestion  (Enter)")
         self.hints.setToolTip("Show where the AI would place the current piece (for you and for bots)")
         self.plan.setToolTip("Also show the AI's planned follow-up placements, numbered (for you and for bots)")
         self.trigger.setToolTip("Outline the chain that is ready to fire and the blobs it still needs.\n"
                                 "The line under the field ends with how many of the equally likely\n"
                                 "next pairs would fire it.")
-        self.hint_src.setToolTip("Which AI the hints come from")
         self.btn_hint.setToolTip("Place your pair where the hint shows")
         gl.addWidget(self.hints, 0, 0)
         gl.addWidget(self.plan, 0, 1)
         gl.addWidget(self.trigger, 1, 0, 1, 2)
-        gl.addWidget(QLabel("Hints from"), 2, 0)
-        gl.addWidget(self.hint_src, 2, 1)
-        gl.addWidget(self.btn_hint, 3, 0, 1, 2)
+        gl.addWidget(QLabel("Hints from"), 2, 0, 1, 2)
+        gl.addWidget(self.hint_src, 3, 0, 1, 2)
+        gl.addWidget(self.btn_hint, 4, 0, 1, 2)
         gl.setHorizontalSpacing(14)
         gl.setVerticalSpacing(8)
         gl.setColumnStretch(1, 1)
@@ -732,11 +731,11 @@ class PlayPage(QWidget):
         for b in (self.btn_new, self.btn_pause, self.btn_step, self.btn_undo, self.btn_hint, self.hints, self.plan,
                   self.trigger, self.untimed):
             b.setFocusPolicy(Qt.NoFocus)
-        for c in (self.p1, self.p2, self.speed, self.untimed_ratio, self.untimed_pop, self.hint_src,
+        for c in (self.speed, self.untimed_ratio, self.untimed_pop,
                   self.detail, self.g1, self.g2, self.o1, self.o2):
             c.setMinimumHeight(30)
             c.setFocusPolicy(Qt.ClickFocus)
-            # long bot names must not widen the panel: the closed box elides, the list shows them whole
+            # long names must not widen the panel: the closed box elides, the list shows them whole
             c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(8)
             c.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -745,8 +744,14 @@ class PlayPage(QWidget):
         self.reload_choices()
         self.load_from_settings()
 
-        self.p1.activated.connect(lambda: self.on_seat(1))
-        self.p2.activated.connect(lambda: self.on_seat(2))
+        for w in (self.p1, self.p2, self.hint_src):
+            w.picked.connect(self.view.setFocus)
+            w.slider.sliderReleased.connect(self.view.setFocus)
+            w.box.editingFinished.connect(self.view.setFocus)
+        self.p1.picked.connect(lambda: self.on_seat(1))
+        self.p2.picked.connect(lambda: self.on_seat(2))
+        self.p1.level_changed.connect(lambda: self.on_level(1))
+        self.p2.level_changed.connect(lambda: self.on_level(2))
         self.g1.activated.connect(lambda: self.on_game(1))
         self.g2.activated.connect(lambda: self.on_game(2))
         self.o1.activated.connect(lambda: self.on_opener(1))
@@ -758,7 +763,8 @@ class PlayPage(QWidget):
         self.hints.toggled.connect(self.on_hints)
         self.plan.toggled.connect(lambda v: self.set_opt("hint_plan", v))
         self.trigger.toggled.connect(lambda v: self.set_opt("trigger_view", v))
-        self.hint_src.activated.connect(self.on_hint_src)
+        self.hint_src.picked.connect(self.on_hint_src)
+        self.hint_src.level_changed.connect(self.on_hint_src)
         self.detail.activated.connect(self.on_detail)
         self.btn_new.clicked.connect(self.new_game)
         self.btn_pause.clicked.connect(self.toggle_pause)
@@ -789,22 +795,15 @@ class PlayPage(QWidget):
         st = self.settings
         hkey = self.hint_key()
         hgame = self.human_game()
-        for combo, key, choices in ((self.p1, "p1", seat_choices(self.store, st.game(1))),
-                                    (self.p2, "p2", seat_choices(self.store, st.game(2))),
-                                    (self.hint_src, hkey, player_choices(self.store, hgame))):
-            cur = self.settings[key]
-            combo.blockSignals(True)
-            combo.clear()
-            for spec, label in choices:
-                combo.addItem(label, spec)
-            i = combo.findData(cur)
-            if i < 0:                       # e.g. the bot was deleted, or the seat's game changed
+        for picker, key, choices in ((self.p1, "p1", seat_choices(self.store, st.game(1))),
+                                     (self.p2, "p2", seat_choices(self.store, st.game(2))),
+                                     (self.hint_src, hkey, player_choices(self.store, hgame))):
+            picker.set_choices(choices)
+            if not picker.set_spec(st[key]):        # e.g. the bot was deleted, or the seat's game changed
                 game = st.game(int(key[1])) if key in ("p1", "p2") else hgame
-                fallback = DEFAULTS[key] if combo.findData(DEFAULTS[key]) >= 0 else fallback_ai(game)
-                i = combo.findData(fallback)
-                self.settings[key] = fallback
-            combo.setCurrentIndex(i)
-            combo.blockSignals(False)
+                if not picker.set_spec(DEFAULTS[key]):
+                    picker.set_spec(fallback_ai(game))
+            st[key] = picker.spec()                 # (a named level becomes its number)
 
     def load_from_settings(self):
         s = self.settings
@@ -813,9 +812,10 @@ class PlayPage(QWidget):
             i = w.findData(val)
             w.setCurrentIndex(i if i >= 0 else 0)
             w.blockSignals(False)
-        for w, val in ((self.p1, s["p1"]), (self.p2, s["p2"]), (self.speed, s["speed"]),
-                       (self.detail, s["log_detail"]), (self.g1, s.game(1)), (self.g2, s.game(2)),
-                       (self.hint_src, s[self.hint_key()])):
+        for w, val in ((self.p1, s["p1"]), (self.p2, s["p2"]), (self.hint_src, s[self.hint_key()])):
+            w.set_spec(val)
+        for w, val in ((self.speed, s["speed"]), (self.detail, s["log_detail"]), (self.g1, s.game(1)),
+                       (self.g2, s.game(2))):
             w.blockSignals(True)
             i = w.findData(val)
             w.setCurrentIndex(i if i >= 0 else 0)
@@ -896,27 +896,36 @@ class PlayPage(QWidget):
         """A player seat changed: two humans or two empty seats are not playable, so the other seat
         gives way (and says so)."""
         s = self.settings
-        want = (self.p1 if seat == 1 else self.p2).currentData()
+        want = (self.p1 if seat == 1 else self.p2).spec()
         old_other = s["p2"] if seat == 1 else s["p1"]
         p1, p2 = fix_seats(want if seat == 1 else s["p1"], want if seat == 2 else s["p2"], seat)
         s["p1"], s["p2"] = p1, p2
         s.save()
-        other_combo = self.p2 if seat == 1 else self.p1
+        other = self.p2 if seat == 1 else self.p1
         new_other = p2 if seat == 1 else p1
         note = ""
-        if new_other != old_other:
-            label = other_combo.itemText(max(0, other_combo.findData(new_other)))
-            why = "only one seat can be human (one keyboard)" if want == HUMAN else "a game needs a player"
-            note = f"Player {3 - seat} changed to {label}: {why}."
-        self.seat_note.setText(note)
-        self.seat_note.setVisible(bool(note))
         self.reload_choices()
         self.load_from_settings()
+        if new_other != old_other:
+            why = "only one seat can be human (one keyboard)" if want == HUMAN else "a game needs a player"
+            note = f"Player {3 - seat} changed to {other.label()}: {why}."
+        self.seat_note.setText(note)
+        self.seat_note.setVisible(bool(note))
         self.new_game()
 
+    def on_level(self, seat):
+        """A seat's difficulty changed: the game goes on, and the AI plays at it from its next piece."""
+        spec = (self.p1 if seat == 1 else self.p2).spec()
+        self.settings[f"p{seat}"] = spec
+        self.settings.save()
+        s = self.session
+        if s is not None and seat in s.seat_no:
+            s.set_level(s.seat_no.index(seat), spec)
+            self.view.update()
+
     def on_game(self, seat):
-        """A seat's game changed: its player list changes to that game's (an AI becomes the same
-        level of the other game's AI where it has one)."""
+        """A seat's game changed: its player list changes to that game's (an AI keeps its difficulty, and its
+        style where the other game's AI has it)."""
         s = self.settings
         combo = self.g1 if seat == 1 else self.g2
         game = combo.currentData()
@@ -925,11 +934,12 @@ class PlayPage(QWidget):
         s[f"p{seat}_game"] = game
         cur = s[f"p{seat}"]
         if cur not in (HUMAN, NOBODY) and spec_game(cur, self.store) != game:
-            kind, _, arg = cur.partition(":")
-            if game == "tetris":
-                s[f"p{seat}"] = f"tsearch:{arg}" if arg in TPRESETS else fallback_ai(game)
-            else:
-                s[f"p{seat}"] = f"search:{arg}" if arg in PRESETS else fallback_ai(game)
+            kind, scale = ("tsearch", TSCALE) if game == "tetris" else ("search", SCALE)
+            arg = cur.partition(":")[2]
+            got = split_level(cur)
+            if got and scale.find(arg) is None:             # a style the other game does not have
+                arg = f"{got[1]:g}"
+            s[f"p{seat}"] = f"{kind}:{arg}" if scale.find(arg) else fallback_ai(game)
         s.save()
         self.reload_choices()
         self.load_from_settings()
@@ -951,10 +961,10 @@ class PlayPage(QWidget):
             self.session.set_hints(bool(v))
 
     def on_hint_src(self):
-        self.settings[self.hint_key()] = self.hint_src.currentData()
+        self.settings[self.hint_key()] = self.hint_src.spec()
         self.settings.save()
         if self.session is not None:
-            self.session.set_hint_source(self.hint_src.currentData())
+            self.session.set_hint_source(self.hint_src.spec())
 
     def on_detail(self):
         self.settings["log_detail"] = self.detail.currentData()

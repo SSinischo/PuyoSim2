@@ -6,7 +6,7 @@ import copy
 from collections import deque
 
 from .engine import Match, PH_FALL, PH_POP, PH_DROP
-from .ai.search import SearchAI, PRESETS, find_trigger
+from .ai.search import SearchAI, SCALE, find_trigger
 from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
 from .replay import Recorder
@@ -31,8 +31,9 @@ TRAY_SLIDE = 12                     # frames of a tray change: old icons slide i
 
 
 def make_agent(spec: str, store=None, device="auto", game=None):
-    """'search:<preset>', 'custom:<personality id>', 'bot:<id>' (Puyo or falling-block bots),
-    'tsearch:<preset>' or 'tcustom:<id>' (falling blocks) -> agent. Unknown specs give the normal
+    """'search:<level>', 'custom:<personality id>', 'bot:<id>' (Puyo or falling-block bots),
+    'tsearch:<level>' or 'tcustom:<id>' (falling blocks) -> agent. A level is a difficulty from 1 to 10
+    ('6.5'), a style at a difficulty ('aggressive:6.5') or a named preset. Unknown specs give the normal
     search AI of the game (``game`` when given, else Puyo)."""
     kind, _, arg = (spec or "").partition(":")
     if kind == "bot" and store is not None and store.load_meta(arg) is not None:
@@ -47,9 +48,30 @@ def make_agent(spec: str, store=None, device="auto", game=None):
         if p is not None:
             return p.agent()
     if kind == "tsearch" or (game == "tetris" and kind not in ("search", "custom")):
-        from .tetris.search import TetrisSearchAI, PRESETS as TPRESETS
-        return TetrisSearchAI(arg if kind == "tsearch" and arg in TPRESETS else "normal")
-    return SearchAI(arg if kind == "search" and arg in PRESETS else "normal")
+        from .tetris.search import TetrisSearchAI
+        return TetrisSearchAI(arg if kind == "tsearch" else "normal")      # (an unknown level: normal)
+    return SearchAI(arg if kind == "search" else "normal")
+
+
+def _scale(kind):
+    if kind == "search":
+        return SCALE
+    if kind == "tsearch":
+        from .tetris.search import SCALE as TSCALE
+        return TSCALE
+    return None
+
+
+def split_level(spec: str):
+    """'search:aggressive:6.5' -> ('search:aggressive:', 6.5): a player whose difficulty can be set, and the
+    difficulty; the first part plus a number is a spec again. None for every other player."""
+    kind, _, arg = (spec or "").partition(":")
+    scale = _scale(kind)
+    got = scale.split(arg) if scale is not None else None
+    if got is None:
+        return None
+    style, level = got
+    return f"{kind}:{style}:" if style else f"{kind}:", level
 
 
 def spec_label(spec: str, store=None) -> str:
@@ -60,11 +82,9 @@ def spec_label(spec: str, store=None) -> str:
     if kind == "custom":
         p = personality.find(arg)
         return f"Custom AI ({p.name})" if p else "missing personality"
-    if kind == "search" and arg in PRESETS:
-        return f"Search AI ({PRESETS[arg].label})"
-    if kind == "tsearch":
-        from .tetris.search import PRESETS as TPRESETS
-        return f"Tetris AI ({TPRESETS[arg].label})" if arg in TPRESETS else "Tetris AI (Normal)"
+    if kind in ("search", "tsearch"):
+        p = _scale(kind).find(arg)
+        return f"{'Search' if kind == 'search' else 'Tetris'} AI ({p.label if p else 'Normal'})"
     if kind == "tcustom":
         from .tetris import tpersonality
         p = tpersonality.find(arg)
@@ -342,6 +362,22 @@ class GameSession:
         elif self.hint_job is not None and not self.auto_pending:
             self.hint_job.cancel()
             self.hint_job = None
+
+    def set_level(self, idx, spec):
+        """Change the difficulty of an AI player during the game, from its next piece on."""
+        c = self.ctrl[idx]
+        if c is None or idx >= len(self.specs):
+            return
+        old, new = c.agent, make_agent(spec, self.store, self.s["device"], game=self.kinds[idx])
+        if self.kinds[idx] == "tetris":
+            new.follow = old.follow                       # the opener it is building
+        elif new.opener is not None and old.opener is not None:
+            new.opener = old.opener
+            new.weights[26:28] = old.weights[26:28]
+        c.agent = new
+        self.specs[idx] = spec
+        self.names[idx] = new.name
+        self.recorder.data["players"][idx]["name"] = new.name
 
     def set_hint_source(self, spec):
         self.s["t_hint_source" if self.human_tetris else "hint_source"] = spec

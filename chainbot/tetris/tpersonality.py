@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
-from .search import PRESETS, PRESET_ORDER, TPreset, TetrisSearchAI, WEIGHT_NAMES, weight_vector  # noqa: F401
+from .search import PRESETS, SCALE, TPreset, TetrisSearchAI, WEIGHT_NAMES, weight_vector
 from . import openers as topen
 
 SPEC = "tcustom"
@@ -147,7 +147,7 @@ class Personality:
     builtin: bool = False
 
     def base_preset(self) -> TPreset:
-        return PRESETS.get(self.base, PRESETS["strong"])
+        return SCALE.find(self.base) or PRESETS["strong"]
 
     def value(self, key):
         if key in self.values:
@@ -162,6 +162,8 @@ class Personality:
             if prm is None or prm.weight is not None or prm.kind == "choice":
                 continue
             kw[k] = bool(v) if prm.kind == "bool" else (int(round(v)) if prm.kind == "int" else float(v))
+        # a setting the user chose holds for every move
+        kw["dither"] = tuple(d for d in p.dither if d[0] not in kw)
         return replace(p, key=f"{SPEC}:{self.id}", label=self.name, about=self.about or p.about, **kw)
 
     def weights(self) -> dict:
@@ -212,7 +214,7 @@ OPENER_DEFAULT = 150.0      # opener strength when a personality turns openers o
 
 def default_value(base, key):
     prm = PARAM_BY_KEY[key]
-    p = PRESETS.get(base, PRESETS["strong"])
+    p = SCALE.find(base) or PRESETS["strong"]
     if key == "opener":
         w = weight_vector(p.weights, p.style)
         if w[WEIGHT_NAMES.index("opener")] <= 0:

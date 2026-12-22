@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, asdict, replace
 
 import numpy as np
 
+from ..ai import levels
 from ..ai.base import Agent, Session
 from . import core as tc
 from . import search_core as sc
@@ -128,6 +129,7 @@ class TPreset:
     fast_delay: int = -1      # reaction time for a placement it knows without searching (an opener's next
                               # piece, a 4-wide side): -1 = a third of delay
     builder: str = ""         # a pattern it builds by rule before searching: "fourwide" (fourwide.py)
+    dither: tuple = ()        # settings raised on a share of the moves: (name, value, share) (ai/levels.py)
 
     def to_dict(self):
         return asdict(self)
@@ -150,24 +152,24 @@ PRESETS = {p.key: p for p in [
     TPreset("strong", "Strong", "Searches the whole queue with hold and samples what may come after it: T-spins, "
             "back-to-back, perfect clears, and the named openers.", weights=dict(opener=OPENERS_ON), book="suited",
             **FULL),
-    TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
+    TPreset("tspin", "T-spin specialist", "Builds T-spin doubles and triples and keeps "
             "back-to-back.", style="tspin", weights=dict(opener=OPENERS_ON), book="suited", **FULL),
-    TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
+    TPreset("tetris", "Tetris stacker", "Stacks clean with a well on the side for "
             "Tetrises.", style="tetris", **FULL),
-    TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
+    TPreset("fourwide", "4-wide combo", "Keeps a 4-wide well in the centre and "
             "combos down it: builds the two towers by the stacking rules at once, and searches when the combo "
             "starts or garbage comes.", style="fourwide", builder="fourwide", **FULL),
-    TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
+    TPreset("pc", "Perfect-clear hunter", "Keeps the stack low and goes for perfect "
             "clears (10 lines against Tetris), opening with the PC opener.",
             style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
                                      if "PCO" in topen.NAMES else 0.0), book="suited", book_names=("PCO",), **FULL),
-    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", style="aggressive", **FULL),
-    TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
+    TPreset("aggressive", "Aggressive", "Values every line sent.", style="aggressive", **FULL),
+    TPreset("defensive", "Defensive", "Keeps low and cancels incoming garbage.",
             style="defensive", **FULL),
     TPreset("openers", "Opener master", "Opens every game with a named opener, like a player: picks the one its "
             "first bag suits (TKI, DT Cannon, PCO, MKO, Albatross, C-Spin... from the Hard Drop wiki), places "
             "each piece where the opener puts it, holds what cannot go in yet, switches to another opener when "
-            "the pieces come badly, and follows the continuations; then a Strong search.",
+            "the pieces come badly, and follows the continuations; then it searches.",
             weights=dict(opener=OPENER_VALUE), book="always", **FULL),
     TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
             "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
@@ -181,6 +183,22 @@ PRESETS = {p.key: p for p in [
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
                 "defensive", "openers", "max", "cheater", "replay"]
+
+
+def _restyle(p, s):
+    """What a playing style changes on a preset of any difficulty."""
+    return dict(style=s.style, weights=s.weights, book=s.book, book_names=s.book_names, builder=s.builder)
+
+
+# (difficulty, position between the named levels), from paired games between near positions. Checked on new games
+# (128 a step, no time limit): each whole step wins 87-96% against the step below, about 420 rating points, and
+# each half step from 4 to 9 wins 70-84%
+SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "max"),
+                     ((1.00, 0), (1.48, 0.31), (2.07, 0.539), (2.89, 0.793), (3.13, 0.85), (3.89, 1),
+                      (4.19, 1.19), (4.57, 1.36), (4.73, 1.42), (4.98, 1.53), (5.27, 1.66), (5.38, 1.74),
+                      (5.75, 1.96), (6.23, 2.06), (6.55, 2.11), (7.03, 2.21), (7.51, 2.33), (7.75, 2.51),
+                      (8.48, 3), (8.71, 3.22), (8.84, 3.31), (9.11, 3.5), (9.43, 4), (10.00, 5)),
+                     ("tspin", "tetris", "fourwide", "pc", "aggressive", "defensive", "openers"), _restyle)
 
 INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
 
@@ -343,7 +361,7 @@ class TSearchSession(Session):
     def __init__(self, ai, o, deep=False):
         self.ai = ai
         self.o = o
-        self.p = ai.preset
+        self.p = levels.this_move(ai.preset, ai.rng)
         self.deep = deep
         self.rng = ai.rng
         self.params = tc.attack_params(o.rules)
@@ -612,7 +630,7 @@ class TetrisSearchAI(Agent):
     game = "tetris"
 
     def __init__(self, preset="normal", seed=None, weights=None):
-        self.preset = PRESETS[preset] if isinstance(preset, str) else preset
+        self.preset = (SCALE.find(preset) or PRESETS["normal"]) if isinstance(preset, str) else preset
         self.name = f"Tetris AI ({self.preset.label})"
         self.think_ms = self.preset.think_ms
         self.delay_frames = int(self.preset.delay)

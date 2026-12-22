@@ -10,6 +10,7 @@ Examples (from the project folder):
   .venv\\Scripts\\python -m tools.benchmark --a bot:<bot id> --b search:easy --games 30
   .venv\\Scripts\\python -m tools.benchmark --ladder            (every Puyo preset against the next one)
   .venv\\Scripts\\python -m tools.benchmark --tladder           (every Tetris level against the next one)
+  .venv\\Scripts\\python -m tools.benchmark --steps tsearch --games 128   (difficulty 2 against 1 ... 10 against 9)
   .venv\\Scripts\\python -m tools.benchmark --first-chain search:strong --games 64
   .venv\\Scripts\\python -m tools.benchmark --a search:max --b search:strong --games 32 --threads 8
                                                               (8 threads per search, as in the app)
@@ -224,11 +225,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--first-chain", metavar="SPEC", help="size of one AI's first main chain in solo play, "
                                                           "and the forms it used (runs games in parallel)")
-    ap.add_argument("--a", default="search:strong", help="search:<preset>, tsearch:<preset> or bot:<id>")
+    ap.add_argument("--a", default="search:strong", help="search:<level>, tsearch:<level> (a preset or a difficulty) or bot:<id>")
     ap.add_argument("--b", default="search:normal")
     ap.add_argument("--solo", help="measure solo play of one AI instead of a match")
     ap.add_argument("--ladder", action="store_true", help="play every Puyo search preset against the next weaker one")
     ap.add_argument("--tladder", action="store_true", help="play every Tetris level against the next weaker one")
+    ap.add_argument("--steps", choices=("search", "tsearch"), help="play every whole difficulty against the one below")
     ap.add_argument("--games", type=int, default=10)
     ap.add_argument("--seconds", type=int, default=180, help="game time per solo run")
     ap.add_argument("--colors", type=int, default=4)
@@ -248,6 +250,11 @@ def main():
     elif args.ladder:
         for lo, hi in zip(PRESET_ORDER, PRESET_ORDER[1:]):
             versus(f"search:{hi}", f"search:{lo}", args.games, args.colors, quiet=True, workers=args.workers)
+            print()
+    elif args.steps:                                       # is every step of the difficulty scale about as big?
+        for k in range(1, 10):
+            versus(f"{args.steps}:{k + 1}", f"{args.steps}:{k}", args.games, args.colors, quiet=True,
+                   workers=args.workers)
             print()
     elif args.tladder:
         for lo, hi in zip(TETRIS_LEVELS, TETRIS_LEVELS[1:]):

@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, Q
                                QInputDialog, QMessageBox, QFileDialog, QDialog, QLineEdit, QDialogButtonBox,
                                QFormLayout, QAbstractItemView, QHeaderView, QScrollArea, QFrame)
 
-from ..ai.search import PRESETS, PRESET_ORDER
-from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER
+from ..ai.search import PRESETS, PRESET_ORDER, SCALE
+from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, SCALE as TSCALE
 from ..nn import HAVE_TORCH
 from ..paths import replays_dir
 from ..replay import list_replays
@@ -102,13 +102,19 @@ OPP_NAMES = {"best": "Current version", "old": "Earlier versions", "planner": "P
 OPP_ORDER = ["best", "old", "planner"] + PRESET_ORDER + ["rush", "rush3"]
 
 
+def level_label(scale, key):
+    """'Strong (9.7)': a named level with the difficulty it stands at on the Play page."""
+    label = scale.presets[key].label if key in scale.presets else key
+    return f"{label} ({scale.number(key):g})" if key in scale.ladder else label
+
+
 def opp_label(key):
     kind, _, arg = key.partition(":")
     if kind == "tsearch":
-        return f"Tetris AI {TPRESETS[arg].label if arg in TPRESETS else arg}"
+        return f"Tetris AI {level_label(TSCALE, arg)}"
     if kind == "search":
-        return f"Puyo AI {PRESETS[arg].label if arg in PRESETS else arg}"
-    name = OPP_NAMES.get(key) or (PRESETS[key].label if key in PRESETS else key.capitalize())
+        return f"Puyo AI {level_label(SCALE, arg)}"
+    name = OPP_NAMES.get(key) or (level_label(SCALE, key) if key in PRESETS else key.capitalize())
     return name + (" (harasser)" if key in HARASSERS else "")
 
 
@@ -116,8 +122,8 @@ def preset_label(key):
     """Label of a rating opponent: Puyo presets by key, Tetris levels as 't:<key>'."""
     if key.startswith("t:"):
         k = key[2:]
-        return f"Tetris {TPRESETS[k].label}" if k in TPRESETS else key
-    return PRESETS[key].label if key in PRESETS else key
+        return f"Tetris {level_label(TSCALE, k)}" if k in TPRESETS else key
+    return level_label(SCALE, key)
 
 
 def preset_order(keys):

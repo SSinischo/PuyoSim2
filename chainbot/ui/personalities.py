@@ -10,11 +10,12 @@ from PySide6.QtWidgets import QTabWidget
 from ..ai import personality as pers
 from ..tetris import tpersonality as tpers
 from ..settings import HUMAN
+from .picker import PlayerPicker, level_choices
 from .widgets import Section
 
 PAGE_HELP_HEAD = """
-<p>A <b>personality</b> is a search AI with your own settings. It starts from a built-in level (how much it
-thinks) and you change any of its tactics, its judgement of when to fire and its building style. Settings
+<p>A <b>personality</b> is a search AI with your own settings. It starts from the search AI at a
+difficulty you choose (how much it thinks) and you change any of its tactics, its judgement of when to fire and its building style. Settings
 you leave alone follow the base level; changed ones are shown in <b>bold</b>.</p>
 <p>The built-in personalities are examples and cannot be changed: <b>Duplicate</b> one to make your own. Every
 personality can be picked as Player 1 or 2, or as the hint source, on the Play page.</p>
@@ -94,6 +95,7 @@ class PersonalitiesPage(QWidget):
         super().__init__()
         self.win = win
         self.mod = mod
+        self.kind = "tsearch" if mod.GAME == "tetris" else "search"
         self.items = []
         self.cur = None
         self._loading = False
@@ -109,7 +111,7 @@ class PersonalitiesPage(QWidget):
         self.b_new = QPushButton("New")
         self.b_dup = QPushButton("Duplicate")
         self.b_del = QPushButton("Delete")
-        self.b_new.setToolTip("A new personality starting from the Strong level")
+        self.b_new.setToolTip("A new personality starting from the all-round search AI")
         pers = self.mod
         self.b_dup.setToolTip("A copy of the selected personality that you can change")
         self.b_del.setToolTip("Delete the selected personality (built-in ones cannot be deleted)")
@@ -125,10 +127,8 @@ class PersonalitiesPage(QWidget):
                        "What personalities are and where the tactics come from")
         f = QFormLayout(head)
         self.name = QLineEdit()
-        self.base = QComboBox()
-        for k in pers.PRESET_ORDER:
-            self.base.addItem(pers.PRESETS[k].label, k)
-        self.base.setToolTip("The built-in level it starts from: every setting you do not change follows it.")
+        self.base = PlayerPicker("The search AI it starts from: every setting you do not change follows it.")
+        self.base.set_choices(level_choices(pers.GAME))
         self.about = QLineEdit()
         self.about.setPlaceholderText("a short description (optional)")
         self.lock = QLabel("")
@@ -139,7 +139,8 @@ class PersonalitiesPage(QWidget):
         f.addRow(self.lock)
         self.name.textEdited.connect(self.changed)
         self.about.textEdited.connect(self.changed)
-        self.base.currentIndexChanged.connect(self.base_changed)
+        self.base.picked.connect(self.base_changed)
+        self.base.level_changed.connect(self.base_changed)
 
         self.widgets = {}
         self.labels = {}
@@ -176,8 +177,8 @@ class PersonalitiesPage(QWidget):
         self.b_save.setProperty("role", "primary")
         self.b_play = QPushButton("Play against it")
         self.b_play.setToolTip("Save, then start a game: you as Player 1 against this personality")
-        self.b_watch = QPushButton("Watch vs Strong")
-        self.b_watch.setToolTip("Save, then start a game between this personality and the Strong search AI "
+        self.b_watch = QPushButton("Watch vs search AI")
+        self.b_watch.setToolTip("Save, then start a game between this personality and the all-round search AI "
                                 "of its game")
         self.b_reset.clicked.connect(self.reset_values)
         self.b_save.clicked.connect(self.save)
@@ -235,7 +236,7 @@ class PersonalitiesPage(QWidget):
         self._loading = True
         self.name.setText(p.name)
         self.about.setText(p.about)
-        self.base.setCurrentIndex(max(0, self.base.findData(p.base)))
+        self.base.set_spec(f"{self.kind}:{p.base}")
         for k, w in self.widgets.items():
             _set(w, p.value(k))
         self._loading = False
@@ -257,7 +258,7 @@ class PersonalitiesPage(QWidget):
     def base_changed(self):
         if self._loading or self.cur is None:
             return
-        self.cur.base = self.base.currentData()
+        self.cur.base = self.base.spec().partition(":")[2]
         self._loading = True
         for k, w in self.widgets.items():
             _set(w, self.cur.value(k))
@@ -356,7 +357,7 @@ class PersonalitiesPage(QWidget):
         s["p1"], s["p2"] = other, f"{self.mod.SPEC}:{self.cur.id}"
         s["p2_game"] = self.mod.GAME
         if other != HUMAN:
-            s["p1_game"] = self.mod.GAME          # watching: the same game's Strong AI
+            s["p1_game"] = self.mod.GAME          # watching: the same game's search AI
         s.save()
         self.win.play.reload_choices()
         self.win.play.load_from_settings()

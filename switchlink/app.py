@@ -21,6 +21,7 @@ from chainbot.nn.store import BotStore
 from chainbot.rules import W, VIS
 from chainbot.session import make_agent
 from chainbot.ui import theme
+from chainbot.ui.picker import PlayerPicker
 from chainbot.ui.play import player_choices
 
 from . import CANON_W, CANON_H
@@ -277,11 +278,12 @@ class LinkWindow(QMainWindow):
         # -- bot
         g = QGroupBox("4  Bot")
         gl = QGridLayout(g)
-        self.player = QComboBox()
-        for spec, label in player_choices(self.store, include_cheat=False):
-            self.player.addItem(label, spec)
-        self.player.setCurrentIndex(max(0, self.player.findData(self.cfg["bot"]["spec"])))
-        self.player.currentIndexChanged.connect(self.rebuild_bot)
+        self.player = PlayerPicker("The AI that reads the screen and decides")
+        self.player.set_choices(player_choices(self.store, include_cheat=False))
+        self.player.set_spec(self.cfg["bot"]["spec"])
+        self.player.slider.setTracking(False)        # one new bot when the slider is let go, not one per step
+        self.player.picked.connect(self.rebuild_bot)
+        self.player.level_changed.connect(self.rebuild_bot)
         self.mode = QComboBox()
         for key, label in MODES:
             self.mode.addItem(label, key)
@@ -295,7 +297,6 @@ class LinkWindow(QMainWindow):
         self.think.setRange(20, 2000)
         self.think.setSuffix(" ms")
         self.think.setToolTip("How long the AI may think about each pair")
-        self.player.setToolTip("The AI that reads the screen and decides")
         self.mode.setToolTip("Watch and Advise never press buttons. Play and Measure timing press them\n"
                              "only while armed (F9; F9 or Esc disarms).")
         self.side.setToolTip("Which field on the console is ours")
@@ -395,7 +396,7 @@ class LinkWindow(QMainWindow):
     def rebuild_bot(self):
         if self.controller is None:
             return
-        self.cfg["bot"]["spec"] = self.player.currentData()
+        self.cfg["bot"]["spec"] = self.player.spec()
         self.cfg["bot"]["side"] = self.side.currentIndex()
         self.cfg["bot"]["mode"] = self.mode.currentData()
         if self.bot is not None:
