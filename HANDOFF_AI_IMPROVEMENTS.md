@@ -175,7 +175,7 @@ Survival Bot 11-53 against Hard and 7-57 against Strong.
 Built-in personalities against themselves at `62d8d3d` (only 32 games each, so +-9 points): Turtle 91%, Crusher,
 Counter Fighter, GTR Purist and Spin Doctor 88%, Tower Builder 84%, Marathon Builder and Combo King 75%, Tetris Purist
 69%. Power Chainer (59%), All-Clear Hunter (56%) and Perfect-Clear Hunter (53%) are not measurably better than before.
-Not measured: Tetris Defender, the four opener personalities, Speed Demon, Casual.
+Not measured: Tetris Defender (removed since), the four opener personalities, Speed Demon, Casual.
 
 ### Tried and left out
 - **Tetris weights tuned on a survival test with scripted garbage:** 6-7% more attack in the test, but 43.4% in 288
@@ -209,6 +209,48 @@ named keys still work and are what training, ratings and tests use. UI: `chainbo
   (Tetris) against the one below. If not, move the pairs: more difficulty between two of them makes the steps smaller.
 - Whole-number and on/off settings must be mixed per move (`Preset.dither`), not rounded: rounding gave jumps of up to
   800 rating points. `fire_score` 0 means "judge", so it is mixed too; blending it as a number made a dip.
+
+## Review of 22 December 2026 (baseline `09b79a3`)
+
+A review of the whole program: measured first, changed only where it paid.
+
+### AIs, openers and personalities
+- **PC opener:** `tetris/pcfind.py` searches exactly for a perfect clear while an AI is on that opener. First perfect
+  clear in 75% of openings (11% before, 56 bags); `tsearch:pc` 137-103 (57%) against the old one.
+- **Puyo openers:** `Preset.opener_value` 1000 (150 before) from Hard up, 400 for Beginner to Normal. The forms get
+  finished in 57-100% of games (0-57% before). `search:openers` 71-57 against the old one at Strong, 46-50% at
+  difficulties 2 to 7 (1024 games each).
+- **Harassment:** eagerness now also decides how much of its own chain the AI gives up for an attack; before, 85% of the
+  chain had to survive whatever the setting (Crusher: 0.17 attacks a game, now 0.97). `search:aggressive` 56-40 against
+  the old one.
+- **All-Clear Hunter, Crusher, Tower Builder, PC Hunter, Casual** did not do what their texts said; corrected and
+  measured (README). Tetris Defender only repeated a setting that every level from Normal up has, so it is gone.
+- **Margin time:** the target falls to 3/4, 1/2, 3/8, 1/4 ... of the starting points, rounded down (70, 52, 35, 26,
+  17, 13, 8 ...). The table before was a point low at three of the steps.
+- **Tried and left out:** Strong taking every certain perfect clear (62.5% of 112 games, then 46.1% of 128 new ones);
+  opener bonuses of 1500 (43%) and, at Easy and Normal, 1000 (40-46%).
+
+### Neural bots
+- **Training speed:** channels-last 16-bit arithmetic and one batch size: 3.4 times the steps a second for Puyo, 3.1
+  times for Tetris; Puyo losses unchanged over 9 paired seeds.
+- **Resuming Tetris training:** the replay buffer loads in 2 s. Every row read the whole file again before, which would
+  have taken hours for a full buffer.
+- **Gate (Tetris):** the sequential test of the Puyo trainer (48-192 games) replaced "55% of 48 games", which let an
+  equally strong network through 24% of the time.
+- **Rating:** maximum-likelihood fit (`levels.fit_rating`) against levels rated by the difficulty scale. Old ratings are
+  not comparable; a bot is rated again with its next version.
+
+### App
+- **Start:** 1.7 s and 275 MB instead of 2.8 s and 746 MB: PyTorch loads with the first neural bot (1.3 s, once).
+  `nn/options.py` holds the training options, so the Bots page can explain them without it. Keep PyTorch out of
+  whatever the window imports (`tests/test_ui.py` checks it).
+- **A live game** costs about 5 ms of each 16 ms frame, nearly all of it painting; nothing to gain there.
+- **Labs:** hints are worked out in the background (they froze the Puyo Lab for 156 ms a pair), real-time clock, the
+  user's own keys and key repeat.
+
+### Still open
+- `tune_tetris` has its own small evolution strategy while `tune_puyo` uses the CMA-ES of `tools/evolve.py`.
+- `ai/personality.py` and `tetris/tpersonality.py` share their structure.
 
 ## Verification & Remaining Optional Next Steps
 

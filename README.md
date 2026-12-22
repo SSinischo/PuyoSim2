@@ -64,6 +64,14 @@ the same inputs you would press.
 missing blobs go, and says how many of the equally likely next pairs would fire it (for example
 "7/16 pairs").
 
+**Labs (Puyo Lab, Tetris Lab).** One field to practise on. It can run in real time, be paused (place the piece at
+leisure) or be edited, with undo and redo in every mode. Hints come from any AI and are worked out in the background,
+so they never hold up the game. Each lab has timed challenges with high scores (Puyo: Score Rush, Chain Crucible, Pop
+Blitz, Chain Ladder, Fever Frenzy, Garbage Gauntlet; Tetris: 40-Line Flash, Ultra Surge, Line Harvest, Cheese Carver,
+Spin Doctor, Combo Tower, Marathon Ascent), and the Tetris Lab has an opening trainer. The labs use the keys and the
+key repeat of the Play page, plus E (editor), Y (redo), B (the AI plays the piece) and O (opening trainer) where those
+keys are free; the "?" of the page lists them.
+
 **Bots & Training tab.** Create, rename, delete, import and export bots. Start, pause, resume and
 stop training; it runs in a separate process on the GPU, so the game stays playable. While it trains,
 live tiles show run progress, elapsed time and time left, games/s, training steps/s, the current round
@@ -77,7 +85,7 @@ it in full; hovering a control gives a short tip.
 
 **Replays tab.** Every game is recorded (each placement with the position the player saw). Step
 through games move by move; AI moves carry their analysis. Your recorded moves are the training data
-for "learn from my games".
+for "learn from my games". The list shows the newest 300 games.
 
 ## Search AI
 
@@ -175,7 +183,8 @@ First main chain in solo play, 112 games: the previous Strong fired a 7.4-chain 
 average; Strong now fires a 9.5-chain (51,400) and Chain builder a 10.0-chain (59,100). A GTR is on
 the board when the chain fires in 79% of Strong's games (1% before), stairs in 75%, a sandwich in 99%. This was
 before the December weights: with those, the biggest chain Strong could fire within its first 30 seconds alone averages
-12.5 links (83,900 points), against 11.2 links (61,400) for the version before (96 games).
+12.5 links (83,900 points), against 11.2 links (61,400) for the version before (96 games). It no longer cares for a GTR
+as such: one is on the board in about 6% of its games. "GTR Purist" and the GTR openers build them.
 
 **Openers.** `forms.OPENERS` holds 14 named opening forms, taken from the boards on the Puyo Nexus wiki
 (*List of Chaining Forms*, *Transition*, *Irregular Form*, *Patterns and Transitions 3: GTR & More*): New GTR,
@@ -183,23 +192,27 @@ Sullen GTR, Misuken GTR, Raised GTR, Yayoi, Meri, Fron, LLR, L-shaped base, Kama
 stacking and Submarine. Each is stored as the wiki's chain-simulator digits, so it can be checked against the
 page. An AI given an opener picks one per game. While the field holds fewer than 36 blobs, it earns a bonus for
 every cell that matches the form; the bonus fades to nothing by 36 blobs. A form counts only while no cell
-contradicts it. It is tried in both corners, and the analysis panel names it ("opener: Fron"). Measured with
-Strong's search, each opener against plain Strong (64 games):
+contradicts it. It is tried in both corners, and the analysis panel names it ("opener: Fron").
 
-| Opener | Result | Form built | Opener | Result | Form built |
+How often the form gets finished depends on the bonus per cell ("Opener strength"). It was 150 points until 22
+December, which the December weights outvoted: most openers were rarely built. It is now 1000 from Hard up and 400 for
+the shallow searches below. Strong's search, 21 games each:
+
+| Opener | Finished at 150 | Now | Opener | Finished at 150 | Now |
 |---|---|---|---|---|---|
-| Misuken GTR | 59% (49% on 128 new games) | 56% | Sullen GTR | 52% | 41% |
-| Kanto | 55% | 34% | Fron | 52% | 83% |
-| Flat stacking | 55% | 27% | Meri | 48% | 19% |
-| Kamaitachi | 53% | 78% | Submarine | 48% | 6% |
-| New GTR | 44% | 56% | Raised GTR | 44% | 16% |
-| Yayoi | 44% | 0% | LLR | 44% | 33% |
-| DT base | 42% | 47% | L-shaped base | 42% | 30% |
+| New GTR | 57% | 90% | LLR | 18% | 76% |
+| Sullen GTR | 18% | 90% | L-shaped base | 29% | 76% |
+| Misuken GTR | 39% | 90% | Kamaitachi | 50% | 95% |
+| Raised GTR | 18% | 76% | Kanto | 29% | 86% |
+| Yayoi | 4% | 62% | DT base | 43% | 90% |
+| Meri | 25% | 86% | Flat stacking | 0% | 86% |
+| Fron | 46% | 100% | Submarine | 4% | 57% |
 
-All 14 drawn at random each game scored 53% (64 games), and the best six 47% (128). Openers change how the AI
-plays, not how strong it is, so the existing levels do not use them. The **Opener master** level is Strong's
-search with all 14 openers. A personality can pin one opener or choose "Random". The bonus has to be large (150
-points per cell): at 30, the AI hardly ever built the form.
+Openers change how the AI plays, not how strong it is, so the plain levels do not use them. With all 14 drawn at random,
+Strong scores 50% +-2 against itself without openers (640 games), and difficulty 5 46% +-2. The **Opener master** style
+is that search with all 14 openers; against its version from before the change it scores 55% at Strong (128 games) and
+46-50% at difficulties 2 to 7 (1024 games each), where building the form costs a little. A personality can pin one opener
+or choose "Random". At 1500 the bonus costs strength at Strong too (43%, 96 games).
 
 What the measurements did not show: in mirror matches, switching off the evaluation discount, the
 exact one-pair analysis or the GTR bonus each changed the win rate by less than the noise of 300
@@ -229,13 +242,13 @@ with your own settings. A personality starts from the search AI at a difficulty 
   letting incoming garbage fall on the searched boards.
 - **Building style:** an opener (one of the named forms above, or a random one each game) and its strength,
   chain length value, link efficiency (long thin chains or powered 5-6 blob links), GTR
-  and stairs/sandwich preference, flatness (low values allow tall, vertical builds), deep wells, tall columns,
-  edges higher than the centre, and garbage on the field.
+  and stairs/sandwich preference, flatness and bowl shape (low values of both allow tall, vertical builds; from Hard
+  up, bowl shape does most of the work), a second trigger to harass with, deep wells, tall columns, edges higher than
+  the centre, and garbage on the field.
 
-Twelve ready-made personalities are included (All-Clear Hunter, Crusher, Counter Fighter, Tower Builder, Power
-Chainer, GTR Purist, Tetris Defender, Misuken GTR, Fron Stacker, Kamaitachi, Flat Stacker, Marathon Builder);
-duplicate one to change it. The four opener personalities are Strong with that opener (59%, 52%, 53% and 55%
-against Strong, above). Personalities are saved in
+Eleven ready-made personalities are included (All-Clear Hunter, Crusher, Counter Fighter, Tower Builder, Power
+Chainer, GTR Purist, Misuken GTR, Fron Stacker, Kamaitachi, Flat Stacker, Marathon Builder); duplicate one to change
+it. The four opener personalities are Strong with that opener. Personalities are saved in
 `data/personalities.json` and appear as players and hint sources on the Play page. The tactics follow player
 guides: Puyo Nexus (*Basics of Observation, Harassment, and Strategy*; *Garbage Management: Digging and
 Counters*; *Special Maneuvers and Mechanics*) and Puyo Camp (*An Introduction to Competitive Puyo*). The
@@ -256,7 +269,19 @@ pieces):
 
 Strong with only follow-up, all-clear caution or absorbing switched on played Strong to exactly 50% and
 Aggressive to the same result as plain Strong (55%): between search AIs these tactics change the style
-much more than the strength. Early crush, without a check of what the opponent builds while the crush
+much more than the strength.
+
+Some of them did not do what they say once the levels had the December weights, and were corrected on 22 December:
+
+| Personality | Before | Now |
+|---|---|---|
+| All-Clear Hunter: all clear in its opening | 10% of games | 36% (0.46 a game), 50% against Strong |
+| Crusher: harassments a game | 0.17 | 0.97, 40% against Strong before and after (70 games) |
+| Tower Builder | its towers were undone by the "bowl shape" weight | towers, 51% +-6 against Strong |
+
+"Tetris Defender" is gone: it only switched on the defence that every level from Normal up already uses.
+
+Early crush, without a check of what the opponent builds while the crush
 chain resolves, dropped to 11-17% against Strong, so it now fires only when the attack takes at least half
 the opponent's remaining room after their best answer.
 
@@ -293,9 +318,20 @@ the opponent's remaining room after their best answer.
   positions/s on one thread, 137 on all 16 of a Ryzen 5800X) at below-normal priority, so the game
   stays smooth. Training is CPU-bound; the GPU is busy only during the learning steps.
 - **Versioning:** a candidate becomes a new version only if it beats the current best in a gating
-  match. Rollback, reset, export and import are on the training screen.
+  match. The match is a sequential test (SPRT, 48-192 games): it stops as soon as the result is clear. An equally strong
+  network passes it 6% of the time; the 48 games at 55% used before let one through 24% of the time.
+  Rollback, reset, export and import are on the training screen.
+- **Rating:** the one rating that fits all results against the search AIs best (maximum likelihood). The search AIs
+  themselves are rated by the measured step of the difficulty scale (190 points a whole step for Puyo, 420 for Tetris),
+  with Hard at 1490 in both games. Until 22 December the Tetris levels carried the Puyo levels' ratings and strong bots
+  came out 150-225 points too low, so ratings from before are not comparable; they are measured again at the next test.
+- **Speed:** a learning step of the medium network takes a third of the time it did (Puyo 14 -> 49 steps/s, Tetris 6 ->
+  20; RTX 4070 Ti SUPER). The gain comes from 16-bit arithmetic with the channels-last layout and one fixed batch
+  size: cuDNN tunes itself for every new size, which took 0.2 s each time.
 - **Persistence:** candidate weights, optimiser and replay buffer are checkpointed; training that was
   running when the app closed resumes on the next start.
+- PyTorch loads with the first neural bot that plays (1.3 s, once), so an app used with search AIs only starts in
+  1.7 s and takes 275 MB instead of 746.
 - If PyTorch or a checkpoint is unavailable, the bot is replaced by a search-AI stand-in and the
   player label says so.
 
@@ -342,8 +378,9 @@ Headless training without the app: `.venv\Scripts\python -m tools.train_cli --ne
 ```
 
 `compare_versions` plays this version's AIs against those of an earlier commit: the test every change to an AI
-should pass. `tune_puyo` and `tune_tetris` evolve the evaluation weights; judge their result by matches on new
-pieces, because a gain in the simulation does not always carry over.
+should pass. It takes levels, styles and difficulties (`search:openers:5`, `tsearch:7.5`). `tune_puyo` and
+`tune_tetris` evolve the evaluation weights; judge their result by matches on new pieces, because a gain in the
+simulation does not always carry over.
 
 By default each benchmark game runs its Puyo searches on one thread so that every core plays a game.
 The app runs each search's sampled futures on up to 8 threads, so a preset whose single-threaded
@@ -500,6 +537,14 @@ the pieces fit. The Perfect-clear hunter plays PCO only. Neural bots use it when
 is on. When the book runs out (the opener is finished, garbage arrives, or a piece fits nowhere), the AI's own
 search plays on. The template weight below is still on in those levels' searches.
 
+**Perfect clears.** The PC opener ends in a field that can be cleared, but the book holds only the drawn endings. While
+an AI is on that opener, `chainbot/tetris/pcfind.py` therefore looks for a perfect clear with the known pieces at every
+move: a depth-first search over the lowest four rows as bits, which gives up on a field when an empty part of it cannot
+be filled by whole pieces. It agrees with a brute-force search on 357,000 fields and takes 0.01 ms as a rule and
+0.6 ms at most. The first perfect clear now comes in 75% of openings instead of 11% (56 bags), and the Perfect-clear
+hunter beats its earlier version 57% (240 games). Taking every certain perfect clear at any time in Strong was tried
+too: 54% +-3 over 240 games, too little to be sure of, so Strong does not.
+
 **Choosing the opener.** On the Play page each Tetris seat has an opener box next to its game: "Bot's choice"
 (the AI's own), "No opener", "Any opener (+ four.lol)", or one opener. With one opener chosen, any Tetris AI in that
 seat builds it whenever the pieces allow. For a human seat the box sets the opener the hints follow. The field shows
@@ -616,7 +661,7 @@ personality editor, `Preset.tetris_defence`): towers up the sides with the edges
 columns tolerated, the spawn column kept well clear, and the rapid small attacks dropped onto the boards it
 searches. Puyo Strong with it: 66% against Tetris Hard (53% without), 35% against Tetris Strong (33%), games about
 40% longer. Without seeing the garbage land the vertical build alone was worse (27%), and taller towers did not
-help (27%). The built-in "Tetris Defender" personality uses it. A Tetris opponent's field reaches Puyo AIs and
+help (27%). A Tetris opponent's field reaches Puyo AIs and
 bots as garbage rows up to the height of its stack, and Puyo bots practise against Tetris AIs (10% of their games
 and their first examples, setting "Tetris opponents"), with a teacher that defends this way.
 
@@ -631,7 +676,8 @@ back-to-back, combo, garbage on its way, the opponent (Tetris or Puyo) and facts
 T-spin, attack, holes, T-slots, Cold Clear's evaluation). Training: imitation of a teacher (a Tetris search AI of
 your choice: Strong, T-spin specialist, 4-wide...) in games against Tetris and Puyo opponents, then self-play
 against itself, its current version, Tetris AIs and Puyo AIs (25%), with the teacher correcting a quarter of the
-positions; a candidate becomes a new version only when it beats the current one (55% of 48 games). Your recorded
+positions; a candidate becomes a new version only when it beats the current one (the test described under *Neural
+bots*). Your recorded
 Tetris games can be learned from too. Bots play at Strong's pace. A bot picks at random among choices scoring within 0.02 of its best. For its first
 4 pieces the margin is 1.5, so two copies of one bot open differently. Before this, a bot played itself move for
 move in 25 of 25 games. With it, a bot scored 50% against itself without the opening variety (64 games).
@@ -654,7 +700,7 @@ levels of 22 December (64 games each) the Allrounder scores 70% against Hard and
 
 The bots play at Strong's pace (about 1.5 pieces per second, the player's average); the Replay player plays at
 the player's fastest (about 2 per second). Self-play promotions are rare: the policy follows the facts almost
-exactly and the gate (55% of 48 games) seldom passes; the win estimate is what keeps improving. Training is
+exactly and a candidate is seldom better than the version it came from; the win estimate is what keeps improving. Training is
 CPU-bound (the fact search); the network trains and plays on the GPU.
 
 Headless: `.venv\Scripts\python -m tools.train_cli --new "T-spin bot" --game tetris --teacher tspin --games 2000`;
@@ -670,8 +716,9 @@ benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearc
 | `chainbot/session.py` | a running game without GUI: input, AI control, hints, undo, pause, recording |
 | `chainbot/ai/` | search AI, input controller, agent interface |
 | `chainbot/nn/` | neural bots and training |
-| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`), the opening book (`openbook.py`, `openbook.json`), 4-wide building (`fourwide.py`) |
+| `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`), the opening book (`openbook.py`, `openbook.json`), 4-wide building (`fourwide.py`), perfect clears (`pcfind.py`) |
 | `tools/` | headless training, benchmarks, matches against earlier versions, evaluation tuning for both games, `build_tetris_openers.py`, `build_openbook.py` |
+| `chainbot/lab/` | the labs' games, challenges and high scores |
 | `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
 
@@ -702,7 +749,7 @@ the compiled kernel against its plain-Python form and the headless simulator aga
   about 12 placements, so the opponent's answer is searched up to 12 moves ahead. Strong and Hard
   played even against their previous selves (48%, 51% over 128 games). The search-preset table
   above was measured with the earlier, faster timing.
-- The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 34 -> 25 -> 16 -> ...).
+- The margin-time table steps every 16 seconds after 96 seconds (70 -> 52 -> 35 -> 26 -> 17 -> ...).
 - The opening book follows openers only from their drawn boards: when a piece fits no slot (and holding does not
   help), the AI's search takes over and the opener is not resumed. The 4-wide openings are built by rule
   (`fourwide.py`), not from the book. The 4-wide style still loses to Strong (38%): garbage arriving
