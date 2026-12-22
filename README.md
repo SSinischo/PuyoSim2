@@ -84,12 +84,18 @@ for "learn from my games".
 
 `chainbot/ai/forms.py` holds the chain forms it knows by name.
 
-- Simulates every placement with the real rules kernel: chains, scoring, garbage, offsetting.
+- Simulates every placement with the real rules: chains, scoring, garbage, offsetting. The search runs on a
+  bitboard form of the rules kernel (`ai/bits.py`: a field is 12 machine words) that gives the same results
+  3-4 times faster; the tests compare the two.
 - Searches the three visible pairs exactly, then beam-searches several randomly sampled futures and
   averages them, so it prefers moves that work across many pair sequences.
 - Evaluation is led by chain potential (the biggest chain one or two more blobs would trigger), plus
-  shape, spawn-column safety and garbage. Potential above 3,000 points counts logarithmically, so a
+  shape, spawn-column safety and garbage. Potential above a threshold counts logarithmically, so a
   bigger chain never justifies a tower on the spawn column.
+- Hard and the stronger levels weigh these terms with values found by simulation (`search_core.TUNED`,
+  `tools/tune_puyo.py`): a player builds alone and is scored by the biggest chain it could fire after 24 and
+  30 seconds, when matches between these AIs are decided. Beginner, Easy and Normal keep the earlier weights,
+  and so do the search facts the neural bots were trained on.
 - Presets: Beginner, Easy, Normal, Hard, Strong, Aggressive, Chain builder, Opener master, Maximum.
   Thinking time per move is capped by the preset; a failed search falls back to a safe legal move.
 - Two copies of the same AI do not play the same game: each samples its own futures and noise (Strong
@@ -126,7 +132,25 @@ their best answer still leaves them buried or 30 garbage behind. Under attack it
 only while the sampled futures promise a bigger chain before the garbage lands than it can fire now.
 A full board or a blocked spawn column overrides both.
 
-Measured on this machine (headless, alternating sides, each pair sequence played from both sides):
+Every level from Hard up against its own previous version (commit 62d8d3d, 19 December 2026; headless, each
+pair sequence played from both sides):
+
+| Level | Result | Score |
+|---|---|---|
+| Hard | 99-29 | 77% |
+| Strong | 106-22 | 83% |
+| Aggressive | 70-26 | 73% |
+| Opener master | 83-13 | 86% |
+| Chain builder | 71-25 | 74% |
+| Maximum | 54-10 | 84% |
+
+Beginner, Easy and Normal play as before (49-55% against their old versions, 256 games each), so the step from
+Normal to Hard has grown. Between the levels now: Hard beats Normal 122-6 (95%), Strong beats Hard
+68-28 (71%), Maximum beats Strong 41-23 (64%). The new levels also think for less time than the old
+ones in a live game (Strong 39 instead of 89 ms a move on average, Maximum 82 instead of 128).
+`tools/compare_versions.py` repeats such a comparison against any earlier commit.
+
+The tables below were measured between the levels of earlier versions:
 
 | Match | Result |
 |---|---|
@@ -141,7 +165,9 @@ Measured on this machine (headless, alternating sides, each pair sequence played
 
 First main chain in solo play, 112 games: the previous Strong fired a 7.4-chain (32,200 points) on
 average; Strong now fires a 9.5-chain (51,400) and Chain builder a 10.0-chain (59,100). A GTR is on
-the board when the chain fires in 79% of Strong's games (1% before), stairs in 75%, a sandwich in 99%.
+the board when the chain fires in 79% of Strong's games (1% before), stairs in 75%, a sandwich in 99%. This was
+before the December weights: with those, the biggest chain Strong could fire within its first 30 seconds alone averages
+12.5 links (83,900 points), against 11.2 links (61,400) for the version before (96 games).
 
 **Openers.** `forms.OPENERS` holds 14 named opening forms, taken from the boards on the Puyo Nexus wiki
 (*List of Chaining Forms*, *Transition*, *Irregular Form*, *Patterns and Transitions 3: GTR & More*): New GTR,
@@ -205,9 +231,10 @@ against Strong, above). Personalities are saved in
 `data/personalities.json` and appear as players and hint sources on the Play page. The tactics follow player
 guides: Puyo Nexus (*Basics of Observation, Harassment, and Strategy*; *Garbage Management: Digging and
 Counters*; *Special Maneuvers and Mechanics*) and Puyo Camp (*An Introduction to Competitive Puyo*). The
-built-in levels keep every new tactic off, so they play exactly as before.
+built-in levels keep all of these tactics off.
 
-Measured against Strong (64 games each, sides swapped on the same pieces):
+Measured against the Strong of the time, before the December weights (64 games each, sides swapped on the same
+pieces):
 
 | Personality | Result | Notes |
 |---|---|---|
@@ -281,6 +308,9 @@ games each, sides swapped on the same pieces, full-strength presets):
 | Fact Bot (feature set 2) | 88-91% | 81% | 53% | 43% |
 | Planner (its teacher, a search AI) | 92-94% | 92% | 39% | 39% |
 
+These are results against the levels of November 2026; Aggressive, Strong and Maximum have become much stronger
+since (see *Search AI*).
+
 A fact bot ends up about as strong as its teacher. A bigger network (96 x 10) was no better (43%
 against Strong), and neither were deeper or wider planners (36-45%). Copying the Maximum preset,
 which does beat Strong (62%), made a much weaker bot (24%): the network cannot see the deep search
@@ -298,15 +328,21 @@ Headless training without the app: `.venv\Scripts\python -m tools.train_cli --ne
 .venv\Scripts\python -m tools.benchmark --ladder
 .venv\Scripts\python -m tools.benchmark --first-chain search:strong --games 64
 .venv\Scripts\python -m tools.benchmark --a search:max --b search:strong --games 32 --threads 8
+.venv\Scripts\python -m tools.compare_versions --rev 62d8d3d search:strong tsearch:strong
+.venv\Scripts\python -m tools.tune_puyo tune --minutes 30
 ```
+
+`compare_versions` plays this version's AIs against those of an earlier commit: the test every change to an AI
+should pass. `tune_puyo` and `tune_tetris` evolve the evaluation weights; judge their result by matches on new
+pieces, because a gain in the simulation does not always carry over.
 
 By default each benchmark game runs its Puyo searches on one thread so that every core plays a game.
 The app runs each search's sampled futures on up to 8 threads, so a preset whose single-threaded
 search outgrows its thinking-time limit plays weaker in a default benchmark than it does live.
 `--threads N` gives every search N threads, as in the app, and plays `cores // N` games at once.
 Threads do not change the decision itself (parallel and sequential futures give the same move); they only
-change how much search fits in the time limit. The falling-block search is single-threaded in
-the app too, so it is unaffected.
+change how much search fits in the time limit. The falling-block search runs its sampled futures on up to 6
+threads in the app.
 
 `--first-chain` plays solo games in parallel up to the first main chain and reports its size and the
 forms on the board. It is a much sharper measure of building than win rate: the evaluation change
@@ -392,7 +428,16 @@ holes and overhangs, bumpiness, row transitions, the Tetris well, T-spin double 
 plus rewards on the way for clears, T-spins, perfect clears, combos and wasted Ts; garbage due rises on the boards
 it searches. Time counts too: a placement a hard drop cannot reach (a soft drop, a tuck, a spin) costs a little plus
 a little per row soft-dropped, and a T that clears nothing is wasted even when it twists in (a mini T-spin that
-clears no lines only loses time). That alone made Strong beat its previous self 62% (64 games). Maximum adds sampled pieces beyond the queue, using what is left of the current 7-bag. Presets:
+clears no lines only loses time). That alone made Strong beat its previous self 62% (64 games).
+
+From Hard up, the search then continues into sampled futures: pieces drawn from what is left of the current 7-bag,
+3 more for Hard, 5 for Strong and its styles, 6 for Maximum. The first moves are compared by their average over
+the futures, which shows what a setup is worth when the pieces it needs may not come. Adding this alone won Strong 73%
+of 192 games against itself without. It runs on bitboards (`bitcore.py`: ten machine words a field, all placements
+found by shifts), about 6 times faster than the plain kernel with the same results, so a Strong move still takes about
+25 ms, far less than its reaction time.
+
+Presets:
 Beginner, Easy, Normal, Hard, Strong, Maximum, and Strong's search with a style: T-spin specialist, Tetris stacker,
 4-wide combo, Perfect-clear hunter, Aggressive, Defensive, and Opener master (see Openers below). Each level has a reaction time per piece that sets its
 pace: Hard plays at about the measured top human's 1.5 pieces per second, Strong about 1.9; Settings > Tetris
@@ -498,7 +543,35 @@ against Tetris Normal, a slip like that at a stack of 14-17 rows ended the game.
 player was faster (1.3-1.4 pieces per second against Normal's 1.0) and sent more (0.4-0.5 attack per piece
 against 0.2-0.4).
 
-Measured (headless, 64 paired games: each piece sequence from both sides):
+Every level from Hard up against its own previous version (commit 62d8d3d, 19 December 2026; headless, each piece
+sequence from both sides):
+
+| Level | Result | Score |
+|---|---|---|
+| Hard | 105-23 | 82% |
+| Strong | 95-33 | 74% |
+| T-spin specialist | 71-25 | 74% |
+| Opener master | 78-18 | 81% |
+| Aggressive | 73-23 | 76% |
+| Defensive | 81-15 | 84% |
+| Perfect-clear hunter | 72-24 | 75% |
+| Tetris stacker | 71-25 | 74% |
+| 4-wide combo | 70-26 | 73% |
+| Maximum | 97-63 | 61% |
+
+Beginner, Easy and Normal play as before. Between the levels now: Hard beats Normal 127-1 (99%), Strong beats
+Hard 87-9 (91%), Maximum beats Strong 55-9 (86%).
+
+Against the other game, on the same pieces:
+
+| Match | Result | Score |
+|---|---|---|
+| Tetris Strong against the previous Puyo Strong | 103-25 | 80% |
+| The previous Tetris Strong against the previous Puyo Strong | 94-34 | 73% |
+| Puyo Strong against the previous Tetris Strong | 40-88 | 31% |
+| The previous Puyo Strong against the previous Tetris Strong | 34-94 | 27% |
+
+Earlier versions, measured between the levels (64 paired games):
 
 | Match | Result |
 |---|---|
@@ -565,6 +638,8 @@ PPT2 replay, made a little stronger than measured, see the levels above):
 | T-Spin Bot (T-spin specialist) | 1411 | 81% | 69% | 7.2 T-spins a game |
 | Combo Bot (4-wide) | 1159 | 39% | 44% | combos of 9-11, but the build is too slow against attacks |
 
+These are results against the levels of November 2026; Hard and Strong have become much stronger since.
+
 The bots play at Strong's pace (about 1.5 pieces per second, the player's average); the Replay player plays at
 the player's fastest (about 2 per second). Self-play promotions are rare: the policy follows the facts almost
 exactly and the gate (55% of 48 games) seldom passes; the win estimate is what keeps improving. Training is
@@ -584,7 +659,7 @@ benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearc
 | `chainbot/ai/` | search AI, input controller, agent interface |
 | `chainbot/nn/` | neural bots and training |
 | `chainbot/tetris/` | the falling-block game: rules, kernel, player, search AI, steering, neural bots, personalities, openers (`openers.json`, `fumen.py`), the opening book (`openbook.py`, `openbook.json`), 4-wide building (`fourwide.py`) |
-| `tools/` | headless training, benchmarks, Tetris evaluation tuning, `build_tetris_openers.py`, `build_openbook.py` |
+| `tools/` | headless training, benchmarks, matches against earlier versions, evaluation tuning for both games, `build_tetris_openers.py`, `build_openbook.py` |
 | `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
 

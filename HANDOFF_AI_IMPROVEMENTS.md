@@ -108,10 +108,88 @@ Benchmark workers are single-threaded, so time-capped presets are measured pessi
   target and no reachable target is lost; paths with a mid-path soft drop fell from 10,176 to 5,112.
 - Parallel futures: `beam_resume` only reads the shared frontier, and each future has its own `_Beam`, so they are thread-safe.
 
+## Completed & Committed: Phase 4 — Audit of 22 December 2026 (baseline `62d8d3d`)
+
+Both games: paired games on the same pieces with sides swapped, old package and new package in the same engine, no
+thinking-time limit. `tools/compare_versions.py --rev 62d8d3d <level>` repeats any row.
+
+### What changed
+1. **Bitboard kernels** (`chainbot/ai/bits.py`, `chainbot/tetris/bitcore.py`; commit `3cb834c`). Same rules and same
+   evaluation as the plain kernels, 3-4 times (Puyo) and about 6 times (Tetris) faster per node. Checked by
+   `tests/test_bitboards.py`; the plain kernels remain for the engine, the neural bots' facts and the tests.
+2. **Puyo evaluation found by simulation** (`search_core.TUNED`, `tools/tune_puyo.py`, shared CMA-ES in
+   `tools/evolve.py`). At the old search size it won 88-40 against the old Strong at a fifth of the time per move.
+   Used by Hard and above through `Preset.tuned`; `default_weights()` is unchanged because the neural bots' facts
+   depend on it.
+3. **Bigger Puyo searches.** Strong went from 64 boards x 9 moves to 128 x 12 (12 futures as before). In solo games
+   this adds 0.14 on the log2 scale of the biggest chain within 30 s (z 4.3) over a 32 x 9 search.
+4. **Tetris futures from Hard up.** `BeamSearch.run()` searches the known pieces once; `extend()` continues that
+   frontier into sampled pieces. More pieces per future helped (4 against 2: 60-36), more than 6 futures or a width of
+   320 did not measurably.
+5. **Graded values for dropped first moves** (`first_gap`), so a move that falls out of the beam in one future is not
+   thrown away by the average over all of them.
+6. **Puyo against Tetris:** the wider search and the tuned weights are used here too (31% against the old Tetris Strong, the old Puyo Strong 27% on
+   the same pieces: within noise). Ten variants of the anti-Tetris settings (fire at 2,500, 9,000 or 15,000 points or by
+   growth, crowd limit 42, no bowl term, free single pops, combinations) looked up to 9 points better in the first 192
+   games; on new pieces the best of them scored 28.5% against 29.7% without it (256 games each), so none was kept.
+7. **Opener matching** (`openers.fits`, `openbook.match`) gives the same results for a quarter of the time.
+8. **Personality editor:** slider ranges cover the new levels. A default that the slider rounds no longer counts as
+   changed by the user, which would have switched off the settings against Tetris.
+
+### Results against `62d8d3d`
+
+| Level | Result | Score |
+|---|---|---|
+| Puyo Hard | 99-29 | 77% |
+| Puyo Strong | 106-22 | 83% |
+| Puyo Aggressive | 70-26 | 73% |
+| Puyo Opener master | 83-13 | 86% |
+| Puyo Chain builder | 71-25 | 74% |
+| Puyo Maximum | 54-10 | 84% |
+| Tetris Hard | 105-23 | 82% |
+| Tetris Strong | 95-33 | 74% |
+| Tetris T-spin specialist | 71-25 | 74% |
+| Tetris Opener master | 78-18 | 81% |
+| Tetris Aggressive | 73-23 | 76% |
+| Tetris Defensive | 81-15 | 84% |
+| Tetris Perfect-clear hunter | 72-24 | 75% |
+| Tetris stacker | 71-25 | 74% |
+| Tetris 4-wide combo | 70-26 | 73% |
+| Tetris Maximum | 97-63 | 61% |
+| Tetris Strong against the old Puyo Strong | 103-25 | 80% |
+| (old Tetris Strong against the old Puyo Strong) | 94-34 | 73% |
+| Puyo Strong against the old Tetris Strong | 40-88 | 31% |
+| (old Puyo Strong against the old Tetris Strong) | 34-94 | 27% |
+
+Average thinking time per move in a live game (Ryzen 7 9700X, threads on): Puyo Strong 39 instead of 89 ms, Puyo
+Maximum 82 instead of 128, Tetris Strong 22 instead of 23, Tetris Maximum 82 instead of 220. Alone, the new Puyo Strong could fire
+12.5 links (83,900 points) within its first 30 s, the old one 11.2 links (61,400) (96 games, z 9.3).
+
+### Tried and left out
+- **Tetris weights tuned on a survival test with scripted garbage:** 6-7% more attack in the test, but 43.4% in 288
+  matches. A gain in a simulation has to be confirmed in matches.
+- **A second round of Puyo tuning** (more games, a closer look at how one more blob would extend the chain, the chain
+  left after the main one): no gain over the first round on new pieces (-0.05 +-0.03 log2). The closer look itself
+  scored 49.6% of 512 matches.
+- **Standoff rule** (pop a spare group on a full board instead of firing first): 56.5% of the first 448 games, then
+  47.5% of 512 new ones. 128 games are not enough to accept a rule picked from several.
+- **Firing rules:** a lower or higher safety factor on the opponent's answer (39-48%), other crowd limits (40-46%), a
+  bonus for staying able to fire (43-49%), answering a big attack by the chance that the answer suffices (45-53%), the
+  mean instead of the largest sampled answer (46.1% of 384), the old weights for that answer (52.1% of 384).
+- **An even bigger Tetris Strong** (320 boards, 16 futures of 6 pieces): 71-57 for 4.5 times the thinking.
+- **A small CNN on the position:** no better at predicting the chain than the hand-made terms (3,500 solo games).
+
+### Useful measurements
+- Between Strong AIs the first chain of 7+ links is fired after about 26-30 s with some 63 blobs on the field. Its
+  owner wins 60%. An answer below 90% of it loses almost always, one above 110% wins 94%.
+- The biggest chain a player could fire after 24 and 30 s, playing alone, follows match strength: +0.18 on its log2
+  scale came with 69% in matches. 160 paired games measure it to about 0.035, which is worth some 190 matches at a
+  fraction of their cost. It says nothing about when to fire.
+
 ## Verification & Remaining Optional Next Steps
 
 - **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).
 - **Optional future work**:
   1. **Retrain / fine-tune neural bots on improved teachers**: Retrain Tetris neural bots (`tetris-allrounder-b3e30c`, `t-spin-bot-94ff9b`, `combo-bot-397f6d`) and Puyo neural bots (`fact-bot-9e5cbe`, `survival-820252`) against the stronger teachers via `tools.train_cli`.
-  2. **Tetris weight re-tuning (`tools/tune_tetris.py`)**: Re-run evolutionary weight tuning (`DEFAULT_WEIGHTS`, `STYLES["tspin"]`, `STYLES["fourwide"]`) on top of the upgraded `beam_search` (including testing bag-aware `tav` with retuned `tslot2/tslot3`).
-  3. **Update `README.md` / `HANDOFF_TETRIS.md`**: Record updated benchmark numbers once any optional retraining is done.
+  2. **Tetris weight re-tuning**: the evaluation, not the search size, now limits the Tetris AI (wider and longer searches gained little). Tuning it on a solo survival test did not carry over to matches (see 22 December); tune on matches instead.
+  3. **Puyo decisions**: when to fire is still judged by fixed rules; the variants tried on 22 December did not beat them.

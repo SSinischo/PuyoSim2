@@ -68,3 +68,8 @@ does not follow the classical openings"):
   faint outline of the remaining slots with hints + plan preview.
 - The working tree had uncommitted UI work from 2026-11-23 (themes, untimed ratios, popups); it was left
   uncommitted, and this round's commits staged only its own hunks.
+
+Seventh round (2026-12-22, "do a complete audit of both strategies"): bitboard kernel (bitcore.py, about 6 times faster),
+sampled futures from Hard up (BeamSearch.run once, extend per future), graded values for first moves that drop out
+of the beam, cheaper opener matching. Every level from Hard up beats its previous version (61-84%). Numbers, method
+and what was tried and left out: HANDOFF_AI_IMPROVEMENTS.md, Phase 4.
