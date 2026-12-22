@@ -12,6 +12,9 @@ The size is configurable, so a bot can be created small and fast or large and st
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -96,12 +99,37 @@ def pick_device(prefer="auto") -> torch.device:
     return torch.device("cpu")
 
 
+@contextmanager
+def fast_training(net, device):
+    """Train mode for the length of the block, with the convolutions in the form a GPU runs fastest: bfloat16
+    and channels-last. Yields the autocast context to run the forward pass in. The two belong together (bfloat16
+    alone was slower than float32), and the usual layout is put back for playing. Batches should have few
+    different sizes (see even_batch)."""
+    dev = torch.device(device)
+    fast = dev.type == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
+    net.train()
+    if fast:
+        net.to(memory_format=torch.channels_last)
+    try:
+        yield lambda: torch.autocast(dev.type, dtype=torch.bfloat16, enabled=fast)
+    finally:
+        if fast:
+            net.to(memory_format=torch.contiguous_format)
+        net.eval()
+
+
+def even_batch(n, to=256):
+    """Row numbers that fill a batch of n up to a multiple of ``to`` by repeating its first rows (drop their
+    outputs). The first bfloat16 convolution of every new batch size takes a GPU about 0.2 s, and the number of
+    legal placements in a batch is different at almost every step."""
+    return np.resize(np.arange(n), -(-n // to) * to)
+
+
 @torch.no_grad()
 def infer(net, device, board, opp, pairs, scal, chunk=4096):
     """Numpy in, numpy out. Returns (logits [N,22], value [N], pref [N]).
 
     On a GPU the network runs in half precision: about twice as fast, values agree to ~1e-4."""
-    import numpy as np
     n = len(board)
     out_l, out_v, out_p = [], [], []
     amp = torch.device(device).type == "cuda"

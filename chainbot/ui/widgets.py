@@ -6,7 +6,7 @@ import math
 
 from PySide6.QtCore import Qt, QRectF, QSize, QPointF
 from PySide6.QtGui import QPainter, QColor
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QGroupBox, QLabel, QSizePolicy, QTextBrowser,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFrame, QGroupBox, QLabel, QSizePolicy, QTextBrowser,
                                QToolButton, QVBoxLayout, QWidget)
 
 from . import theme
@@ -56,14 +56,14 @@ class Section(QGroupBox):
     """A group box with an optional "?" help button in its top-right corner, on the title line."""
 
     def __init__(self, title, help_html=None, help_tip=None):
-        super().__init__(title)
+        super().__init__(title.replace("&", "&&"))      # Qt would read a single "&" as a keyboard mnemonic
         self.help = None
         if help_html is not None:
             self.set_help(help_html, help_tip)
 
     def set_help(self, html, tip=None):
         if self.help is None:
-            self.help = HelpButton(self.title(), html, tip, self)
+            self.help = HelpButton(self.title().replace("&&", "&"), html, tip, self)
         else:
             self.help.html = html
             if tip:
@@ -84,6 +84,21 @@ class Section(QGroupBox):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._place()
+
+
+class ElideCombo(QComboBox):
+    """A drop-down for long names: the closed box elides instead of widening its panel, the open list is as wide as
+    its longest entry (Qt makes it as narrow as the box)."""
+
+    def __init__(self, chars=8):
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(chars)
+
+    def showPopup(self):
+        v = self.view()
+        v.setMinimumWidth(max(self.width(), v.sizeHintForColumn(0) + v.verticalScrollBar().sizeHint().width() + 12))
+        super().showPopup()
 
 
 class ElideLabel(QLabel):
@@ -141,7 +156,7 @@ class StatTile(QFrame):
         for lab in (self.cap, self.val, self.sub):
             lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setContentsMargins(10, 4, 10, 4)       # (more would cut the letters below the line)
         lay.setSpacing(0)
         lay.addWidget(self.cap)
         lay.addWidget(self.val)

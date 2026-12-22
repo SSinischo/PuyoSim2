@@ -104,14 +104,14 @@ class BotStore:
 
     def create(self, name: str, arch="medium", settings: dict | None = None, game: str = "puyo") -> dict:
         """A new untrained bot. game: "puyo" (chain puzzle) or "tetris" (falling blocks)."""
-        from .model import make_net, ARCHS, FEAT
+        from .model import ARCHS, FEAT
         bot_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "bot"
         bot_id = f"{bot_id}-{uuid.uuid4().hex[:6]}"
         d = self.path(bot_id)
         (d / "versions").mkdir(parents=True)
         if game == "tetris":
             from ..tetris import nn as tnn
-            from ..tetris.train import TETRIS_DEFAULTS
+            from .options import TETRIS_DEFAULTS
             arch_d = dict(tnn.ARCHS[arch]) if isinstance(arch, str) else dict(arch)
             arch_d["game"] = "tetris"
             settings = {**TETRIS_DEFAULTS, **(settings or {})}
@@ -194,8 +194,9 @@ class BotStore:
         from .model import FEAT
         meta = self.load_meta(bot_id)
         if meta.get("game") == "tetris":
+            from ..tetris import nn as tnn
             # a falling-block bot's facts (and teacher) come from its teacher setting
-            arch = {**meta["arch"], "fact_preset": meta["settings"].get("teacher", "strong")}
+            arch = {**meta["arch"], "feat": tnn.FEAT, "fact_preset": meta["settings"].get("teacher", "strong")}
         else:
             arch = {**meta["arch"], "feat": FEAT}
         net = make_any_net(arch)

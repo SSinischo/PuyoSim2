@@ -17,17 +17,12 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, Q
 from ..ai.search import PRESETS, PRESET_ORDER, SCALE
 from ..tetris.search import PRESETS as TPRESETS, PRESET_ORDER as TPRESET_ORDER, SCALE as TSCALE
 from ..nn import HAVE_TORCH
+from ..nn.options import DEFAULT_OPTS as TRAIN_OPTS, TETRIS_OPTS, HARASSERS
 from ..paths import replays_dir
 from ..replay import list_replays
 from . import theme
 from .board import font
-from .widgets import Section, ElideLabel, StatTile, FlowGrid, BarRow
-
-try:
-    from ..nn.train import DEFAULT_OPTS as TRAIN_OPTS, HARASSERS
-except Exception:            # no PyTorch: training is unavailable, the explanation uses the defaults below
-    TRAIN_OPTS = {}
-    HARASSERS = ("rush", "rush3", "aggressive")
+from .widgets import Section, ElideCombo, ElideLabel, StatTile, FlowGrid, BarRow
 
 STATUS_TEXT = {"training": "Training", "paused": "Paused", "pausing": "Pausing...", "idle": "Idle",
                "stopped": "Stopped", "interrupted": "Interrupted", "error": "Error", "": "Idle"}
@@ -41,16 +36,13 @@ STALE_SECONDS = 180          # a running trainer that has not reported for this 
 MUTED = theme.INK2_HEX
 
 
-def _opt(key, default):
-    return TRAIN_OPTS.get(key, default)
-
-
 # key -> (title, value format, y_min, y_max, better (+1 higher, -1 lower, 0 neither), reference line,
 #         always shown, explanation)
 CHARTS = {
     "rating": ("Rating", "{:.0f}", None, None, +1, None, True,
-               "Strength against search-AI presets with fixed ratings (Beginner 500, Easy 800, Normal 950, "
-               "Hard 1490, Strong 1630). Measured each time a new version is made."),
+               "Strength from games against the search AI's levels: Hard is 1490, and one step of difficulty on the "
+               f"Play page is {SCALE.step} points for Puyo and {TSCALE.step} for Tetris. Measured each time a new "
+               "version is made."),
     "ladder": ("Ladder vs earlier versions", "{:.0f}", None, None, +1, None, False,
                "Each new version adds the margin by which it beat the previous one, so this keeps climbing as "
                "long as versions keep improving on each other (it is not comparable between bots)."),
@@ -166,7 +158,7 @@ def _stage_step(stage: str) -> int:
 
 def tetris_pipeline_steps(meta, prog, n_replays):
     """The training explanation for a falling-block (Tetris) bot."""
-    from ..tetris.train import DEFAULT_OPTS as TO
+    TO = TETRIS_OPTS
     st = meta["settings"]
     alive = prog.get("alive") and prog.get("status") not in ("paused", "pausing")
     now = _stage_step(prog.get("stage", "")) if alive else 0
@@ -180,7 +172,7 @@ def tetris_pipeline_steps(meta, prog, n_replays):
                f"Puyo opponents are recorded first.")
     if st["learn_user"]:
         s1 += (f"<br>From you: {n_replays} saved replays" + (f", {usr_n:,} placements read" if usr_n else "")
-               + ". Your Tetris placements are copied.")
+               + ". Your placements are copied; in games against you, its own are judged by who won.")
     s2 = (f"It plays rounds of {TO['games_per_cycle']} games: {TO['mirror_frac'] * 100:.0f}% against itself, "
           f"{float(st.get('pvt_share', 0.25)) * 100:.0f}% against Puyo search AIs, and the rest against its current "
           f"version and Tetris search AIs. Every game's result trains its win estimate; its instinct learns the "
@@ -190,7 +182,8 @@ def tetris_pipeline_steps(meta, prog, n_replays):
         s2 += (f"<br>Last round: won {pct(prog.get('sp_win'))} against Tetris opponents, "
                f"{pct(prog.get('pvt_win'))} against Puyo AIs; {prog.get('app') or 0:.2f} attack per piece.")
     s3 = (f"Every {TO['eval_every']} rounds the trainee plays the current version on identical piece sequences "
-          f"({TO['eval_games']} games). It becomes a new version only with at least {TO['gate'] * 100:.0f}%.")
+          f"({TO['eval_games']}-{TO['eval_max_games']} games, stopping once the result is clear). Only a clearly "
+          f"stronger trainee becomes a new version.")
     if prog.get("eval_wr") is not None and prog.get("eval_n"):
         s3 += f"<br>Last test: the trainee scored {pct(prog['eval_wr'])} over {prog['eval_n']} games."
     s4 = (f"Each new version plays the Tetris AI levels (Easy, Normal, Hard, Strong); those results give its "
@@ -211,9 +204,7 @@ def pipeline_steps(meta, prog, n_replays):
     """(intro, [(number, title, short title, enabled, body)], step running now) for this bot's training."""
     if meta.get("game") == "tetris":
         return tetris_pipeline_steps(meta, prog, n_replays)
-    o = {**dict(games_per_cycle=64, mirror_frac=0.35, harass_frac=0.2, search_frac=0.3, search_depth=3,
-                eval_every=4, eval_games=64, eval_max_games=256, bootstrap_games=600, teacher_frac=0.2),
-         **TRAIN_OPTS}
+    o = TRAIN_OPTS
     st = meta["settings"]
     alive = prog.get("alive") and prog.get("status") not in ("paused", "pausing")
     now = _stage_step(prog.get("stage", "")) if alive else 0
@@ -323,10 +314,16 @@ with what is left.</p>
 when it plays a game. It does not change training.</p>
 """
 
-STRENGTH_HELP = """
-<p><b>Rating</b> is anchored to the search-AI presets (Beginner 500, Easy 800, Normal 950, Hard 1490,
-Strong 1630): each new version plays them, and its win rates give the rating. Stronger presets are only tried
-once it wins at least half of its games against the one below.</p>
+
+def rating_table(scale):
+    return ", ".join(f"{scale.presets[k].label} {scale.rating(k):.0f}" for k in ("normal", "hard", "strong"))
+
+
+STRENGTH_HELP = f"""
+<p><b>Rating</b> comes from games against the search AI's levels, whose own ratings follow from the difficulty
+scale (Puyo: {rating_table(SCALE)}; Tetris: {rating_table(TSCALE)}). Each new version plays them, and the rating is
+the one that explains its results best. Stronger levels are only tried once it wins at least half of its games
+against the one below. Ratings of a Puyo and a Tetris bot cannot be compared.</p>
 <p><b>Ladder</b> adds up the margins by which each version beat the one before. It shows steady progress
 between versions, but is not comparable between bots.</p>
 <p><b>vs search AI</b> bars show the latest version's win rate against each preset (games in brackets). The
@@ -746,20 +743,16 @@ class BotsPage(QWidget):
         self.mix.setRange(0, 90)
         self.mix_label = QLabel()
         self.mix_label.setMinimumWidth(36)
-        self.play_mode = QComboBox()
+        self.play_mode = ElideCombo(10)
         self.play_mode.addItem("Fast", "fast")
         self.play_mode.addItem("Balanced", "balanced")
         self.play_mode.addItem("Strong", "strong")
-        self.play_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.play_mode.setMinimumContentsLength(10)
-        self.teacher = QComboBox()
+        self.teacher = ElideCombo(10)
         for k in ("strong", "tspin", "tetris", "pc", "fourwide", "aggressive", "defensive", "openers", "max"):
             self.teacher.addItem(TPRESETS[k].label, k)
             self.teacher.setItemData(self.teacher.count() - 1, TPRESETS[k].about, Qt.ToolTipRole)
         self.teacher.setToolTip("Tetris bots: the search AI it copies in its first games and that corrects some\n"
                                 "the facts it decides from. A change takes effect at the next Reset.")
-        self.teacher.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.teacher.setMinimumContentsLength(10)
         self.learn_search.setToolTip("Before practising, copy the moves of recorded search-AI games:\n"
                                      "a sensible starting style.")
         self.learn_user.setToolTip("Learn from games you played (live play and saved replays).\n"
@@ -1194,7 +1187,7 @@ class BotsPage(QWidget):
         sps = prog.get("sps")
         self.t["sps"].set(f"{sps:.1f}" if sps else "-", f"{int(prog.get('steps', meta.get('steps', 0)) or 0):,} steps total")
         cycle = int(prog.get("cycle", 0) or 0)
-        every = int(prog.get("eval_every") or _opt("eval_every", 4))
+        every = int(prog.get("eval_every") or TRAIN_OPTS["eval_every"])
         if stage.startswith("evaluation"):
             sub = "testing now"
         elif stage.startswith("rating games"):
@@ -1204,8 +1197,8 @@ class BotsPage(QWidget):
             sub = f"test in {left} round{'s' if left != 1 else ''}" if every else ""
         self.t["cycle"].set(f"{cycle:,}", sub)
         buf = int(prog.get("buffer", 0) or 0)
-        cap = int(prog.get("buffer_cap") or _opt("buffer", 80_000))
-        self.t["buffer"].set(f"{buf:,}", f"{buf / max(1, cap) * 100:.0f}% of {cap:,} positions")
+        cap = int(prog.get("buffer_cap") or TRAIN_OPTS["buffer"])
+        self.t["buffer"].set(f"{buf:,}", f"{buf / max(1, cap) * 100:.0f}% of {cap:,}")
         age = now - float(prog.get("time", now) or now)
         if running and not paused and age > STALE_SECONDS:
             self.t["beat"].set(fmt_dur(age) + " ago", "no news: may be stuck", theme.WARN)
@@ -1301,6 +1294,7 @@ class BotsPage(QWidget):
             row = self.opp_rows.get(k)
             if row is None:
                 row = self.opp_rows[k] = BarRow()
+                row.setParent(self.opp_grid)       # (shown without a parent it would open as a window)
             v = float(opp[k])
             row.set(opp_label(k), v, f"{v * 100:.0f}%",
                     f"Recent practice score against {opp_label(k)}: {v * 100:.0f}%")
@@ -1426,7 +1420,7 @@ class BotsPage(QWidget):
         feat = int(meta.get("arch", {}).get("feat", 1))
         upgrade = ("\n\nThis bot plans with its own short lookahead. The new network will use search facts "
                    "instead (it sees what exact search finds for every move), which trains to a much "
-                   "stronger level." if feat < 2 else
+                   "stronger level." if feat < 2 else "" if meta.get("game") == "tetris" else
                    "\n\nThe new network also gets survival facts: its search lets incoming garbage fall on the "
                    "boards it looks at, so it sees when waiting gets its chain buried." if feat < 3 else "")
         if QMessageBox.question(self, "Reset bot", "Start over from an untrained network? Its training data and "

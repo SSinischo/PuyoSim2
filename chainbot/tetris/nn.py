@@ -14,8 +14,8 @@ import numpy as np
 from ..ai.base import Agent, Session
 from . import core as tc
 from . import search_core as sc
-from .engine import TMove, legal_moves, held_piece, describe_clear
-from .rules import W, H, T, TS_NONE, TS_MINI, TS_FULL
+from .engine import legal_moves, held_piece, describe_clear
+from .rules import W, TS_MINI, TS_FULL
 from .search import TDecision, weight_vector, move_label, fallback_tdecision, run_beam, PRESETS as TPRESETS
 
 ROWS = 24                 # board rows given to the network
@@ -45,16 +45,6 @@ def fact_preset(key):
     # (TNeuralAgent.follow)
     return replace(p, width=FACT_WIDTH, futures=0, noise=0.0, blunder=0.0, depth=6,
                    weights=dict(p.weights, opener=0.0))
-
-
-def opener_move(o, key=None, rng=None, variety=0.005):
-    """The opening book's move for this field and queue when it is on an opener (or empty): (TMove, opener
-    title), else None. ``key`` and ``variety`` are unused (kept for older callers)."""
-    from . import openbook
-    plan = openbook.Follow("suited", rng=rng).choose(o)
-    if plan is None:
-        return None
-    return plan.moves[0], plan.stage.title
 
 
 MAXC = 80                 # candidates per position (padded); boards are stored as ROWS int16 bit rows

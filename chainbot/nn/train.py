@@ -38,20 +38,18 @@ from ..engine import Match
 from ..rules import Rules, MOVE_X, MOVE_ROT
 from dataclasses import replace
 
-from ..ai.search import SearchAI, Preset, PRESETS, warmup as search_warmup
+from ..ai.levels import fit_rating
+from ..ai.search import SearchAI, Preset, PRESETS, SCALE, warmup as search_warmup
 from ..replay import list_replays, load_replay, replay_samples
 from ..paths import replays_dir
 from .features import Featurizer, S, scal_size
 from .facts import FactSearch, TRAIN_FUTURES, FACT_WIDTH, FACT_DEPTH, fact_weights
-from .model import make_net, pick_device, infer
+from .model import make_net, pick_device, infer, fast_training, even_batch
 from .agent import softmax, stack_children, C_V, MIX2, value_weight, target_value_weight
 from .lookahead import rollout_q
+from .options import DEFAULT_OPTS, HARASSERS
 from .store import BotStore, DEFAULT_SETTINGS
 
-# from Hard up: raised in December 2026 by what the levels gained in matches against their previous versions, so
-# that a bot keeps its rating
-ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1490, "strong": 1630, "aggressive": 1470,
-           "builder": 1580, "max": 1730}
 SEARCH_SCALE = {"beginner": 1.0, "easy": 1.0, "rush": 1.0, "rush3": 1.0}   # others: half budget in training
 
 # Training-only sparring partners that attack early and often with small chains, so the bot learns
@@ -62,7 +60,6 @@ TRAIN_PRESETS = {p.key: p for p in [
     Preset("rush3", "Rush (3-chains)", "Builds a little, then fires 2-3 chains quickly and keeps doing it.",
            lookahead=3, width=12, depth=4, futures=1, think_ms=80, fire_score=900, harass=1.0, crowd=44),
 ]}
-HARASSERS = ("rush", "rush3", "aggressive")
 # Bootstrap teacher and sparring partner of bots with search facts: Strong's judgement on the fact
 # search (depth 6, width 16, 3 futures) with the efficiency term. Won 56% against Strong in 48 paired
 # games at a third of its thinking time; Hard, the default teacher, wins 17%.
@@ -73,34 +70,6 @@ TRAIN_PRESETS["planner"] = replace(PRESETS["strong"], key="planner", label="Plan
 PRESET_WEIGHTS = {"planner": fact_weights}
 SEARCH_SCALE["planner"] = 1.0
 
-DEFAULT_OPTS = dict(
-    parallel=64, games_per_cycle=64, batch=128, reuse=4.0, lr=1e-3, weight_decay=1e-4,
-    # gating: paired games (same pieces, sides swapped) in chunks of eval_games, decided by a
-    # sequential test of "candidate scores sprt_p1" against "equal strength" (error rates
-    # sprt_alpha / sprt_beta). Undecided after eval_max_games: promote if the score >= gate.
-    # gate <= 0 always promotes after one chunk.
-    buffer=200_000, eval_every=4, eval_games=64, eval_max_games=256, gate=0.55,
-    sprt_p1=0.60, sprt_alpha=0.05, sprt_beta=0.10, preset_games=32,
-    # opponents: mirror share, harasser share; the rest is the past versions and search presets,
-    # each picked more often the more it beats the bot (prioritised fictitious self-play)
-    mirror_frac=0.35, harass_frac=0.20,
-    pretrain_epochs=8, pretrain_max_steps=6000, bootstrap_games=600, bootstrap_preset="auto",
-    bootstrap_scale=1.0, max_frames=60 * 60 * 8, device="auto",
-    eps=0.01, tau_early=1.0, tau_late=0.3, early_moves=10, tau_target=1.0,
-    two_ply=True, top_k=3, teacher_frac=0.2, checkpoint_every=2,
-    # deep search for targets: share of learner positions searched, candidates per position, sampled
-    # futures per candidate, moves played out beyond the candidate; policy weight of the others
-    search_frac=0.3, search_width=6, search_futures=2, search_depth=3, cheap_policy_weight=0.3,
-    # feature set 2: sampled futures of the fact search; value targets: lambda-returns (1 = results only)
-    fact_futures=TRAIN_FUTURES, td_lambda=0.95, teacher_until=1300.0, fire_policy_weight=2.0,
-    # bootstrap games of the teacher against a mix of opponents (feature set 2), so its examples
-    # include defending against quick attacks and answering bigger chains
-    bootstrap_mix=(("planner", 0.4), ("strong", 0.15), ("hard", 0.1), ("easy", 0.1), ("rush", 0.1),
-                   ("rush3", 0.1), ("aggressive", 0.05), ("tsearch:hard", 0.06), ("tsearch:strong", 0.04)),
-    # share of self-play games against Tetris search AIs (falling blocks: fast, many small attacks), so the
-    # bot learns the defence against them (setting "tetris_opponents")
-    tetris_frac=0.1,
-)
 
 def fields(ns=S):
     """Columns of a decision sample; ns is the length of the scalar vector of the bot's feature set."""
@@ -215,6 +184,21 @@ def canonical_move(mi, pair):
     if r == 3:
         return 6 + x - 1
     return mi
+
+
+def sprt(scores, o):
+    """Sequential probability ratio test, H1 "the candidate scores sprt_p1" against H0 "equal strength", with
+    the error rates sprt_alpha / sprt_beta of the options ``o``. Returns True (accept H1), False (accept H0) or
+    None (keep playing)."""
+    p0, p1 = 0.5, float(o["sprt_p1"])
+    a, b = float(o["sprt_alpha"]), float(o["sprt_beta"])
+    s = np.asarray(scores, dtype=np.float64)
+    llr = float(np.sum(s * np.log(p1 / p0) + (1.0 - s) * np.log((1.0 - p1) / (1.0 - p0))))
+    if llr >= np.log((1.0 - b) / a):
+        return True
+    if llr <= np.log(b / (1.0 - a)):
+        return False
+    return None
 
 
 class Stop(Exception):
@@ -450,8 +434,11 @@ class Trainer:
         return {name: np.concatenate([p[name] for p in parts]) for name, _, _ in FIELDS}
 
     def train_steps(self, n, sources_fn):
+        with fast_training(self.net, self.device) as precision:
+            self._train_steps(n, sources_fn, precision)
+
+    def _train_steps(self, n, sources_fn, precision):
         net, dev = self.net, self.device
-        net.train()
         lp_sum = lv_sum = 0.0
         t0 = time.time()
         # health measures stay on the device until the end (no extra sync per step)
@@ -488,7 +475,10 @@ class Trainer:
             chosen = torch.from_numpy(bt["chosen"].astype(np.int64)).to(dev)
             dit = torch.from_numpy(di).to(dev)
             mit = torch.from_numpy(mi).to(dev)
-            logits, value, pref = net(board, opp, pairs, scal)
+            fill = torch.from_numpy(even_batch(n_all)).to(dev)
+            with precision():
+                out = net(board[fill], opp[fill], pairs[fill], scal[fill])
+            logits, value, pref = (t[:n_all].float() for t in out)
             # main policy: softmax over the preference of each resulting position
             P = torch.full((B, 22), -1e9, device=dev, dtype=pref.dtype)
             P[dit, mit] = pref[:K]
@@ -515,7 +505,6 @@ class Trainer:
             lp_sum += loss_pref.item()
             lv_sum += loss_v.item()
             self.c["steps"] += 1
-        net.eval()
         if n:
             self.last["loss_p"] = lp_sum / n
             self.last["loss_v"] = lv_sum / n
@@ -920,19 +909,6 @@ class Trainer:
             out.append(1.0 if r["winner"] == mi else (0.5 if r["winner"] == -1 else 0.0))
         return out
 
-    def sprt(self, scores):
-        """Sequential probability ratio test, H1 "the candidate scores sprt_p1" against H0 "equal
-        strength". Returns True (accept H1), False (accept H0) or None (keep playing)."""
-        p0, p1 = 0.5, float(self.o["sprt_p1"])
-        a, b = float(self.o["sprt_alpha"]), float(self.o["sprt_beta"])
-        s = np.asarray(scores, dtype=np.float64)
-        llr = float(np.sum(s * np.log(p1 / p0) + (1.0 - s) * np.log((1.0 - p1) / (1.0 - p0))))
-        if llr >= np.log((1.0 - b) / a):
-            return True
-        if llr <= np.log(b / (1.0 - a)):
-            return False
-        return None
-
     def evaluate(self, force_presets=False):
         """Gate the candidate against the current best; promote it only if it is clearly stronger.
 
@@ -956,7 +932,7 @@ class Trainer:
                                   label=f"evaluation vs current best, {len(scores)} played, next")
             scores += self._match_scores(res, cand)
             if gate > 0:
-                verdict = self.sprt(scores)
+                verdict = sprt(scores, self.o)
                 if verdict is not None:
                     break
         wr = float(np.mean(scores)) if scores else 0.0
@@ -1007,13 +983,7 @@ class Trainer:
             nxt = {"normal": "hard", "hard": "strong"}.get(key)
             if nxt and w / max(1, len(res)) >= 0.5 and nxt not in keys:
                 keys.append(nxt)
-        num = den = 0.0
-        for key, r in out.items():
-            s = float(np.clip(r["w"] / max(1, r["n"]), 0.03, 0.97))
-            wt = s * (1 - s)
-            num += wt * (ANCHORS[key] + 400.0 * np.log10(s / (1 - s)))
-            den += wt
-        return out, max(1.0, num / den) if den else 0.0
+        return out, fit_rating(out, {k: SCALE.rating(k) for k in out})
 
     def log_metric(self):
         row = dict(t=time.time(), games=self.c["games"], steps=self.c["steps"], cycle=self.c["cycle"],

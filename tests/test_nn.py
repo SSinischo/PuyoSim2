@@ -17,6 +17,7 @@ from chainbot.replay import Recorder, load_replay, replay_samples, list_replays 
 from chainbot.paths import replays_dir  # noqa: E402
 from test_ai import positions  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("one_torch_thread")
 TINY = dict(channels=16, blocks=2, feat=1)          # feature set 1: the network's own lookahead
 TINY2 = dict(channels=16, blocks=2, feat=2)         # feature set 2: search facts
 FAST = dict(parallel=8, games_per_cycle=8, batch=16, eval_every=1, eval_games=6, preset_games=2,
@@ -161,12 +162,12 @@ def test_deep_search_values_and_targets(tmp_path):
 
 def test_sequential_gate_and_opponent_priorities():
     from types import SimpleNamespace
-    from chainbot.nn.train import DEFAULT_OPTS, TRAIN_PRESETS, HARASSERS
-    fake = SimpleNamespace(o=DEFAULT_OPTS)
-    assert Trainer.sprt(fake, [0.5] * 20) is None                  # undecided
-    assert Trainer.sprt(fake, [1.0, 1.0, 0.0] * 40) is True        # 67%: clearly better
-    assert Trainer.sprt(fake, [1.0, 0.0] * 60) is False            # 50%: not better
-    assert Trainer.sprt(fake, [1.0, 1.0, 1.0, 0.0, 0.0] * 4) is None   # 60% over 20 games: not yet sure
+    from chainbot.nn.train import DEFAULT_OPTS, TRAIN_PRESETS, HARASSERS, sprt
+    from chainbot.tetris.train import DEFAULT_OPTS as TETRIS_OPTS
+    assert sprt([0.5] * 20, TETRIS_OPTS) is None                  # undecided
+    assert sprt([1.0, 1.0, 0.0] * 40, DEFAULT_OPTS) is True        # 67%: clearly better
+    assert sprt([1.0, 0.0] * 60, DEFAULT_OPTS) is False            # 50%: not better
+    assert sprt([1.0, 1.0, 1.0, 0.0, 0.0] * 4, DEFAULT_OPTS) is None   # 60% over 20 games: not yet sure
     # opponents the bot loses to are sampled more
     tr = SimpleNamespace(opp_stats={"easy": 0.95, "rush": 0.2})
     assert Trainer._opp_weight(tr, "rush") > 5 * Trainer._opp_weight(tr, "easy")

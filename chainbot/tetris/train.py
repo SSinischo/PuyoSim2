@@ -8,7 +8,8 @@ them, the placement made and the game result. Pipeline (each stage optional and 
   2. self-play  - against itself, earlier versions, Tetris search AIs and Puyo AIs. Targets: the bot's
                   own choice sharpened by its win estimates, with the teacher's move on a share of the
                   positions; values learn from game results
-  3. gating     - a candidate becomes a new version only if it beats the current one
+  3. gating     - a candidate becomes a new version only if it beats the current one: the same sequential
+                  test on paired games as for the Puyo bots
 It writes progress.json / metrics.jsonl in the same shape as the Puyo trainer, so the Bots page shows
 it the same way.
 """
@@ -30,28 +31,20 @@ import torch.nn.functional as F
 from ..engine import Match
 from ..rules import Rules
 from ..nn.store import BotStore, DEFAULT_SETTINGS
-from ..nn.model import pick_device
+from ..nn.model import pick_device, fast_training, even_batch
+from ..nn.train import sprt
+from ..nn.options import TETRIS_OPTS as DEFAULT_OPTS, TETRIS_DEFAULTS
+from ..ai.levels import fit_rating
 from ..ai.search import SearchAI
 from . import nn as tnn
-from .engine import TMove
-from .search import TetrisSearchAI, PRESETS as TPRESETS
+from .search import TetrisSearchAI, PRESETS as TPRESETS, SCALE
 
-# Hard and Strong: raised in December 2026 by what they gained in matches against their previous versions, so
-# that a bot keeps its rating
-ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1490, "strong": 1630}
-TETRIS_DEFAULTS = dict(teacher="strong", pvt_share=0.25, openers=False)   # openers: see nn.opener_move
-
-DEFAULT_OPTS = dict(
-    games_per_cycle=32, bootstrap_games=320, batch=64, lr=1e-3, weight_decay=1e-4, buffer=60_000,
-    pretrain_epochs=6, pretrain_max_steps=5000, reuse=3.0, eval_every=3, eval_games=48, gate=0.55,
-    preset_games=24, mirror_frac=0.35, teacher_frac=0.25, tau_play=0.6, tau_target=0.5, device="auto",
-    max_frames=60 * 60 * 6,
-)
 # opponents of the teacher in the imitation games: (spec, share)
 BOOT_MIX = (("tsearch:strong", 0.25), ("tsearch:hard", 0.15), ("tsearch:normal", 0.1), ("tsearch:aggressive", 0.1),
             ("tsearch:tspin", 0.05), ("search:strong", 0.2), ("search:aggressive", 0.1), ("search:hard", 0.05))
 PUYO_OPPS = ("search:strong", "search:hard", "search:aggressive", "search:normal")
 TETRIS_OPPS = ("tsearch:hard", "tsearch:strong", "tsearch:normal", "tsearch:aggressive")
+
 
 def fields(vec):
     return (("rows", np.int16, (tnn.MAXC, tnn.ROWS)), ("vec", np.float16, (tnn.MAXC, vec)),
@@ -94,15 +87,20 @@ class Buffer:
         os.replace(tmp, path)
 
     def load(self, path: Path):
+        """Add the samples saved in a file (nothing if it is missing or of another feature set)."""
         try:
-            with np.load(path) as d:
-                n = len(d["z"])
-                if d["vec"].shape[-1] != self.a["vec"].shape[-1]:
-                    return                    # saved for another feature set
-                rows = [{k: d[k][i] for k, _, _ in self.fields} for i in range(n)]
-            self.add(rows)
+            with np.load(path) as d:          # every d[k] unpacks the whole array: read each one once
+                cols = {k: d[k] for k, _, _ in self.fields}
         except Exception:
-            pass
+            return
+        n = min(len(cols["z"]), self.cap)
+        if any(cols[k].shape[1:] != shp for k, _, shp in self.fields):
+            return
+        idx = (self.pos + np.arange(n)) % self.cap
+        for k, _, _ in self.fields:
+            self.a[k][idx] = cols[k][-n:] if n else cols[k][:0]
+        self.pos = int((self.pos + n) % self.cap)
+        self.n = min(self.cap, self.n + n)
 
 
 def _sample(c, pi, chosen, wp=1.0):
@@ -145,6 +143,7 @@ class TTrainer:
         self.buf = Buffer(self.o["buffer"], self.vec)
         self.expert = Buffer(self.o["buffer"], self.vec)
         self.user = Buffer(20_000, self.vec)
+        self.user_files = set()          # replays already read
         self.c = dict(games=int(self.meta.get("games", 0)), steps=int(self.meta.get("steps", 0)), cycle=0,
                       run_games=0, budget=int(self.set["budget_games"]), pretrained_on=0)
         self.last = dict(loss_p=0.0, loss_v=0.0, eval_wr=None, eval_n=0, sp_win=None, harass_win=None, chain=0.0,
@@ -253,7 +252,6 @@ class TTrainer:
         m.max_frames = self.o["max_frames"]
         samples = {i: [] for i in learners}
         teacher = None
-        tkey = self.set.get("teacher", "strong")
         while True:
             i = m.advance()
             if i is None:
@@ -316,13 +314,16 @@ class TTrainer:
         """n optimiser steps on batches mixed from (buffer, share) sources."""
         if n <= 0:
             return
-        self.net.train()
+        with fast_training(self.net, self.device) as precision:
+            self._train_steps(int(n), sources, precision)
+
+    def _train_steps(self, n, sources, precision):
         bs = int(self.o["batch"])
         t0 = time.time()
         lp_sum = lv_sum = ent_sum = gn_sum = 0.0
         acc_n = acc_ok = 0
         steps = 0
-        for _ in range(int(n)):
+        for _ in range(n):
             parts = []
             for buf, share in sources:
                 k = int(round(bs * share))
@@ -332,12 +333,19 @@ class TTrainer:
                 break
             b = {key: np.concatenate([p[key] for p in parts]) for key in parts[0]}
             B = len(b["z"])
-            rows = torch.from_numpy(b["rows"].reshape(B * tnn.MAXC, tnn.ROWS)).to(self.device)
-            vec = torch.from_numpy(b["vec"].reshape(B * tnn.MAXC, self.vec).astype(np.float32)).to(self.device)
+            # only the legal placements go through the network: the padding (about 40% of the slots) would cost
+            # time and mix empty boards, which are never seen in play, into the batch norm statistics
+            di, ci = np.nonzero(b["mask"])
+            n_legal = len(di)
+            at = (torch.from_numpy(di).to(self.device), torch.from_numpy(ci).to(self.device))
+            fill = even_batch(n_legal)
+            rows = torch.from_numpy(b["rows"][di[fill], ci[fill]]).to(self.device)
+            vec = torch.from_numpy(b["vec"][di[fill], ci[fill]].astype(np.float32)).to(self.device)
             mask = torch.from_numpy(b["mask"]).to(self.device)
-            v, pf = self.net(rows, vec)
-            v = v.view(B, tnn.MAXC)
-            logits = pf.view(B, tnn.MAXC).masked_fill(~mask, -1e9)
+            with precision():
+                v1, pf1 = self.net(rows, vec)
+            v = torch.zeros((B, tnn.MAXC), device=self.device).index_put(at, v1[:n_legal].float())
+            logits = torch.full((B, tnn.MAXC), -1e9, device=self.device).index_put(at, pf1[:n_legal].float())
             pi = torch.from_numpy(b["pi"]).to(self.device)
             logp = F.log_softmax(logits, dim=1)
             wp = torch.from_numpy(b["wp"]).to(self.device)
@@ -366,7 +374,6 @@ class TTrainer:
             self.c["steps"] += 1
             if steps % 50 == 0:
                 self.check()
-        self.net.eval()
         if steps:
             self.last.update(loss_p=lp_sum / steps, loss_v=lv_sum / steps, entropy=ent_sum / steps,
                              grad_norm=gn_sum / steps, value_acc=acc_ok / max(1, acc_n),
@@ -374,34 +381,44 @@ class TTrainer:
 
     # ------------------------------------------------------------------ stages
     def load_user_data(self):
+        """Read the user's games from saved replays (new files are picked up on every call). As for the Puyo bots,
+        the human's moves are examples to copy and are judged by the result; in games this bot played against the
+        human its own moves are judged by the result only."""
         from ..replay import list_replays, load_replay, tetris_samples
         from ..paths import replays_dir
-        rows = []
-        for path in list_replays(replays_dir(self.base))[:400]:
+
+        def row(item):
+            (o, mv, z, _), copy_it = item
+            c = tnn.candidates(o, feat=self.feat, fact_key=self.fact_key)
+            k = _index_of(c, mv) if c is not None else -1
+            if k < 0:
+                return None
+            pi = np.zeros(len(c.moves), np.float32)
+            pi[k] = 1.0
+            r = _sample(c, pi, k, wp=1.0 if copy_it else 0.0)
+            r["z"] = 0.0 if z is None else float(z)
+            r["wv"] = 0.0 if z is None else 0.5
+            return r
+
+        items = []
+        for path in reversed(list_replays(replays_dir(self.base))[:400]):        # oldest first, as they were played
+            if path.name in self.user_files:
+                continue
+            self.user_files.add(path.name)
             try:
                 d = load_replay(path)
             except Exception:
                 continue
-            for o, mv, z, mn in tetris_samples(d, kinds=("human",)):
-                c = tnn.candidates(o, feat=self.feat, fact_key=self.fact_key)
-                if c is None:
-                    continue
-                k = _index_of(c, mv)
-                if k < 0:
-                    continue
-                pi = np.zeros(len(c.moves), np.float32)
-                pi[k] = 1.0
-                r = _sample(c, pi, k)
-                r["z"] = 0.0 if z is None else float(z)
-                r["wv"] = 0.0 if z is None else 0.5
-                rows.append(r)
-        self.user.add(rows)
+            items += [(it, True) for it in tetris_samples(d, kinds=("human",))]
+            if any(p.get("kind") == "human" for p in d.get("players", [])):
+                items += [(it, False) for it in tetris_samples(d, kinds=("neural",), bot_id=self.bot_id)
+                          if it[2] is not None]
+        self.user.add([r for r in self.pool.map(row, items[-self.user.cap:]) if r is not None])
 
     def bootstrap(self):
         n = int(self.o["bootstrap_games"])
         if self.expert.n >= n * 40:
             return
-        tkey = self.set.get("teacher", "strong")
         specs, shares = zip(*BOOT_MIX)
         shares = np.array(shares) / sum(shares)
         done = 0
@@ -427,9 +444,9 @@ class TTrainer:
         self.expert.save(self.dir / "expert.npz", last=self.expert.n)
 
     def pretrain(self):
-        if self.c["pretrained_on"] >= self.expert.n + self.user.n or (self.expert.n + self.user.n) == 0:
-            return
         total = self.expert.n + self.user.n
+        if total <= self.c["pretrained_on"] * 1.2:           # nothing, or too little that is new
+            return
         steps = min(int(self.o["pretrain_max_steps"]), int(self.o["pretrain_epochs"] * total / self.o["batch"]))
         share_u = 0.0
         if self.user.n and self.set.get("learn_user", True):
@@ -490,24 +507,38 @@ class TTrainer:
                          gps=n / max(1e-6, time.time() - t0))
 
     def evaluate(self, force_rating=False):
-        n = int(self.o["eval_games"])
-        n += n % 2
-        scores = []
+        """Gate the candidate against the current best: paired games (same pieces, sides swapped) in chunks of
+        eval_games until the sequential test decides. A fixed 55% of 48 games let an equal network through about
+        one time in four."""
+        chunk = max(2, int(self.o["eval_games"]))
+        chunk += chunk % 2
+        gate = float(self.o["gate"])
+        cap = chunk if gate <= 0 else max(chunk, int(self.o["eval_max_games"]))
 
-        def one(g):
+        def one(job):
+            g, seed = job
             a, b = (self._bot(self.net, 0.0), "tetris"), (self._bot(self.best_net, 0.0), "tetris")
             players = [a, b] if g % 2 == 0 else [b, a]
-            _, w, _, _ = self.play_game(players, [], seed=7000 + g // 2)
+            _, w, _, _ = self.play_game(players, [], seed=seed)
             me = 0 if g % 2 == 0 else 1
             return 1.0 if w == me else (0.5 if w == -1 else 0.0)
 
-        self.stage = f"evaluation vs current best ({n} games)"
-        self.progress()
-        scores = list(self.pool.map(one, range(n)))
+        scores = []
+        verdict = None
+        while len(scores) < cap and verdict is None:
+            self.stage = f"evaluation vs current best ({len(scores)} games played, up to {cap})"
+            self.progress()
+            self.check()
+            seeds = self.rng.integers(1, 1 << 30, size=chunk // 2)
+            scores += list(self.pool.map(one, [(g, int(seeds[g // 2])) for g in range(chunk)]))
+            if gate > 0:
+                verdict = sprt(scores, self.o)
+        n = len(scores)
         wr = float(np.mean(scores))
         self.last["eval_wr"] = wr
         self.last["eval_n"] = n
-        promoted = wr >= float(self.o["gate"]) or self.meta["best"] <= 1 and wr >= 0.5
+        promoted = verdict if verdict is not None else wr >= gate
+        promoted = promoted or (self.meta["best"] <= 1 and wr >= 0.5)       # anything beats an untrained network
         if promoted or force_rating:
             presets, rating = self.rate_vs_presets()
         if promoted:
@@ -554,13 +585,7 @@ class TTrainer:
                 out["t:strong"] = dict(w=float(sum(res2)), n=len(res2))
             if np.mean(res) < 0.25:
                 break
-        num = den = 0.0
-        for k, r in out.items():
-            s = float(np.clip(r["w"] / max(1, r["n"]), 0.03, 0.97))
-            wt = s * (1 - s)
-            num += wt * (ANCHORS[k[2:]] + 400.0 * np.log10(s / (1 - s)))
-            den += wt
-        return out, max(1.0, num / den) if den else 0.0
+        return out, fit_rating(out, {k: SCALE.rating(k[2:]) for k in out})
 
     def log_metric(self):
         row = dict(t=time.time(), games=self.c["games"], steps=self.c["steps"], cycle=self.c["cycle"],
@@ -579,6 +604,8 @@ class TTrainer:
                 self.load_user_data()
             if self.set.get("learn_search", True):
                 self.bootstrap()
+            else:
+                self.expert.n = self.expert.pos = 0
             self.pretrain()
             if self.meta["best"] <= 1 and (self.expert.n or self.user.n):
                 # the imitation network becomes version 2 once it beats the untrained one
@@ -588,6 +615,8 @@ class TTrainer:
                     self.c["cycle"] += 1
                     self.stage = f"self-play round {self.c['cycle']}"
                     self.progress()
+                    if self.set.get("learn_user", True):
+                        self.load_user_data()          # pick up games played while training
                     self.selfplay_cycle()
                     steps = int(self.o["reuse"] * self.o["games_per_cycle"] * 150 / self.o["batch"])
                     self.stage = f"learning from self-play, round {self.c['cycle']}"
@@ -601,6 +630,8 @@ class TTrainer:
                     self.log_metric()
                     if self.c["cycle"] % 2 == 0:
                         self.checkpoint(with_buffer=True)
+                if self.c["cycle"] % int(self.o["eval_every"]):
+                    self.evaluate()                    # the last rounds of the run count too
             self.checkpoint(with_buffer=True)
             self.stage = "finished"
             self.log_metric()
@@ -609,7 +640,7 @@ class TTrainer:
             self.checkpoint(with_buffer=True)
             self.stage = "stopped"
             self.progress("stopped")
-        except Exception as e:
+        except Exception:
             self.progress("error", error=traceback.format_exc())
             raise
         finally:
