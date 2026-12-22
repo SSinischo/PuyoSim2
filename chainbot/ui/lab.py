@@ -11,20 +11,25 @@ Provides full parity with the web/mobile Labs:
 from __future__ import annotations
 
 import time
-import numpy as np
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF
-from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient
+from PySide6.QtGui import QKeySequence, QPainter, QColor, QPen, QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QFormLayout, QPushButton, QComboBox,
+    QWidget, QHBoxLayout, QVBoxLayout, QFormLayout, QPushButton, QComboBox,
     QSpinBox, QCheckBox, QLabel, QScrollArea, QDialog, QDialogButtonBox, QTextBrowser,
-    QSizePolicy, QFrame, QMessageBox,
+    QSizePolicy, QFrame,
 )
 
-from ..engine import PH_FALL, PH_POP, DX, DY
+from ..engine import Match, PH_FALL, PH_POP, DX
 from ..rules import MOVE_X, MOVE_ROT
 from ..ai.search import SearchAI, PRESETS as PUYO_PRESETS
+from ..session import HumanInput
+from ..settings import DEFAULTS, PLAY_ACTIONS
 from ..tetris import core as tc, openbook
-from ..tetris.rules import W as TW, H as TH, VIS as TVIS, PIECE_NAMES, CELLS
+from ..tetris.rules import W as TW, VIS as TVIS, PIECE_NAMES, CELLS, TetrisTiming
 from ..tetris.search import TetrisSearchAI, PRESETS as TPRESETS
 from ..tetris.engine import PH_CLEAR
 from ..lab.highscores import (
@@ -41,6 +46,7 @@ from ..lab.puyo_lab import (
 from ..lab.tetris_lab import TetrisLabGame, TetrisLabSettings
 from . import theme
 from .board import font, with_alpha, mix_color
+from .controls import build_keymap, display_name
 from .tboard import TFieldPainter, piece_preview
 from .widgets import Section
 
@@ -139,16 +145,227 @@ def _show_summary_dialog(
     dlg.exec()
 
 
-# ============================================================================= PUYO LAB CANVAS & PAGE
-class PuyoLabCanvas(QWidget):
-    """Variable-size Puyo Lab field + next queue painter with keyboard and mouse-edit input."""
+FRAME_MS = 1000.0 / 60.0
+# keys for what only the labs can do; a key bound in the Controls window keeps the action it has there
+LAB_KEYS = {int(Qt.Key_E): "edit", int(Qt.Key_Y): "redo", int(Qt.Key_B): "bot", int(Qt.Key_O): "opener"}
 
-    def __init__(self, page: "PuyoLabPage"):
+
+class LabCanvas(QWidget):
+    """The board of a lab; its keys go to the page."""
+
+    def __init__(self, page, min_width):
         super().__init__()
         self.page = page
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumSize(460, 520)
+        self.setMinimumSize(min_width, 520)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def keyPressEvent(self, e):
+        if not e.isAutoRepeat() and self.page.on_key(e.key(), True):
+            return
+        super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e):
+        if not e.isAutoRepeat():
+            self.page.on_key(e.key(), False)
+
+    def focusNextPrevChild(self, nxt):
+        return False            # Tab is a game key (Controls)
+
+    def focusOutEvent(self, e):
+        self.page.keys.reset()
+        super().focusOutEvent(e)
+
+
+class LabPage(QWidget):
+    """What the two labs share: a clock in real time, the user's own keys with auto-repeat, hints worked out in the
+    background, and challenges that are set up without touching the game being played. A lab adds its panels, its
+    canvas and _piece_in_play, _hint_task, _play_hint, _moves and _refresh_after_move."""
+
+    def __init__(self, main_win, store: HighScoreStore, game):
+        super().__init__()
+        self.main_win = main_win
+        self.store = store
+        self.game = game
+        self.game.on_challenge_end = lambda st: QTimer.singleShot(0, lambda: self._on_challenge_end(st))
+        self.ch_setup = replace(game.s.challenge)      # as chosen in the list; the game gets it on Start
+        self.keys = HumanInput()
+        self._down_pressed = False
+        self.reload_controls()
+        self.current_hint = None
+        self._hint_ai = None
+        self._hint_for = None                          # the piece the hint was last worked out for
+        self._hint_job = None
+        self._hint_pool = ThreadPoolExecutor(1)
+        self._last_t = time.perf_counter()
+        self._behind_ms = 0.0                          # time the game still has to catch up with
+
+    def _start_clock(self):
+        self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.setInterval(16)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start()
+
+    # ------------------------------------------------------------------ keys
+    def _key_repeat(self, settings) -> tuple:
+        return (settings["das_delay"], settings["das_repeat"])
+
+    def reload_controls(self):
+        """Take over the key bindings and the key repeat of the Controls and Settings windows."""
+        s = self.main_win.settings if self.main_win is not None else None
+        self.keymap = build_keymap(s.d.get("controls") if s is not None else None)
+        self.keys = HumanInput(*self._key_repeat(s if s is not None else DEFAULTS))
+
+    def keys_help(self) -> str:
+        def key(action):
+            return " or ".join(display_name(n) for n in names.get(action, ())) or "-"
+        names = {}
+        for code, action in list(self.keymap.items()) + [(k, a) for k, a in LAB_KEYS.items() if k not in self.keymap]:
+            names.setdefault(action, []).append(QKeySequence(code).toString(QKeySequence.PortableText))
+        rows = "".join(f"<tr><td><b>{key(a)}</b></td><td>{label}</td></tr>" for a, label in self.KEY_HELP)
+        return ("<p>The keys are the ones of the Play page (<b>Controls</b> changes them), plus a few for the lab:</p>"
+                f"<table cellpadding='3'>{rows}</table>")
+
+    def _key_actions(self) -> dict:
+        g = self.game
+        return dict(
+            pause=lambda: self.set_mode("paused" if g.s.mode == "live" else "live"),
+            edit=lambda: self.set_mode("paused" if g.s.mode == "edit" else "edit"),
+            undo=lambda: (g.undo(), self.refresh_all()), redo=lambda: (g.redo(), self.refresh_all()),
+            new_game=self.new_game, bot=self.play_bot_move, hint=self.play_bot_move,
+            toggle_hints=self.chk_hints.toggle,
+            help=lambda: self.main_win.show_help() if self.main_win is not None else None)
+
+    def on_key(self, key: int, down: bool) -> bool:
+        action = self.keymap.get(int(key)) or LAB_KEYS.get(int(key))
+        if action in PLAY_ACTIONS:
+            if down:
+                self.keys.press(action)
+                self._down_pressed = self._down_pressed or action == "down"
+            else:
+                self.keys.release(action)
+            return True
+        do = self._key_actions().get(action)
+        if do is None:
+            return False
+        if down:
+            do()
+            self.canvas.update()
+        return True
+
+    def _feed_keys(self, inp, in_play: bool):
+        """The keys of one frame. Paused, "down" counts once per press (it moves or drops the piece at once)."""
+        if in_play:
+            self.keys.apply(inp)
+            if self.game.s.mode != "live" and not self.game.is_challenge:
+                inp.down = self._down_pressed
+        else:                                           # between two pieces only a rotation is kept for the next one
+            self.keys.queue = [a for a in self.keys.queue if a in ("cw", "ccw")]
+        self._down_pressed = False
+
+    # ------------------------------------------------------------------ clock
+    def _tick(self):
+        now = time.perf_counter()
+        dt, self._last_t = (now - self._last_t) * 1000.0, now
+        if self.isVisible():
+            self.advance(dt)
+
+    def advance(self, ms: float):
+        """Let the game run for this long, in whole frames (a long stall is not made up for)."""
+        self._behind_ms = min(self._behind_ms + ms, 100.0)
+        moves = self._moves()
+        while self._behind_ms >= FRAME_MS:
+            self._behind_ms -= FRAME_MS
+            self._feed_keys(*self._inputs())
+            self.game.update(FRAME_MS)
+        if self._moves() != moves:
+            self._refresh_after_move()
+        elif self.game.ch.active:
+            self._update_ch_hud()
+        if self._piece_in_play() != self._hint_for:     # the next piece only comes once the last one has settled
+            self._compute_hint()
+        self._take_hint()
+        self.canvas.update()
+
+    # ------------------------------------------------------------------ hints
+    def _compute_hint(self):
+        """Start working out the hint for the piece in play (Strong takes 0.15 s: too long for the drawing thread)."""
+        self._hint_for = self._piece_in_play()
+        self.current_hint = None
+        self._ask_hint(self.chk_hints.isChecked())
+
+    def _ask_hint(self, wanted=True):
+        if self._hint_job is not None:
+            self._hint_job.cancel()
+        task = self._hint_task() if wanted else None
+        self._hint_job = self._hint_pool.submit(task) if task is not None else None
+
+    def _take_hint(self, wait=False):
+        job = self._hint_job
+        if job is None or not (wait or job.done()):
+            return
+        self._hint_job = None
+        try:
+            self.current_hint = job.result()
+        except Exception:
+            traceback.print_exc()                       # no hint for this piece, but the reason must not be lost
+
+    def play_bot_move(self):
+        if self.current_hint is None:
+            if self._hint_job is None:
+                self._ask_hint()
+            self._take_hint(wait=True)
+        if self.current_hint is not None and self._hint_task() is not None:
+            mv, self.current_hint = self.current_hint, None
+            self._play_hint(mv)
+            self.refresh_all()
+
+    # ------------------------------------------------------------------ games and challenges
+    def set_mode(self, m: str):
+        self.game.set_mode(m)
+        self.refresh_all()
+        self.canvas.setFocus()
+
+    def new_game(self):
+        self.game.new_game()
+        self.keys.reset()
+        self._compute_hint()
+        self.refresh_all()
+        self.canvas.setFocus()
+
+    def _start_challenge(self):
+        self._sync_ch_params()
+        if self.ch_setup.id != "free":
+            self.game.s.challenge = replace(self.ch_setup)
+            self.new_game()
+
+    def _exit_challenge(self):
+        self.cb_ch.setCurrentIndex(0)
+        self.game.s.challenge.id = "free"
+        self.new_game()
+
+    def _challenge_running(self) -> bool:
+        return self.game.ch.active and not self.game.ch.finished
+
+    def _shown_challenge(self):
+        """The challenge whose high scores are shown: the one being played, else the one chosen in the list."""
+        return self.game.s.challenge if self.game.is_challenge else self.ch_setup
+
+    @staticmethod
+    def _set_form_row_visible(form: QFormLayout, widget: QWidget, visible: bool):
+        widget.setVisible(visible)
+        lab = form.labelForField(widget)
+        if lab is not None:
+            lab.setVisible(visible)
+
+
+# ============================================================================= PUYO LAB CANVAS & PAGE
+class PuyoLabCanvas(LabCanvas):
+    """Variable-size Puyo Lab field + next queue painter with keyboard and mouse-edit input."""
+
+    def __init__(self, page: "PuyoLabPage"):
+        super().__init__(page, 460)
         self._geo = (0.0, 0.0, 20.0, 6, 12)  # x0, y0, cell, cols, vis
         self._painting = False
         self._erase_stroke = False
@@ -190,15 +407,6 @@ class PuyoLabCanvas(QWidget):
 
     def mouseReleaseEvent(self, e):
         self._painting = False
-
-    def keyPressEvent(self, e):
-        if not e.isAutoRepeat() and self.page.on_key(e.key(), True):
-            return
-        super().keyPressEvent(e)
-
-    def keyReleaseEvent(self, e):
-        if not e.isAutoRepeat():
-            self.page.on_key(e.key(), False)
 
     def _draw_blob(self, p: QPainter, cx: float, cy: float, c: float, colour: int, alpha: float = 1.0, glow: float = 0.0):
         rx, ry = c * 0.44, c * 0.43
@@ -368,17 +576,15 @@ class PuyoLabCanvas(QWidget):
         p.end()
 
 
-class PuyoLabPage(QWidget):
+class PuyoLabPage(LabPage):
+    KEY_HELP = (("left", "move left"), ("right", "move right"), ("cw", "rotate right"), ("ccw", "rotate left"),
+                ("down", "soft drop; paused: drop and lock"), ("hard", "drop and lock"), ("pause", "live / paused"),
+                ("undo", "undo"), ("redo", "redo"), ("edit", "board editor"), ("new_game", "new game"),
+                ("bot", "the AI plays this pair"), ("toggle_hints", "hint on / off"),
+                ("step", "next link of a chain that is being stepped"))
+
     def __init__(self, main_win, store: HighScoreStore):
-        super().__init__()
-        self.main_win = main_win
-        self.store = store
-        self.game = PuyoLabGame(PuyoLabSettings(), store)
-        self.game.on_challenge_end = self._on_challenge_end
-        self.current_hint: int | None = None
-        self._hint_ai: SearchAI | None = None
-        self._hint_for = None                  # the pair the hint was last worked out for
-        self._last_t = time.perf_counter()
+        super().__init__(main_win, store, PuyoLabGame(PuyoLabSettings(), store))
 
         root = QHBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
@@ -397,7 +603,7 @@ class PuyoLabPage(QWidget):
         sl.setSpacing(10)
 
         # Mode & actions
-        g_mode = Section("Puyo Lab Mode")
+        g_mode = Section("Puyo Lab Mode", self.keys_help(), "The keys of the lab")
         ml = QVBoxLayout(g_mode)
         r_m = QHBoxLayout()
         self.btn_modes: dict[str, QPushButton] = {}
@@ -449,7 +655,7 @@ class PuyoLabPage(QWidget):
         sl.addWidget(self.g_edit)
 
         # Board size (Tiny Puyo & Custom)
-        g_size = Section("Board Size (Tiny Puyo & Custom)")
+        self.g_rules = g_size = Section("Board Size (Tiny Puyo & Custom)")
         sf = QFormLayout(g_size)
         self.cb_preset = QComboBox()
         self.cb_preset.setFocusPolicy(Qt.NoFocus)
@@ -576,10 +782,7 @@ class PuyoLabPage(QWidget):
         self._on_ch_selected()
         self.refresh_all()
 
-        self.timer = QTimer(self)
-        self.timer.setInterval(16)
-        self.timer.timeout.connect(self._tick)
-        self.timer.start()
+        self._start_clock()
 
     def _rebuild_palette(self):
         while self.palette_row.count():
@@ -644,8 +847,8 @@ class PuyoLabPage(QWidget):
 
     def _on_ch_selected(self):
         cid = self.cb_ch.currentData()
-        self.game.s.challenge.id = cid
-        meta = puyo_challenge_meta(self.game.s.challenge)
+        self.ch_setup.id = cid
+        meta = puyo_challenge_meta(self.ch_setup)
         self.lbl_ch_desc.setText(meta.description)
         self._set_form_row_visible(self.ch_form, self.sp_ch_time, cid in ("score_rush", "chain_crucible", "fever_frenzy"))
         self._set_form_row_visible(self.ch_form, self.sp_ch_blobs, cid == "pop_blitz")
@@ -656,15 +859,8 @@ class PuyoLabPage(QWidget):
         self.b_start_ch.setEnabled(cid != "free")
         self.refresh_info()
 
-    @staticmethod
-    def _set_form_row_visible(form: QFormLayout, widget: QWidget, visible: bool):
-        widget.setVisible(visible)
-        lab = form.labelForField(widget)
-        if lab is not None:
-            lab.setVisible(visible)
-
     def _sync_ch_params(self):
-        c = self.game.s.challenge
+        c = self.ch_setup
         c.time_limit = self.sp_ch_time.value()
         c.target_blobs = self.sp_ch_blobs.value()
         c.ladder_style = self.cb_ch_lstyle.currentData()
@@ -673,116 +869,45 @@ class PuyoLabPage(QWidget):
         c.target_garbage = self.sp_ch_garb.value()
         self.refresh_info()
 
-    def _start_challenge(self):
-        self._sync_ch_params()
-        self.game.s.challenge.id = self.cb_ch.currentData()
-        if self.game.s.challenge.id == "free":
-            return
-        self.new_game()
-        self.canvas.setFocus()
-
-    def _exit_challenge(self):
-        self.cb_ch.setCurrentIndex(0)
-        self.game.s.challenge.id = "free"
-        self.new_game()
-
-    def set_mode(self, m: str):
-        self.game.set_mode(m)
-        self.refresh_all()
-        self.canvas.setFocus()
-
-    def new_game(self):
-        self.game.new_game()
-        self.current_hint = None
-        self._compute_hint()
-        self.refresh_all()
-        self.canvas.setFocus()
-
     def _piece_in_play(self):
         """Changes with every new pair, also after an undo; None between two pairs."""
         g = self.game
         return None if g.piece is None else (g.moves, g.pair_idx)
 
-    def _compute_hint(self):
-        self._hint_for = self._piece_in_play()
-        self.current_hint = None
-        g = self.game
-        if not self.chk_hints.isChecked() or g.is_challenge or not g.is_classic or g.s.mode == "edit" or g.over or g.piece is None:
-            return
-        try:
-            if self._hint_ai is None:
-                self._hint_ai = SearchAI(PUYO_PRESETS["strong"])
-            from ..engine import Match
-            m = Match(rules=g.rules, timing=g.timing, seed=g.seed, kinds=("puyo",))
-            m.seq = g.seq.copy()
-            pl = m.players[0]
-            pl.board[:] = g.board
-            pl.pair_idx = g.pair_idx
-            pl.pending = g.pending
-            pl.leftover = g.leftover
-            pl.all_clear = g.all_clear
-            obs = m.observe(0)
-            d = self._hint_ai.decide(obs)
-            self.current_hint = int(d.move)
-        except Exception:
-            self.current_hint = None
-
-    def play_bot_move(self):
+    def _hint_task(self):
+        """A function that works out the hint for the pair in play, or None where there are no hints."""
         g = self.game
         if g.is_challenge or not g.is_classic or g.s.mode == "edit" or g.over or g.piece is None:
-            return
-        if self.current_hint is None:
-            was = self.chk_hints.isChecked()
-            self.chk_hints.blockSignals(True)
-            self.chk_hints.setChecked(True)
-            self._compute_hint()
-            self.chk_hints.setChecked(was)
-            self.chk_hints.blockSignals(False)
-        if self.current_hint is not None:
-            mv = self.current_hint
-            g.play_move_6x12(int(MOVE_X[mv]), int(MOVE_ROT[mv]))
-            self.current_hint = None
-            self.refresh_all()
+            return None
+        if self._hint_ai is None:
+            self._hint_ai = SearchAI(PUYO_PRESETS["strong"])
+        m = Match(rules=g.rules, timing=g.timing, seed=g.seed, kinds=("puyo",))
+        m.seq = g.seq.copy()
+        pl = m.players[0]
+        pl.board[:] = g.board
+        pl.pair_idx = g.pair_idx
+        pl.pending = g.pending
+        pl.leftover = g.leftover
+        pl.all_clear = g.all_clear
+        obs = m.observe(0)
+        return lambda: int(self._hint_ai.decide(obs).move)
 
-    def on_key(self, key: int, down: bool) -> bool:
+    def _play_hint(self, mv):
+        self.game.play_move_6x12(int(MOVE_X[mv]), int(MOVE_ROT[mv]))
+
+    def _key_actions(self) -> dict:
         g = self.game
-        if down:
-            if key == Qt.Key_A:
-                g.inp.left = True
-            elif key == Qt.Key_D:
-                g.inp.right = True
-            elif key == Qt.Key_S:
-                g.inp.down = True
-            elif key in (Qt.Key_W, Qt.Key_Space):
-                g.inp.hard = True
-            elif key in (Qt.Key_Left, Qt.Key_Z):
-                g.inp.ccw = True
-            elif key in (Qt.Key_Right, Qt.Key_X):
-                g.inp.cw = True
-            elif key in (Qt.Key_U, Qt.Key_Backspace):
-                g.undo()
-                self.refresh_all()
-            elif key == Qt.Key_Y:
-                g.redo()
-                self.refresh_all()
-            elif key == Qt.Key_P:
-                self.set_mode("paused" if g.s.mode == "live" else "live")
-            elif key == Qt.Key_E:
-                self.set_mode("paused" if g.s.mode == "edit" else "edit")
-            elif key == Qt.Key_R:
-                self.new_game()
-            elif key == Qt.Key_B:
-                self.play_bot_move()
-            elif key in (Qt.Key_N, Qt.Key_Return):
-                g.resume()
-            else:
-                return False
-            self.canvas.update()
-            return True
-        else:
-            if key == Qt.Key_S:
-                g.inp.down = False
-            return False
+        return {**super()._key_actions(), "step": g.resume,
+                "hint": lambda: g.resume() if g.halted else self.play_bot_move()}
+
+    def _inputs(self):
+        return self.game.inp, self.game.phase == PH_FALL
+
+    def _moves(self) -> int:
+        return self.game.moves
+
+    def _refresh_after_move(self):
+        self.refresh_info()
 
     def _on_challenge_end(self, st):
         c = self.game.s.challenge
@@ -808,23 +933,6 @@ class PuyoLabPage(QWidget):
             record=st.record, on_retry=self.new_game, on_free=self._exit_challenge,
         )
         self.refresh_all()
-
-    def _tick(self):
-        now = time.perf_counter()
-        dt = min(100.0, (now - self._last_t) * 1000.0)
-        self._last_t = now
-        if not self.isVisible():
-            return
-        prev_moves = self.game.moves
-        self.game.update(dt)
-        if self.game.moves != prev_moves:
-            self.refresh_info()
-        elif self.game.ch.active:
-            self._update_ch_hud()
-        # (the next pair comes once the last one has settled and its chain is over)
-        if self._piece_in_play() != self._hint_for:
-            self._compute_hint()
-        self.canvas.update()
 
     def _update_ch_hud(self):
         g = self.game
@@ -855,6 +963,7 @@ class PuyoLabPage(QWidget):
         self.b_undo.setEnabled(g.can_undo())
         self.b_redo.setEnabled(g.can_redo())
         self.b_bot.setEnabled(g.is_classic and not g.is_challenge and g.s.mode != "edit" and not g.over)
+        self.g_rules.setEnabled(not self._challenge_running())     # a record counts for the rules it was made with
         self._update_ch_hud()
         self.refresh_info()
         self.canvas.update()
@@ -886,8 +995,8 @@ class PuyoLabPage(QWidget):
                 "<tr style='color:#5d6b82;text-align:left;'><th>#</th><th>Pop</th><th>Bonus</th><th>Pts</th><th>Gb</th></tr>"
                 + "".join(rows) + "</table>"
             )
-        if g.s.challenge.id != "free":
-            c = g.s.challenge
+        c = self._shown_challenge()
+        if c.id != "free":
             _, mod_label, key = puyo_modifier_scope(
                 c, cols=g.cols, rows=g.vis, colors=g.s.colors, first3=g.s.first3,
                 target_points=g.s.target_points, fever=g.s.fever, fall_interval=g.s.fall_interval,
@@ -902,13 +1011,9 @@ class PuyoLabPage(QWidget):
 
 
 # ============================================================================= TETRIS LAB CANVAS & PAGE
-class TetrisLabCanvas(QWidget):
+class TetrisLabCanvas(LabCanvas):
     def __init__(self, page: "TetrisLabPage"):
-        super().__init__()
-        self.page = page
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumSize(460, 520)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        super().__init__(page, 460)
         self._geo = (0.0, 0.0, 20.0)
         self._painting = False
         self._erase_stroke = False
@@ -942,15 +1047,6 @@ class TetrisLabCanvas(QWidget):
 
     def mouseReleaseEvent(self, e):
         self._painting = False
-
-    def keyPressEvent(self, e):
-        if not e.isAutoRepeat() and self.page.on_key(e.key(), True):
-            return
-        super().keyPressEvent(e)
-
-    def keyReleaseEvent(self, e):
-        if not e.isAutoRepeat():
-            self.page.on_key(e.key(), False)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -1064,18 +1160,17 @@ class TetrisLabCanvas(QWidget):
         p.end()
 
 
-class TetrisLabPage(QWidget):
+class TetrisLabPage(LabPage):
+    KEY_HELP = (("left", "move left"), ("right", "move right"), ("cw", "rotate right"), ("ccw", "rotate left"),
+                ("down", "soft drop; paused: one row down"), ("hard", "hard drop"), ("hold", "hold"),
+                ("pause", "live / paused"), ("undo", "undo"), ("redo", "redo"), ("edit", "board editor"),
+                ("opener", "opening trainer"), ("new_game", "new game"),
+                ("bot", "the AI plays this piece; opening trainer: the opener's next piece"),
+                ("toggle_hints", "hint on / off"))
+
     def __init__(self, main_win, store: HighScoreStore):
-        super().__init__()
-        self.main_win = main_win
-        self.store = store
-        self.game = TetrisLabGame(TetrisLabSettings(), store)
-        self.game.on_challenge_end = self._on_challenge_end
-        self.current_hint = None
-        self._hint_ai: TetrisSearchAI | None = None
+        super().__init__(main_win, store, TetrisLabGame(TetrisLabSettings(), store))
         self._hint_style = ""
-        self._hint_for = None                  # the piece the hint was last worked out for
-        self._last_t = time.perf_counter()
 
         root = QHBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
@@ -1094,7 +1189,7 @@ class TetrisLabPage(QWidget):
         sl.setSpacing(10)
 
         # Mode & controls
-        g_mode = Section("Tetris Lab Mode")
+        g_mode = Section("Tetris Lab Mode", self.keys_help(), "The keys of the lab")
         ml = QVBoxLayout(g_mode)
         r_m = QHBoxLayout()
         self.btn_modes: dict[str, QPushButton] = {}
@@ -1245,7 +1340,7 @@ class TetrisLabPage(QWidget):
         sl.addWidget(g_ch)
 
         # Rules & Garbage Practice
-        g_rules = Section("Rules & Practice")
+        self.g_rules = g_rules = Section("Rules & Practice")
         rf = QFormLayout(g_rules)
         self.cb_rand = QComboBox()
         self.cb_rand.addItem("7-bag", "bag")
@@ -1292,10 +1387,7 @@ class TetrisLabPage(QWidget):
         self._on_ch_selected()
         self.refresh_all()
 
-        self.timer = QTimer(self)
-        self.timer.setInterval(16)
-        self.timer.timeout.connect(self._tick)
-        self.timer.start()
+        self._start_clock()
 
     def _rebuild_palette(self):
         while self.palette_row.count():
@@ -1354,73 +1446,47 @@ class TetrisLabPage(QWidget):
 
     def _on_ch_selected(self):
         cid = self.cb_ch.currentData()
-        self.game.s.challenge.id = cid
+        self.ch_setup.id = cid
         if cid == "flash_sprint" and self.sp_ch_lines.value() == 0:
             self.sp_ch_lines.setValue(40)
         elif cid == "cheese_carver" and (self.sp_ch_lines.value() == 0 or self.sp_ch_lines.value() > 200):
             self.sp_ch_lines.setValue(20)
         elif cid == "marathon_ascent" and 0 < self.sp_ch_lines.value() < 100:
             self.sp_ch_lines.setValue(150)
-        meta = tetris_challenge_meta(self.game.s.challenge)
+        meta = tetris_challenge_meta(self.ch_setup)
         self.lbl_ch_desc.setText(meta.description)
-        PuyoLabPage._set_form_row_visible(self.ch_form, self.sp_ch_time, cid in ("ultra_surge", "line_harvest", "spin_doctor", "combo_tower"))
-        PuyoLabPage._set_form_row_visible(self.ch_form, self.sp_ch_lines, cid in ("flash_sprint", "cheese_carver", "marathon_ascent"))
-        PuyoLabPage._set_form_row_visible(self.ch_form, self.sp_ch_cheese, cid == "cheese_carver")
+        self._set_form_row_visible(self.ch_form, self.sp_ch_time, cid in ("ultra_surge", "line_harvest", "spin_doctor", "combo_tower"))
+        self._set_form_row_visible(self.ch_form, self.sp_ch_lines, cid in ("flash_sprint", "cheese_carver", "marathon_ascent"))
+        self._set_form_row_visible(self.ch_form, self.sp_ch_cheese, cid == "cheese_carver")
         self.b_start_ch.setEnabled(cid != "free")
         self.refresh_info()
 
     def _sync_ch_params(self):
-        c = self.game.s.challenge
+        c = self.ch_setup
         c.time_limit = self.sp_ch_time.value()
         c.target_lines = self.sp_ch_lines.value()
         c.cheese_height = self.sp_ch_cheese.value()
         self.refresh_info()
-
-    def _start_challenge(self):
-        self._sync_ch_params()
-        self.game.s.challenge.id = self.cb_ch.currentData()
-        if self.game.s.challenge.id == "free":
-            return
-        self.new_game()
-        self.canvas.setFocus()
-
-    def _exit_challenge(self):
-        self.cb_ch.setCurrentIndex(0)
-        self.game.s.challenge.id = "free"
-        self.new_game()
-
-    def set_mode(self, m: str):
-        self.game.set_mode(m)
-        self.refresh_all()
-        self.canvas.setFocus()
-
-    def new_game(self):
-        self.game.new_game()
-        self.current_hint = None
-        self._compute_hint()
-        self.refresh_all()
-        self.canvas.setFocus()
 
     def _piece_in_play(self):
         """Changes with every new piece, also after a hold or an undo; None between two pieces."""
         p = self.game.p
         return None if p.piece is None else (p.moves, p.turn_id, int(p.piece.type))
 
-    def _compute_hint(self):
-        self._hint_for = self._piece_in_play()
-        self.current_hint = None
+    def _hint_task(self):
+        """A function that works out the hint for the piece in play, or None where there are no hints."""
         g = self.game
-        if not self.chk_hints.isChecked() or g.is_challenge or g.s.mode in ("edit", "opener") or g.m.over or g.p.piece is None:
-            return
-        try:
-            st = self.cb_bot_style.currentData() or "strong"
-            if self._hint_ai is None or self._hint_style != st:
-                self._hint_ai = TetrisSearchAI(TPRESETS[st])
-                self._hint_style = st
-            d = self._hint_ai.decide(g.p.observe())
-            self.current_hint = d.move
-        except Exception:
-            self.current_hint = None
+        if g.is_challenge or g.s.mode in ("edit", "opener") or g.m.over or g.p.piece is None:
+            return None
+        st = self.cb_bot_style.currentData() or "strong"
+        if self._hint_ai is None or self._hint_style != st:
+            self._hint_ai = TetrisSearchAI(TPRESETS[st])
+            self._hint_style = st
+        ai, obs = self._hint_ai, g.p.observe()
+        return lambda: ai.decide(obs).move
+
+    def _play_hint(self, mv):
+        self.game.play_move(mv)
 
     def play_bot_move(self):
         g = self.game
@@ -1428,63 +1494,24 @@ class TetrisLabPage(QWidget):
             if g.opener.plan is not None and g.opener.plan.moves:
                 g.play_move(g.opener.plan.moves[0])
                 self.refresh_all()
-            return
-        if g.is_challenge or g.s.mode == "edit" or g.m.over or g.p.piece is None:
-            return
-        if self.current_hint is None:
-            was = self.chk_hints.isChecked()
-            self.chk_hints.blockSignals(True)
-            self.chk_hints.setChecked(True)
-            self._compute_hint()
-            self.chk_hints.setChecked(was)
-            self.chk_hints.blockSignals(False)
-        if self.current_hint is not None:
-            g.play_move(self.current_hint)
-            self.current_hint = None
-            self.refresh_all()
-
-    def on_key(self, key: int, down: bool) -> bool:
-        g = self.game
-        inp = g.p.inp
-        if down:
-            if key == Qt.Key_A:
-                inp.left = True
-            elif key == Qt.Key_D:
-                inp.right = True
-            elif key == Qt.Key_S:
-                inp.down = True
-            elif key == Qt.Key_W:
-                inp.hard = True
-            elif key in (Qt.Key_Left, Qt.Key_Z):
-                inp.ccw = True
-            elif key in (Qt.Key_Right, Qt.Key_X):
-                inp.cw = True
-            elif key in (Qt.Key_Shift, Qt.Key_C):
-                inp.hold = True
-            elif key in (Qt.Key_U, Qt.Key_Backspace):
-                g.undo()
-                self.refresh_all()
-            elif key == Qt.Key_Y:
-                g.redo()
-                self.refresh_all()
-            elif key == Qt.Key_P:
-                self.set_mode("paused" if g.s.mode == "live" else "live")
-            elif key == Qt.Key_E:
-                self.set_mode("paused" if g.s.mode == "edit" else "edit")
-            elif key == Qt.Key_O:
-                self.set_mode("opener")
-            elif key == Qt.Key_R:
-                self.new_game()
-            elif key in (Qt.Key_B, Qt.Key_Space):
-                self.play_bot_move()
-            else:
-                return False
-            self.canvas.update()
-            return True
         else:
-            if key == Qt.Key_S:
-                inp.down = False
-            return False
+            super().play_bot_move()
+
+    def _key_repeat(self, settings) -> tuple:
+        t = settings.ttiming() if self.main_win is not None else TetrisTiming()
+        return t.das, t.arr
+
+    def _key_actions(self) -> dict:
+        return {**super()._key_actions(), "opener": lambda: self.set_mode("opener")}
+
+    def _inputs(self):
+        return self.game.p.inp, True
+
+    def _moves(self) -> int:
+        return self.game.p.moves
+
+    def _refresh_after_move(self):
+        self.refresh_all()
 
     def _on_challenge_end(self, st):
         c = self.game.s.challenge
@@ -1512,23 +1539,6 @@ class TetrisLabPage(QWidget):
             record=st.record, on_retry=self.new_game, on_free=self._exit_challenge,
         )
         self.refresh_all()
-
-    def _tick(self):
-        now = time.perf_counter()
-        dt = min(100.0, (now - self._last_t) * 1000.0)
-        self._last_t = now
-        if not self.isVisible():
-            return
-        prev_moves = self.game.p.moves
-        self.game.update(dt)
-        if self.game.p.moves != prev_moves:
-            self.refresh_all()
-        elif self.game.ch.active:
-            self._update_ch_hud()
-        # (the next piece comes a few frames after the last one locks)
-        if self._piece_in_play() != self._hint_for:
-            self._compute_hint()
-        self.canvas.update()
 
     def _update_ch_hud(self):
         g = self.game
@@ -1562,6 +1572,7 @@ class TetrisLabPage(QWidget):
         m = g.mastery.data.get(op.target)
         mast = f"\nMastery: {m['clean']}/{m['drills']} clean · streak {m['streak']}" if m else ""
         self.lbl_opener.setText(f"{op.stage_title}{prog}\n{op.message or 'Select Opener mode to begin.'}{mast}")
+        self.g_rules.setEnabled(not self._challenge_running())     # a record counts for the rules it was made with
         self._update_ch_hud()
         self.refresh_info()
         self.canvas.update()
@@ -1589,8 +1600,8 @@ class TetrisLabPage(QWidget):
                 "<div style='font-weight:700;color:#8fa0bc;font-size:11px;text-transform:uppercase;'>Recent Clears</div>"
                 "<table width='100%' cellspacing='0' cellpadding='2' style='font-size:12px;'>" + "".join(rows) + "</table>"
             )
-        if g.s.challenge.id != "free":
-            c = g.s.challenge
+        c = self._shown_challenge()
+        if c.id != "free":
             _, mod_label, key = tetris_modifier_scope(
                 c, randomizer=g.s.randomizer, hold=g.s.hold, next_count=g.s.next_count,
                 gravity=g.s.gravity, tspin_minis=g.s.tspin_minis, b2b_bonus=g.s.b2b_bonus, combo_table=g.s.combo_table,

@@ -14,7 +14,10 @@ from chainbot.lab.puyo_lab import (
 from chainbot.lab.tetris_lab import (
     OpenerMasteryStore, TetrisLabGame, TetrisLabSettings,
 )
-from chainbot.tetris.rules import GARBAGE_COLOR, W as TW
+from chainbot.tetris.engine import legal_moves
+from chainbot.tetris.rules import CELLS, GARBAGE_COLOR, W as TW
+
+FRAME = 1000.0 / 60.0          # one frame of the labs' clock, in ms
 
 
 def test_tiny_puyo_10x18_chain_analysis():
@@ -151,13 +154,9 @@ def test_tetris_lab_opener_trainer_and_challenges(tmp_path):
     assert int(np.sum(ed.edit_colors[:, 0] == GARBAGE_COLOR)) == TW - 1
 
 
-def test_lab_ui_pages_smoke(tmp_path):
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
+def test_lab_ui_pages_smoke(tmp_path, qapp):
     from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
 
-    app = QApplication.instance() or QApplication([])
     hs = HighScoreStore(tmp_path / "ui_hs.json")
     puyo_page = PuyoLabPage(None, hs)
     tetris_page = TetrisLabPage(None, hs)
@@ -171,37 +170,36 @@ def test_lab_ui_pages_smoke(tmp_path):
     tetris_page.canvas.grab()
     puyo_page.timer.stop()
     tetris_page.timer.stop()
-    app.processEvents()
+    qapp.processEvents()
 
 
-def test_every_tetris_lab_hint_style_gives_a_move(tmp_path):
-    import os
+def test_every_tetris_lab_hint_style_gives_a_move(tmp_path, qapp):
     import time
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
     from chainbot.ui.lab import TetrisLabPage
     page = TetrisLabPage(None, HighScoreStore(tmp_path / "hs.json"))
 
     def until_next_piece():
         end = time.time() + 5
-        while page.game.p.piece is None and time.time() < end:
-            page.timer.timeout.emit()
+        while (page.game.p.piece is None or (page._hint_job is not None and not page._hint_job.done())) \
+                and time.time() < end:
+            page.advance(FRAME)
             time.sleep(0.002)
-        page.timer.timeout.emit()
+        page.advance(FRAME)
         assert page.game.p.piece is not None
 
     try:
+        page.timer.stop()                                 # (the test runs the clock)
         page.show()
         page.chk_hints.setChecked(True)
         styles = page.cb_bot_style
         for i in range(styles.count()):
             styles.setCurrentIndex(i)
+            until_next_piece()
             assert page.current_hint is not None, styles.itemText(i)
         # the user's own piece is followed by a new hint for the next one
         page.on_key(Qt.Key_W, True)
-        page.timer.timeout.emit()
+        page.advance(FRAME)
         page.on_key(Qt.Key_W, False)
         until_next_piece()
         assert page.game.p.moves == 1 and page.current_hint is not None
@@ -219,26 +217,23 @@ def test_every_tetris_lab_hint_style_gives_a_move(tmp_path):
     finally:
         page.timer.stop()
         page.close()
-    del app
 
 
-def test_puyo_lab_ticks_and_hints_every_pair(tmp_path):
-    import os
+def test_puyo_lab_ticks_and_hints_every_pair(tmp_path, qapp):
     import time
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
     from chainbot.ui.lab import PuyoLabPage
     page = PuyoLabPage(None, HighScoreStore(tmp_path / "hs.json"))
     page.timer.stop()                                     # (the test ticks: an error in a tick must fail it)
 
     def until_next_pair():
         end = time.time() + 10
-        page._tick()
-        while (page.game.piece is None or page.game.phase != PH_FALL) and time.time() < end:
+        page.advance(FRAME)
+        while (page.game.piece is None or page.game.phase != PH_FALL
+               or (page._hint_job is not None and not page._hint_job.done())) and time.time() < end:
             time.sleep(0.002)
-            page._tick()
+            page.advance(FRAME)
+        page.advance(FRAME)
         assert page.game.piece is not None
 
     try:
@@ -252,13 +247,14 @@ def test_puyo_lab_ticks_and_hints_every_pair(tmp_path):
             else:                                         # the user's own drop
                 x = page.game.piece.x
                 page.on_key(Qt.Key_A, True)
-                page._tick()
+                page.advance(FRAME)
+                page.on_key(Qt.Key_A, False)
                 assert page.game.piece.x == x - 1
                 page.on_key(Qt.Key_W, True)
-                page._tick()
+                page.advance(FRAME)
         until_next_pair()
         page.game.undo()
-        page._tick()
+        until_next_pair()
         assert page.game.moves < 6 and page.current_hint is not None
         # live: a pair falls by itself at the game's pace
         page.new_game()
@@ -269,4 +265,117 @@ def test_puyo_lab_ticks_and_hints_every_pair(tmp_path):
         assert page.game.piece.y == y - 3
     finally:
         page.close()
-    del app
+
+
+def test_choosing_a_challenge_leaves_the_running_game_alone(tmp_path, qapp):
+    from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
+    for cls, pick in ((PuyoLabPage, "score_rush"), (TetrisLabPage, "ultra_surge")):
+        page = cls(None, HighScoreStore(tmp_path / "hs.json"))
+        page.timer.stop()
+        try:
+            page.play_bot_move()
+            for _ in range(80):
+                page.advance(FRAME)
+            assert page._moves() == 1
+            page.cb_ch.setCurrentIndex(page.cb_ch.findData(pick))
+            page.sp_ch_time.setValue(60)
+            assert not page.game.is_challenge and page.game.can_undo() and page.game.s.mode == "paused"
+            assert "No high scores yet" in page.info_view.toPlainText()         # of the chosen challenge
+            page._start_challenge()
+            assert page.game.is_challenge and page.game.ch.remaining_ms == 60_000 and not page.g_rules.isEnabled()
+            # changing the setup while it runs is for the next start
+            page.sp_ch_time.setValue(15)
+            assert page.game.s.challenge.time_limit == 60
+            page._exit_challenge()
+            assert not page.game.is_challenge and page.g_rules.isEnabled()
+        finally:
+            page.close()
+
+
+def test_lab_clock_runs_at_60_frames_whatever_the_timer_does(tmp_path, qapp):
+    from chainbot.ui.lab import PuyoLabPage
+    counts = []
+    for step in (5.0, 15.6, 33.0):
+        page = PuyoLabPage(None, HighScoreStore(tmp_path / "hs.json"))
+        page.timer.stop()
+        page.set_mode("live")
+        start = page.game.frame
+        t = 0.0
+        while t < 1000.0:
+            page.advance(step)
+            t += step
+        counts.append((page.game.frame - start) * 1000.0 / t)
+        page.close()
+    assert all(58.5 <= c <= 60.5 for c in counts), counts
+
+
+def test_lab_keys_follow_the_controls_and_repeat(tmp_path, qapp):
+    from types import SimpleNamespace
+    from PySide6.QtCore import Qt
+    from chainbot.settings import Settings
+    from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
+    settings = Settings(tmp_path / "settings.json")
+    settings.d["controls"] = {**settings.d["controls"], "left": ["J"]}
+    win = SimpleNamespace(settings=settings)
+    puyo = PuyoLabPage(win, HighScoreStore(tmp_path / "hs.json"))
+    tetris = TetrisLabPage(win, HighScoreStore(tmp_path / "hs.json"))
+    try:
+        for page in (puyo, tetris):
+            page.timer.stop()
+            piece = (lambda: puyo.game.piece) if page is puyo else (lambda: tetris.game.p.piece)
+            x = piece().x
+            page.on_key(Qt.Key_J, True)
+            page.advance(FRAME)
+            assert piece().x == x - 1
+            for _ in range(40):                            # held: it repeats up to the wall
+                page.advance(FRAME)
+            pc = piece()
+            left = pc.x if page is puyo else min(pc.x + int(c) for c in CELLS[pc.type, pc.rot, :, 0])
+            assert left == 0
+            page.on_key(Qt.Key_J, False)
+        # paused, one press of down is one row, however long it is held
+        y = tetris.game.p.piece.y
+        tetris.on_key(Qt.Key_S, True)
+        for _ in range(20):
+            tetris.advance(FRAME)
+        assert tetris.game.p.piece.y == y - 1
+        # Space drops the piece here too
+        tetris.on_key(Qt.Key_Space, True)
+        tetris.advance(FRAME)
+        assert tetris.game.p.moves == 1
+    finally:
+        puyo.close()
+        tetris.close()
+
+
+def test_garbage_gauntlet_can_always_be_finished(tmp_path):
+    """Garbage offset by a chain never lands and does not count as cleared, so it has to be sent again."""
+    game = PuyoLabGame(PuyoLabSettings(challenge=PuyoChallengeConfig(id="garbage_gauntlet", target_garbage=30)),
+                       HighScoreStore(tmp_path / "hs.json"))
+    for turn in range(100):
+        landed = int((game.board == 6).sum())
+        game.board[game.board == 6] = 0                    # the player clears what is on the field ...
+        game.ch.garbage_cleared += landed
+        if game.ch.garbage_cleared >= 30:
+            break
+        game._tick_challenge_clock(5000.0)
+        assert 0 < game.pending <= 30 - game.ch.garbage_cleared
+        if turn % 2:                                       # ... offsets every second drop, and lets the others land
+            game.board[:game.pending, 0] = 6
+        game.pending = 0
+    assert game.ch.garbage_cleared == 30
+
+
+def test_an_opener_build_that_needed_an_undo_is_not_clean(tmp_path):
+    game = TetrisLabGame(TetrisLabSettings(mode="opener", opener_target="TKI"), HighScoreStore(tmp_path / "hs.json"),
+                         OpenerMasteryStore(tmp_path / "m.json"))
+    for mv in legal_moves(game.p.observe()):               # the first placement that leaves the book
+        game.play_move(mv)
+        while game.p.piece is None or game.p.phase != PH_FALL:
+            game.update(FRAME)
+        if game.opener.status == "off_book":
+            break
+        game.undo()
+    assert game.opener.status == "off_book" and game.opener.mistakes == 1
+    game.undo()
+    assert game.opener.status == "building" and game.opener.mistakes == 1

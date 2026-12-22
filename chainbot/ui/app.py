@@ -211,7 +211,7 @@ class SettingsDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         bb.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self.defaults)
-        bb.button(QDialogButtonBox.Ok).setToolTip("Save the settings and start a new game")
+        bb.button(QDialogButtonBox.Ok).setToolTip("Save the settings. A new game starts only if a rule or a timing changed.")
         # falling blocks (Tetris): rules and timing, built from TETRIS_FIELDS
         tr, tt = settings.trules(), settings.ttiming()
         self.t_widgets = {}
@@ -290,8 +290,15 @@ class SettingsDialog(QDialog):
         for (src, key), w in self.t_widgets.items():
             _wset(w, _tget(tr if src == "r" else tt, key))
 
-    def apply(self):
+    def apply(self) -> bool:
+        """Save; True if the change needs a new game (rules, timing, seed, device)."""
         s = self.s
+
+        def in_game():
+            return (s.rules().to_dict(), s.timing().to_dict(), s.trules().to_dict(), s.ttiming().to_dict(),
+                    s["seed"], s["device"])
+
+        before = in_game()
         r = s.rules()
         r.colors = self.colors.value()
         r.target_points = self.target.value()
@@ -319,6 +326,7 @@ class SettingsDialog(QDialog):
         s["trules"] = tr.to_dict()
         s["ttiming"] = tt.to_dict()
         s.save()
+        return in_game() != before
 
 
 class MainWindow(QMainWindow):
@@ -407,29 +415,39 @@ class MainWindow(QMainWindow):
         if hasattr(self, "play"):
             self.play.reload_choices()
 
+    def _dialog(self, dlg) -> bool:
+        """Run a dialog with the user's own game paused behind it; True if it was accepted."""
+        s = self.play.session
+        was_running = s is not None and not s.paused and s.human is not None and not s.match.over
+        if was_running:
+            self.play.toggle_pause()
+        ok = dlg.exec() == QDialog.Accepted
+        if was_running and self.play.session is s and s.paused:
+            self.play.toggle_pause()
+        return ok
+
     def show_settings(self):
         dlg = SettingsDialog(self, self.settings)
-        if dlg.exec() == QDialog.Accepted:
-            dlg.apply()
-            self.play.load_from_settings()
-            self.play.new_game()
+        if self._dialog(dlg):
+            if dlg.apply():
+                self.play.new_game()
+            else:
+                self.play.session.reload_key_repeat()
+            for page in (self.puyo_lab, self.tetris_lab):
+                page.reload_controls()
+        self.play.view.setFocus()
 
     def update_controls_button(self):
         self.b_controls.setText("Controls" + self.play.key_hint("help"))
 
     def show_help(self):
         """The controls window: every key binding, remappable."""
-        s = self.play.session
-        was_running = s is not None and not s.paused and s.human is not None and not s.match.over
-        if was_running:
-            self.play.toggle_pause()
         dlg = ControlsDialog(self, self.settings)
-        if dlg.exec() == QDialog.Accepted:
+        if self._dialog(dlg):
             dlg.apply()
-            self.play.reload_controls()
+            for page in (self.play, self.puyo_lab, self.tetris_lab):
+                page.reload_controls()
             self.update_controls_button()
-        if was_running and self.play.session is s and s.paused:
-            self.play.toggle_pause()
         self.play.view.setFocus()
 
     def closeEvent(self, e):

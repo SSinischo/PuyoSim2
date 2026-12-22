@@ -165,7 +165,8 @@ def piece_preview(p: QPainter, cx, cy, block, piece, alpha=1.0):
 
 def tplan_cells(player, plan):
     """Where the pieces of a planned line would rest, one list of (col, row, colour) per move, each
-    placed on the board left by the ones before (with their clears)."""
+    placed on the board left by the ones before (with their clears). Rows are those of the field as it is now: after
+    a planned clear a piece is shown beside the blocks it will touch, never on top of filled cells."""
     if player.piece is None or not plan:
         return []
     b = player.board.copy()
@@ -173,6 +174,7 @@ def tplan_cells(player, plan):
     hold = player.hold_piece
     out = []
     qi = 0
+    now = list(range(len(b)))                # the present row of each row of b
     for k, mv in enumerate(plan):
         if qi >= len(pieces):
             break
@@ -191,9 +193,11 @@ def tplan_cells(player, plan):
             p, qi = cur, qi + 1
         if not tc.fits(b, p, mv.rot, mv.x, mv.y):
             break
-        out.append([(mv.x + int(CELLS[p, mv.rot, j, 0]), mv.y + int(CELLS[p, mv.rot, j, 1]), p + 1)
+        out.append([(mv.x + int(CELLS[p, mv.rot, j, 0]), now[mv.y + int(CELLS[p, mv.rot, j, 1])], p + 1)
                     for j in range(4)])
-        tc.lock(b, p, mv.rot, mv.x, mv.y)
+        cleared = int(tc.lock(b, p, mv.rot, mv.x, mv.y))
+        now = [r for y, r in enumerate(now) if not (cleared >> y) & 1]
+        now += range(len(b), 2 * len(b) - len(now))
     return out
 
 

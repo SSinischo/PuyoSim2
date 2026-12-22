@@ -11,7 +11,7 @@ from ..ai import personality as pers
 from ..tetris import tpersonality as tpers
 from ..settings import HUMAN
 from .picker import PlayerPicker, level_choices
-from .widgets import Section
+from .widgets import ElideCombo, Section
 
 PAGE_HELP_HEAD = """
 <p>A <b>personality</b> is a search AI with your own settings. It starts from the search AI at a
@@ -22,19 +22,16 @@ personality can be picked as Player 1 or 2, or as the hint source, on the Play p
 <p>Strength: more search width, depth and sampled futures make any personality stronger and slower. Tactics
 change how it plays more than how strong it is; the README lists what was measured.</p>
 """
-PAGE_HELP = PAGE_HELP_HEAD + pers.TACTICS
 
 
 def _widget(prm: pers.Param):
     if prm.kind == "bool":
         return QCheckBox()
     if prm.kind == "choice":
-        w = QComboBox()
+        w = ElideCombo(10)
         for value, label in prm.options:
             w.addItem(label, value)
         w.setMinimumWidth(104)
-        w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        w.setMinimumContentsLength(10)
         return w
     if prm.kind == "int":
         w = QSpinBox()
@@ -105,7 +102,7 @@ class PersonalitiesPage(QWidget):
         self.list = QListWidget()
         self.list.setMinimumWidth(200)
         self.list.setMaximumWidth(240)
-        self.list.currentRowChanged.connect(self.select)
+        self.list.currentRowChanged.connect(self.pick)
         left.addWidget(self.list, 1)
         row = QHBoxLayout()
         self.b_new = QPushButton("New")
@@ -174,7 +171,7 @@ class PersonalitiesPage(QWidget):
         self.b_reset = QPushButton("Reset to base level")
         self.b_reset.setToolTip("Every setting back to the base level's value")
         self.b_save = QPushButton("Save")
-        self.b_save.setProperty("role", "primary")
+        self.b_save.setProperty("primary", True)
         self.b_play = QPushButton("Play against it")
         self.b_play.setToolTip("Save, then start a game: you as Player 1 against this personality")
         self.b_watch = QPushButton("Watch vs search AI")
@@ -220,8 +217,32 @@ class PersonalitiesPage(QWidget):
         self.list.blockSignals(False)
         ids = [p.id for p in self.items]
         row = ids.index(select) if select in ids else (0 if self.items else -1)
+        self.list.blockSignals(True)
         self.list.setCurrentRow(row)
+        self.list.blockSignals(False)
         self.select(row)
+
+    def unsaved(self) -> bool:
+        return self.cur is not None and self.b_save.isEnabled()
+
+    def keep_edits(self):
+        """Ask what to do with unsaved changes before another personality takes their place."""
+        if not self.unsaved():
+            return
+        if QMessageBox.question(self, "Unsaved changes", f"Save the changes to '{self.cur.name}'?",
+                                QMessageBox.Save | QMessageBox.Discard, QMessageBox.Save) == QMessageBox.Save:
+            self.save()
+        else:
+            self.reload(select=self.cur.id)
+
+    def pick(self, row):
+        """The user chose a row of the list."""
+        if 0 <= row < len(self.items) and self.unsaved():
+            target = self.items[row].id
+            self.keep_edits()                 # saving reloads the list
+            self.reload(select=target)
+        else:
+            self.select(row)
 
     def select(self, row):
         if row < 0 or row >= len(self.items):
@@ -324,6 +345,7 @@ class PersonalitiesPage(QWidget):
 
     def new(self):
         pers = self.mod
+        self.keep_edits()
         p = pers.Personality(pers.new_id(), "My personality", "strong")
         self._add(p)
 
@@ -331,6 +353,7 @@ class PersonalitiesPage(QWidget):
         if self.cur is None:
             return
         pers = self.mod
+        self.keep_edits()
         p = pers.Personality(pers.new_id(), f"{self.cur.name} (copy)", self.cur.base, self.cur.about,
                              dict(self.cur.values))
         self._add(p)

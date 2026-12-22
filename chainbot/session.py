@@ -11,7 +11,7 @@ from .ai import personality
 from .ai.controller import AIController, ThinkJob, Steer
 from .replay import Recorder
 from .paths import replays_dir
-from .settings import HUMAN, NOBODY, seats, spec_game
+from .settings import HUMAN, NOBODY, spec_game
 
 COUNTDOWN_FRAMES = 3 * 60          # "3, 2, 1" at one second each
 GO_FRAMES = 40                     # how long "GO!" stays up once play starts
@@ -288,6 +288,11 @@ class GameSession:
 
     def release(self, action):
         self.keys.release(action)
+
+    def reload_key_repeat(self):
+        """The key repeat settings changed (Tetris players have their own, part of its timing)."""
+        if not self.human_tetris:
+            self.keys.delay, self.keys.repeat = self.s["das_delay"], max(1, self.s["das_repeat"])
 
     def toggle_pause(self):
         self.paused = not self.paused

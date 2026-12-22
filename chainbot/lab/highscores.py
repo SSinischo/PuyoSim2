@@ -182,11 +182,6 @@ class HighScoreStore:
         is_new = prev_best is None or (entry.value < prev_best if lower_is_better else entry.value > prev_best)
         return RecordResult(is_new_best=is_new, rank=rank, previous_best=prev_best, bucket=bucket)
 
-    def clear_bucket(self, key: str):
-        if key in self._buckets:
-            del self._buckets[key]
-            self.save()
-
 
 def format_time_ms(ms: float) -> str:
     ms = max(0.0, float(ms))

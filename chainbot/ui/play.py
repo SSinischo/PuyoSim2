@@ -5,7 +5,7 @@ import math
 
 from PySide6.QtCore import Qt, QTimer, QElapsedTimer, QRectF, QPointF
 from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QLinearGradient
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QPushButton, QCheckBox,
+from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QCheckBox,
                                QLabel, QPlainTextEdit, QGridLayout, QSizePolicy, QTextEdit, QFrame, QScrollArea)
 
 from ..ai.search import SCALE
@@ -28,7 +28,7 @@ from .garbagefx import draw_shots, source_point
 from .insight import BotInsight
 from .picker import PlayerPicker, level_choices
 from .stats import stats_html
-from .widgets import Section
+from .widgets import ElideCombo, Section
 
 GAME_HELP = """
 <p><b>Player 1 / Player 2.</b> First choose what the seat plays, <b>Puyo</b> (the chain puzzle) or <b>Tetris</b>
@@ -580,8 +580,8 @@ class PlayPage(QWidget):
                "Only one seat can be human (one keyboard).")
         self.p1 = PlayerPicker(tip)
         self.p2 = PlayerPicker(tip)
-        self.g1 = QComboBox()
-        self.g2 = QComboBox()
+        self.g1 = ElideCombo()
+        self.g2 = ElideCombo()
         for c in (self.g1, self.g2):
             for game in GAMES:
                 c.addItem(GAME_LABELS[game], game)
@@ -589,8 +589,8 @@ class PlayPage(QWidget):
                          "Puyo and Tetris players can play each other.")
             c.setFixedWidth(96)
         # the opener a Tetris seat's AI follows (a human seat: the opener its hints follow)
-        self.o1 = QComboBox()
-        self.o2 = QComboBox()
+        self.o1 = ElideCombo()
+        self.o2 = ElideCombo()
         for c in (self.o1, self.o2):
             for val, label in openbook.choice_items():
                 c.addItem(label, val)
@@ -598,7 +598,7 @@ class PlayPage(QWidget):
                          "Bot's choice: the AI's own (Opener master always opens with one, strong levels when the\n"
                          "first bag suits one). Picking an opener makes any Tetris AI build it whenever the\n"
                          "pieces allow. For a human seat, the hints follow it.")
-        self.speed = QComboBox()
+        self.speed = ElideCombo()
         for v in SPEEDS:
             self.speed.addItem(f"{v:g}x", v)
         self.speed.setToolTip("Game speed (keys + and - change it while playing)")
@@ -610,13 +610,13 @@ class PlayPage(QWidget):
         self.untimed.setToolTip("Your pieces do not fall on their own: the game waits for you.\n"
                                 "Changing it starts a new game.")
         self.untimed_ratio_lbl = QLabel("Turn ratio")
-        self.untimed_ratio = QComboBox()
+        self.untimed_ratio = ElideCombo()
         for val, _, label in UNTIMED_RATIOS:
             self.untimed_ratio.addItem(label, val)
         self.untimed_ratio.setToolTip("You : AI pieces per turn in untimed mode.\n"
                                       "1:1 for Puyo vs Puyo or Tetris vs Tetris; try 1:2 for Puyo vs Tetris.")
         self.untimed_pop_lbl = QLabel("On pop")
-        self.untimed_pop = QComboBox()
+        self.untimed_pop = ElideCombo()
         for val, label in UNTIMED_POP_MODES:
             self.untimed_pop.addItem(label, val)
         self.untimed_pop.setToolTip("Extra AI moves per Puyo chain pop in untimed mode,\n"
@@ -711,7 +711,7 @@ class PlayPage(QWidget):
 
         g = Section("Decision log")
         gv = QVBoxLayout(g)
-        self.detail = QComboBox()
+        self.detail = ElideCombo()
         for i, lab in enumerate(["Off", "Key events", "Every decision", "Decisions + candidates"]):
             self.detail.addItem(lab, i)
         self.detail.setToolTip("How much the log records (key L cycles through the levels)")
@@ -735,9 +735,6 @@ class PlayPage(QWidget):
                   self.detail, self.g1, self.g2, self.o1, self.o2):
             c.setMinimumHeight(30)
             c.setFocusPolicy(Qt.ClickFocus)
-            # long names must not widen the panel: the closed box elides, the list shows them whole
-            c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            c.setMinimumContentsLength(8)
             c.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             c.activated.connect(lambda _=0: self.view.setFocus())
 

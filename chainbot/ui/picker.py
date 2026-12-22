@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
 from ..ai.levels import HIGHEST, LOWEST
 from ..ai.search import SCALE
 from ..session import split_level
 from ..tetris.search import SCALE as TSCALE
+from .widgets import ElideCombo
 
 LEVEL_TIP = ("Difficulty, from 1 (beginner) to 10 (the strongest). Every step is about the same gain in strength.\n"
              "The slider moves in halves; type a number for anything between, such as 4.3.")
@@ -32,11 +33,8 @@ class PlayerPicker(QWidget):
 
     def __init__(self, tip=""):
         super().__init__()
-        self.combo = QComboBox()
+        self.combo = ElideCombo()
         self.combo.setToolTip(tip)
-        # long bot names must not widen the panel: the closed box elides, the list shows them whole
-        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.combo.setMinimumContentsLength(8)
         self.combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.combo.setMinimumHeight(30)
         self.slider = QSlider(Qt.Horizontal)

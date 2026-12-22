@@ -78,7 +78,7 @@ class ReplayView(QWidget):
         if not d or not d.get("moves"):
             p.setPen(theme.MUTED)
             p.setFont(font(14))
-            p.drawText(self.rect(), Qt.AlignCenter, "Select a replay")
+            p.drawText(self.rect(), Qt.AlignCenter, "No replay to show")
             p.end()
             return
         mv = d["moves"][self.k]
@@ -164,12 +164,29 @@ class ReplayView(QWidget):
             piece_preview(p, hx + cell * 0.8, top + cell * 0.9, cell * 0.36, held)
 
 
+SHOWN = 300          # newest replays listed
+
+
+def summary(path, d):
+    """(list text, whether a person played) of a loaded replay."""
+    players = d.get("players", [])
+    names = " vs ".join(pl.get("name", "?") for pl in players)
+    w = d.get("winner")
+    if len(players) == 1:
+        res = f"{(d.get('scores') or [0])[0]:,} pts"
+    else:
+        res = "draw" if w == -1 else (f"{players[w].get('name', '?')} won" if w in (0, 1) else "unfinished")
+    return (f"{d.get('time', path.name)}\n{names}\n{res} - {len(d.get('moves', []))} moves",
+            any(pl.get("kind") == "human" for pl in players))
+
+
 class ReplaysPage(QWidget):
     def __init__(self, win):
         super().__init__()
         self.win = win
         self.data = None
         self.path = None
+        self._seen = {}              # {path: (modified, summary)}: reading 300 replays takes 0.2 s
         self.list = QListWidget()
         self.list.setFixedWidth(theme.LIST_WIDTH)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -233,27 +250,26 @@ class ReplaysPage(QWidget):
         self.list.clear()
         paths = list_replays(replays_dir())
         human = 0
-        for path in paths[:300]:
+        for path in paths[:SHOWN]:
             try:
-                d = load_replay(path)
+                when = path.stat().st_mtime_ns
+                if self._seen.get(path, (None,))[0] != when:
+                    self._seen[path] = (when, summary(path, load_replay(path)))
             except Exception:
                 continue
-            names = " vs ".join(pl.get("name", "?") for pl in d.get("players", []))
-            w = d.get("winner")
-            if len(d.get("players", [])) == 1:
-                res = f"{(d.get('scores') or [0])[0]:,} pts"
-            else:
-                res = "draw" if w == -1 else (f"{d['players'][w].get('name', '?')} won" if w in (0, 1) else "unfinished")
-            if any(pl.get("kind") == "human" for pl in d.get("players", [])):
-                human += 1
-            it = QListWidgetItem(f"{d.get('time', path.name)}\n{names}\n{res} - {len(d.get('moves', []))} moves")
+            text, played = self._seen[path][1]
+            human += played
+            it = QListWidgetItem(text)
             it.setData(Qt.UserRole, str(path))
             self.list.addItem(it)
             if cur is not None and str(path) == str(cur):
                 self.list.setCurrentItem(it)
         self.list.blockSignals(False)
-        self.count.setText(f"{len(paths)} replays · {human} with your moves")
-        if self.list.currentItem() is None:
+        self.count.setText(f"{len(paths)} replays · {human} with your moves" if len(paths) <= SHOWN else
+                           f"Newest {SHOWN} of {len(paths)} · {human} with your moves")
+        if self.list.currentItem() is None and self.list.count():
+            self.list.setCurrentRow(0)                   # the newest
+        elif self.list.currentItem() is None:
             self.data = None
             self.path = None
             self.view.set(None, 0)

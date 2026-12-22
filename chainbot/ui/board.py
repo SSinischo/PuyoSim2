@@ -416,11 +416,6 @@ def draw_score_footer(p: QPainter, x0, y, width, cell, score, active=True, accen
     p.drawText(inner, Qt.AlignRight | Qt.AlignVCenter, f"{score:,}")
 
 
-def draw_header(p: QPainter, x0, y, width, cell, name, score, active=True):
-    """Compatibility wrapper: draws the wrapped player name header."""
-    draw_name_header(p, x0, y, width, cell, name, active=active)
-
-
 def plan_cells(board, pairs, moves):
     """Where the blobs of a planned sequence of placements would rest.
 
@@ -827,8 +822,8 @@ def pop_preview_glow(frame: int) -> float:
     return 0.06 + 0.52 * pulse
 
 
-def draw_player(p: QPainter, x0, y0, cell, player, frame, name="", tag=None, tag_color=None, ghost=None,
-                trigger=None, popup=None, result=None, show_piece=True, timing_fall=24, nuisance_blocks=False):
+def draw_player(p: QPainter, x0, y0, cell, player, frame, name="", tag=None, ghost=None,
+                trigger=None, popup=None, result=None, show_piece=True, nuisance_blocks=False):
     """One player's whole field from live engine state. nuisance_blocks: its nuisance came from a
     falling-block opponent and is drawn as blocks, as in Puyo Puyo Tetris 2."""
     fp = FieldPainter(p, x0, y0, cell)

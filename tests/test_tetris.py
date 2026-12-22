@@ -4,7 +4,7 @@ import pytest
 
 from chainbot.engine import Match, play_headless
 from chainbot.tetris import core as tc
-from chainbot.tetris.engine import TMove, legal_moves, plan_path, PH_FALL
+from chainbot.tetris.engine import legal_moves, plan_path, PH_FALL
 from chainbot.tetris.rules import (I, O, T, S, Z, J, L, W, H, VIS, TS_NONE, TS_MINI, TS_FULL, CELLS, KICKS,
                                    TetrisRules, TetrisTiming, make_pieces, gauge_nuisance, GAUGE_NUISANCE)
 
@@ -264,7 +264,6 @@ def test_steer_reaches_every_ai_target():
             d = ai.decide(m.observe(0), 2000)
             target = d.move
             steer.set_target(target)
-            start_lines = p.lines
         if target is not None and p.phase == PH_FALL:
             p.inp.clear()
             steer.update(p)
@@ -354,7 +353,7 @@ def test_replay_roundtrip():
 
 
 # ----------------------------------------------------------------------------- neural bots
-def test_tetris_bot_create_play_and_train(tmp_path):
+def test_tetris_bot_create_play_and_train(tmp_path, one_torch_thread):
     torch = pytest.importorskip("torch")
     import threading
     from chainbot.nn.store import BotStore
@@ -373,13 +372,65 @@ def test_tetris_bot_create_play_and_train(tmp_path):
     d = ag.decide(o)
     assert d.move in legal_moves(o) and d.win is not None
     tr = TTrainer(tmp_path, meta["id"], dict(bootstrap_games=2, pretrain_max_steps=10, games_per_cycle=2,
-                                            eval_every=1, eval_games=2, preset_games=2, reuse=0.1, device="cpu",
-                                            max_frames=60 * 40),
+                                            eval_every=1, eval_games=2, eval_max_games=2, preset_games=2, reuse=0.1,
+                                            device="cpu", max_frames=60 * 40),
                   threading.Event(), threading.Event())
     tr.run()
     prog = store.read_progress(meta["id"])
     assert prog["status"] == "finished", prog.get("error")
     assert store.load_meta(meta["id"])["games"] >= 2
+
+
+def test_tetris_trainer_reads_replays_and_trains_on_legal_moves_only(tmp_path):
+    """New games are picked up on every call; the bot's own moves against the user are judged by the result but
+    not copied; padding never reaches the network; the user's games survive a buffer save and load."""
+    torch = pytest.importorskip("torch")
+    from chainbot.nn.store import BotStore
+    from chainbot.paths import replays_dir
+    from chainbot.replay import Recorder, save_replay
+    from chainbot.tetris.train import TTrainer, Buffer
+    bot = BotStore(tmp_path).create("T", "small", settings=dict(teacher="normal"), game="tetris")["id"]
+    tr = TTrainer(tmp_path, bot, dict(device="cpu", batch=8), None, None)
+
+    def record(name, seed):
+        m = Match(kinds=["tetris", "tetris"], seed=seed)
+        rec = Recorder(m, [dict(kind="human", name="You"), dict(kind="neural", name="T", bot_id=bot)])
+        for _ in range(12):
+            i = m.advance()
+            o = m.observe(i)
+            mv = legal_moves(o)[0]
+            rec.add_tetris(i, o, mv)
+            m.apply_tmove(i, mv)
+        rec.data["winner"] = 0
+        save_replay(rec.data, replays_dir(tmp_path) / name)
+
+    record("a.json.gz", 1)
+    tr.load_user_data()
+    n = tr.user.n
+    a = tr.user.a
+    own = a["wp"][:n] == 0
+    assert 0 < own.sum() < n == 12
+    assert (a["z"][:n][own] == -1).all() and (a["z"][:n][~own] == 1).all()
+    tr.load_user_data()
+    assert tr.user.n == n                       # nothing new
+    record("b.json.gz", 2)
+    tr.load_user_data()
+    assert tr.user.n == 2 * n
+
+    seen = []
+    tr.net.register_forward_pre_hook(lambda _, args: seen.append(args[1].detach().clone()))
+    before = [p.detach().clone() for p in tr.net.parameters()]
+    tr.train_steps(2, [(tr.user, 1.0)])
+    assert any(not torch.equal(x, y) for x, y in zip(before, tr.net.parameters())) and not tr.net.training
+    assert all(len(v) % 256 == 0 and v.abs().sum(1).gt(0).all() for v in seen)
+
+    tr.user.save(tmp_path / "u.npz")
+    small = Buffer(10, tr.vec)
+    small.load(tmp_path / "u.npz")
+    assert small.n == 10
+    for k in a:
+        assert np.array_equal(small.a[k], a[k][2 * n - 10:2 * n])
+    tr.pool.shutdown(wait=False)
 
 
 def test_puyo_ai_against_tetris():
@@ -451,7 +502,7 @@ def test_hold_and_rotate_pressed_during_a_clear_are_kept():
     m = Match(kinds=["tetris"], seed=1)
     p = m.players[0]
     assert m.advance() == 0
-    first, nxt = p.piece.type, m.piece(p.piece_idx)
+    nxt = m.piece(p.piece_idx)
     p.board[0] = 0x3FF & ~(0b1111 << 3)          # a line an I or anything flat can clear is not needed:
     p.inp.clear()
     p.inp.hard = True                            # lock the first piece; during the entry delay press hold + cw
@@ -542,12 +593,13 @@ def test_personality_opener_choice_sets_the_weights():
 
 
 def test_bots_can_follow_the_openers():
-    from chainbot.tetris.nn import opener_move, fact_preset
+    from chainbot.tetris.nn import fact_preset
+    from chainbot.tetris.openbook import Follow
     from chainbot.tetris.search import weight_vector, WEIGHT_NAMES
     m = Match(kinds=["tetris"], seed=3)
     i = m.advance()
-    mv, title = opener_move(m.observe(i), "strong", np.random.default_rng(0))
-    assert mv is not None and title                        # an empty field: an opener of the book starts
+    plan = Follow("suited", rng=np.random.default_rng(0)).choose(m.observe(i))
+    assert plan.moves and plan.stage.title                 # an empty field: an opener of the book starts
     fp = fact_preset("strong")                              # the facts stay without the opener term
     assert weight_vector(fp.weights, fp.style)[WEIGHT_NAMES.index("opener")] == 0
 
@@ -667,3 +719,28 @@ def test_plan_path_prefers_hard_drop_over_soft_drop_then_rotate():
 
 
 
+
+
+def test_a_planned_line_is_drawn_on_empty_cells_of_the_field_as_it_is():
+    """Pieces planned after a clear are shown in the rows the field has now, not the rows after the clear."""
+    from chainbot.tetris.engine import TMove
+    from chainbot.tetris.rules import make_pieces
+    from chainbot.ui.tboard import tplan_cells
+    m = Match(kinds=["tetris"], seed=1)
+    p = m.players[0]
+    assert m.advance() == 0
+    p.board[0] = 0x3FF & ~(0b11 << 4)            # an O fills row 0 and leaves two cells of row 1
+    p.board[1] = 0b11
+    p.piece.type = O
+    first = TMove(False, 4, 0, 0)
+    cells = tplan_cells(p, [first])
+    assert sorted(c[:2] for c in cells[0]) == [(4, 0), (4, 1), (5, 0), (5, 1)]
+    b = p.board.copy()
+    assert tc.lock(b, O, 0, 4, 0) == 1           # row 0 clears
+    nxt = p.queue(1)[0]
+    second = min(placements(b, nxt), key=lambda s: (s[1], s[0]))
+    cells = tplan_cells(p, [first, TMove(False, *second)])
+    assert len(cells) == 2 and len(make_pieces(1)) > 0
+    shown = {c[:2] for c in cells[1]}
+    assert not any((int(p.board[y]) >> x) & 1 for x, y in shown) and not shown & {c[:2] for c in cells[0]}
+    assert min(y for _, y in shown) >= 1

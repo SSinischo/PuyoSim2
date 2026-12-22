@@ -12,12 +12,12 @@ from typing import Callable
 
 import numpy as np
 
-from ..engine import Match, PH_FALL, Inputs
+from ..engine import Match, PH_FALL
 from ..paths import data_dir
 from ..tetris import core as tc, openbook
 from ..tetris.engine import TetrisPlayer
 from ..tetris.rules import (
-    W, H, VIS, N_PIECES, GARBAGE_COLOR, TS_NONE, TS_MINI, TS_FULL,
+    W, H, VIS, GARBAGE_COLOR, TS_MINI, TS_FULL,
     TetrisRules, TetrisTiming, make_pieces, gauge_nuisance, CELLS,
 )
 from .challenges import (
@@ -73,7 +73,6 @@ class TetrisLabSettings:
     b2b_bonus: int = 1
     combo_table: str = "ppt"
     ghost: bool = True
-    bot_style: str = "strong"
     opener_target: str = "TKI"
     opener_guided: bool = True
     opener_smart_bag: bool = True
@@ -93,6 +92,7 @@ class OpenerState:
     elapsed_ms: float = 0.0
     peek: bool = False
     message: str = ""
+    recorded: bool = False        # counted for the mastery table (once per drill, also after an undo)
 
 
 @dataclass
@@ -390,7 +390,7 @@ class TetrisLabGame:
         self.undo_stack.append({
             "m": copy.deepcopy(self.m),
             "history": copy.deepcopy(self.history[:40]),
-            "opener": (self.opener.stages_completed, self.opener.mistakes, self.opener.status) if self.s.mode == "opener" else None,
+            "opener": (self.opener.stages_completed, self.opener.status) if self.s.mode == "opener" else None,
         })
         if len(self.undo_stack) > 300:
             self.undo_stack.pop(0)
@@ -403,7 +403,8 @@ class TetrisLabGame:
         self.p.inp.clear()
         self.p.gravity = self.s.mode == "live" or self.is_challenge
         if self.s.mode == "opener" and snap["opener"] is not None:
-            self.opener.stages_completed, self.opener.mistakes, self.opener.status = snap["opener"]
+            # mistakes stay: a build that needed an undo is not a clean one
+            self.opener.stages_completed, self.opener.status = snap["opener"]
             self._refresh_opener(after_placement=False)
 
     def can_undo(self) -> bool:
@@ -608,7 +609,9 @@ class TetrisLabGame:
                 self.opener.total = prev.total
             self.opener.status = "complete"
             self.opener.message = f"Opener complete! ({'Clean build!' if self.opener.mistakes == 0 else f'{self.opener.mistakes} mistake(s)'})"
-            self.mastery.record(prev.stage.opener, self.opener.mistakes == 0, self.opener.elapsed_ms)
+            if not self.opener.recorded:
+                self.opener.recorded = True
+                self.mastery.record(prev.stage.opener, self.opener.mistakes == 0, self.opener.elapsed_ms)
         elif after_placement and self.opener.status == "building":
             self.opener.status = "off_book"
             self.opener.mistakes += 1

@@ -104,17 +104,12 @@ def test_puyo_pop_origin_uses_popped_group_location_and_color():
     assert np.isclose(row, 0.5)
 
 
-def test_puyo_and_tetris_popups_position_color_and_render():
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+def test_puyo_and_tetris_popups_position_color_and_render(qapp):
+    from PySide6.QtGui import QImage, QPainter
     from chainbot.tetris.rules import TS_NONE, TS_FULL
     from chainbot.ui import theme
     from chainbot.ui.board import FieldPainter, puyo_popup_state, draw_puyo_popup
     from chainbot.ui.tboard import TFieldPainter, SCALE, draw_tetris_popup
-
-    app = QGuiApplication.instance() or QGuiApplication([])
-    assert app is not None
 
     img = QImage(320, 480, QImage.Format_ARGB32)
     img.fill(0)

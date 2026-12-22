@@ -327,7 +327,6 @@ class PuyoChallengeState:
     remaining_ms: float = 0.0
     blobs_popped: int = 0
     garbage_cleared: int = 0
-    garbage_spawned: int = 0
     best_chain: int = 0
     best_chain_score: int = 0
     ladder_target: int = 1
@@ -449,7 +448,6 @@ class PuyoLabGame:
             init_rows = max(2, min(4, self._vis // 4))
             init_blobs = min(c.target_garbage, init_rows * self._cols) if c.target_garbage > 0 else init_rows * self._cols
             drop_garbage(self.board, init_blobs, self.rng)
-            self.ch.garbage_spawned = init_blobs
             self.ch.next_trickle_ms = 4500.0
 
     def _fever_interval_ms(self) -> float:
@@ -687,11 +685,11 @@ class PuyoLabGame:
             on_board = int(np.sum(self.board == GARBAGE)) + self.pending
             want = max(self._cols * 2, (self._cols * self._vis) // 4)
             if on_board < want:
-                rem = (c.target_garbage - ch.garbage_spawned) if c.target_garbage > 0 else self._cols * 2
+                # (garbage offset by a chain never lands: it still has to come, or the target could not be reached)
+                rem = (c.target_garbage - ch.garbage_cleared - on_board) if c.target_garbage > 0 else self._cols * 2
                 drop = min(rem, self._cols)
                 if drop > 0:
                     self.pending += drop
-                    ch.garbage_spawned += drop
             ch.next_trickle_ms += 3800.0
 
     def tick_frame(self):
