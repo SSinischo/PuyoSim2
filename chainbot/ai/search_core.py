@@ -8,9 +8,9 @@ import numpy as np
 
 from ..core import (njit, JIT, get_heights, place, resolve, resolve_fast, group_size_at, legal_moves)
 from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT, GROUP_BONUS
-from .bits import (U, U0, U1, U16, U32, U48, VLO, VHI, NW, popc, from_board, to_board, bit_heights, neighbours, chain,
+from .bits import (U, U0, U1, U16, U48, VLO, VHI, NW, popc, from_board, to_board, bit_heights, neighbours, chain,
                    put_pair, put_garbage, pops_colour, field_hash)
-from .forms import F_T, F_CELLS, F_N, F_W, F_KIND, N_KINDS
+from .forms import F_T, F_CELLS, F_N, F_W, F_KIND
 
 N_WTS = 37
 N_POT = 8          # length of the potential/evaluation output vector
@@ -1073,7 +1073,8 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     A path ends when it fires a chain of 2+ (recorded in out_fire/out_fchain/out_fdepth/out_fpath,
     best score per first move); single pops are allowed and banked. For paths that keep building,
     out_val[m] is the best evaluation at the deepest ply reached, out_pot[m] its potential
-    (score, chain, score after the unseen-pair discount) and out_path[m] the moves that lead there. Returns the number of boards expanded.
+    (score, chain, score after the unseen-pair discount) and out_path[m] the moves that lead there. Returns the
+    number of boards expanded.
 
     gdrop[d] garbage falls after the placement of ply d on a path that has not fired (the partial
     row into the columns listed first in gperm), as in the engine: a chain fired before it lands

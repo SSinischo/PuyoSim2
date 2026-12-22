@@ -50,7 +50,7 @@ def _opt(key, default):
 CHARTS = {
     "rating": ("Rating", "{:.0f}", None, None, +1, None, True,
                "Strength against search-AI presets with fixed ratings (Beginner 500, Easy 800, Normal 950, "
-               "Hard 1250, Strong 1400). Measured each time a new version is made."),
+               "Hard 1490, Strong 1630). Measured each time a new version is made."),
     "ladder": ("Ladder vs earlier versions", "{:.0f}", None, None, +1, None, False,
                "Each new version adds the margin by which it beat the previous one, so this keeps climbing as "
                "long as versions keep improving on each other (it is not comparable between bots)."),
@@ -318,8 +318,8 @@ when it plays a game. It does not change training.</p>
 """
 
 STRENGTH_HELP = """
-<p><b>Rating</b> is anchored to the search-AI presets (Beginner 500, Easy 800, Normal 950, Hard 1250,
-Strong 1400): each new version plays them, and its win rates give the rating. Stronger presets are only tried
+<p><b>Rating</b> is anchored to the search-AI presets (Beginner 500, Easy 800, Normal 950, Hard 1490,
+Strong 1630): each new version plays them, and its win rates give the rating. Stronger presets are only tried
 once it wins at least half of its games against the one below.</p>
 <p><b>Ladder</b> adds up the margins by which each version beat the one before. It shows steady progress
 between versions, but is not comparable between bots.</p>

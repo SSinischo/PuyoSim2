@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..core import njit, JIT, HAVE_NUMBA
-from ..rules import W, H, VIS, GARBAGE, CHAIN_POWER, COLOR_BONUS, GROUP_BONUS
+from ..rules import W, H, GARBAGE, CHAIN_POWER, COLOR_BONUS, GROUP_BONUS
 
 U = np.uint64
 NW = 12                                  # words per field

@@ -48,8 +48,10 @@ from .agent import softmax, stack_children, C_V, MIX2, value_weight, target_valu
 from .lookahead import rollout_q
 from .store import BotStore, DEFAULT_SETTINGS
 
-ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1250, "strong": 1400, "aggressive": 1300,
-           "builder": 1400, "max": 1450}
+# from Hard up: raised in December 2026 by what the levels gained in matches against their previous versions, so
+# that a bot keeps its rating
+ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1490, "strong": 1630, "aggressive": 1470,
+           "builder": 1630, "max": 1730}
 SEARCH_SCALE = {"beginner": 1.0, "easy": 1.0, "rush": 1.0, "rush3": 1.0}   # others: half budget in training
 
 # Training-only sparring partners that attack early and often with small chains, so the bot learns

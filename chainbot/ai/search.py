@@ -134,7 +134,8 @@ PRESETS = {p.key: p for p in [
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
            lookahead=3, width=144, depth=12, futures=12, think_ms=600, grow_ratio=1.04, crowd=68, verify=True,
            garbage_sim=True, tetris_defence=True, tuned=True),
-    # futures=16 measured 64-96 (40%) against the previous Max (96 wide, 10 futures); 10 futures restores parity
+    # against Strong: 41-23 (64%). In a live game it thinks for about 90 ms a move, during which the pair already
+    # falls: a still bigger search would cost it pace
     Preset("max", "Maximum", "Widest and deepest search; slow.",
            lookahead=3, width=256, depth=13, futures=16, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
            garbage_sim=True, tetris_defence=True, tuned=True),

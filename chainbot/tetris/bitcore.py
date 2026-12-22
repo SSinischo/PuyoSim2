@@ -14,8 +14,8 @@ import numpy as np
 
 from ..core import njit, JIT
 from ..ai.bits import U, U0, U1, popc, ctz, clz, pext
-from .rules import (W, H, VIS, FULL, T, O, I, S, Z, TS_NONE, TS_MINI, TS_FULL, CELLS, KICKS, SPAWN_X, SPAWN_Y,
-                    GAUGE_NUISANCE, GAUGE_MAX)
+from .rules import (W, H, VIS, T, O, I, S, Z, TS_NONE, CELLS, KICKS, SPAWN_X, SPAWN_Y, GAUGE_NUISANCE,
+                    GAUGE_MAX)
 from .core import attack
 from .search_core import (
     W_HEIGHT, W_TOP_HALF, W_TOP_QUARTER, W_BUMP, W_BUMP_SQ, W_ROW_TRANS, W_CAVITY, W_CAVITY_SQ, W_OVERHANG,
@@ -1013,7 +1013,8 @@ class Front:
 
     def copy(self):
         f = Front.__new__(Front)
-        f.b, f.i, f.acc, f.mask, f.path = self.b.copy(), self.i.copy(), self.acc.copy(), self.mask.copy(), self.path.copy()
+        f.b, f.i, f.acc = self.b.copy(), self.i.copy(), self.acc.copy()
+        f.mask, f.path = self.mask.copy(), self.path.copy()
         f.n, f.d = self.n, self.d
         return f
 
@@ -1033,7 +1034,9 @@ class BeamSearch:
         self.can_hold = bool(o.can_hold)
         self.op_allow, self.op_req, self.op_id = openers
         solo = bool(o.solo)
-        self.opp_eff = (int(o.opp_height or 0) + int(o.opp_pending or 0)) if (not solo and o.opp_kind == "tetris") else 0
+        self.opp_eff = 0
+        if not solo and o.opp_kind == "tetris":
+            self.opp_eff = int(o.opp_height or 0) + int(o.opp_pending or 0)
         pvt = bool(not solo and o.opp_kind == "puyo" and getattr(o.rules, "pvt_gauge", True))
         unready = (int(getattr(o, "incoming", 0) or 0) + int(getattr(o, "opp_threat", 0) or 0)) if pvt else 0
         mf = max(1, int(getattr(o, "move_frames", 24) or 24))

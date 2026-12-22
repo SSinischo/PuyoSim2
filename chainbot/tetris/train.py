@@ -36,7 +36,9 @@ from . import nn as tnn
 from .engine import TMove
 from .search import TetrisSearchAI, PRESETS as TPRESETS
 
-ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1250, "strong": 1400}
+# Hard and Strong: raised in December 2026 by what they gained in matches against their previous versions, so
+# that a bot keeps its rating
+ANCHORS = {"beginner": 500, "easy": 800, "normal": 950, "hard": 1490, "strong": 1630}
 TETRIS_DEFAULTS = dict(teacher="strong", pvt_share=0.25, openers=False)   # openers: see nn.opener_move
 
 DEFAULT_OPTS = dict(
