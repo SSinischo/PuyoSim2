@@ -220,3 +220,53 @@ def test_every_tetris_lab_hint_style_gives_a_move(tmp_path):
         page.timer.stop()
         page.close()
     del app
+
+
+def test_puyo_lab_ticks_and_hints_every_pair(tmp_path):
+    import os
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from chainbot.ui.lab import PuyoLabPage
+    page = PuyoLabPage(None, HighScoreStore(tmp_path / "hs.json"))
+    page.timer.stop()                                     # (the test ticks: an error in a tick must fail it)
+
+    def until_next_pair():
+        end = time.time() + 10
+        page._tick()
+        while (page.game.piece is None or page.game.phase != PH_FALL) and time.time() < end:
+            time.sleep(0.002)
+            page._tick()
+        assert page.game.piece is not None
+
+    try:
+        page.show()
+        page.chk_hints.setChecked(True)
+        for n in range(6):
+            until_next_pair()
+            assert page.game.moves == n and page.current_hint is not None
+            if n % 2:
+                page.play_bot_move()
+            else:                                         # the user's own drop
+                x = page.game.piece.x
+                page.on_key(Qt.Key_A, True)
+                page._tick()
+                assert page.game.piece.x == x - 1
+                page.on_key(Qt.Key_W, True)
+                page._tick()
+        until_next_pair()
+        page.game.undo()
+        page._tick()
+        assert page.game.moves < 6 and page.current_hint is not None
+        # live: a pair falls by itself at the game's pace
+        page.new_game()
+        page.set_mode("live")
+        y = page.game.piece.y
+        for _ in range(3 * page.game.timing.fall_interval):
+            page.game.tick_frame()
+        assert page.game.piece.y == y - 3
+    finally:
+        page.close()
+    del app

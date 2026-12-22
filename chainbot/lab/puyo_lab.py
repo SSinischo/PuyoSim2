@@ -764,7 +764,7 @@ class PuyoLabGame:
                     p.lock_t += 1
                     if p.lock_t >= self.timing.lock_delay:
                         self._lock()
-        inp.left = inp.right = inp.cw = inp.ccw = inp.hard = inp.hold = False
+        inp.left = inp.right = inp.cw = inp.ccw = inp.hard = False
 
     def _lock(self):
         p = self.piece

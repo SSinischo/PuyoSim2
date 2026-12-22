@@ -377,6 +377,7 @@ class PuyoLabPage(QWidget):
         self.game.on_challenge_end = self._on_challenge_end
         self.current_hint: int | None = None
         self._hint_ai: SearchAI | None = None
+        self._hint_for = None                  # the pair the hint was last worked out for
         self._last_t = time.perf_counter()
 
         root = QHBoxLayout(self)
@@ -697,7 +698,13 @@ class PuyoLabPage(QWidget):
         self.refresh_all()
         self.canvas.setFocus()
 
+    def _piece_in_play(self):
+        """Changes with every new pair, also after an undo; None between two pairs."""
+        g = self.game
+        return None if g.piece is None else (g.moves, g.pair_idx)
+
     def _compute_hint(self):
+        self._hint_for = self._piece_in_play()
         self.current_hint = None
         g = self.game
         if not self.chk_hints.isChecked() or g.is_challenge or not g.is_classic or g.s.mode == "edit" or g.over or g.piece is None:
@@ -811,10 +818,12 @@ class PuyoLabPage(QWidget):
         prev_moves = self.game.moves
         self.game.update(dt)
         if self.game.moves != prev_moves:
-            self._compute_hint()
             self.refresh_info()
         elif self.game.ch.active:
             self._update_ch_hud()
+        # (the next pair comes once the last one has settled and its chain is over)
+        if self._piece_in_play() != self._hint_for:
+            self._compute_hint()
         self.canvas.update()
 
     def _update_ch_hud(self):
