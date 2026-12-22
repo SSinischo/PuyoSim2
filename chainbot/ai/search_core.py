@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import (njit, JIT, get_heights, place, resolve, resolve_fast, group_size_at, legal_moves, drop_garbage)
+from ..core import (njit, JIT, get_heights, place, resolve, resolve_fast, group_size_at, legal_moves)
 from ..rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT, GROUP_BONUS
+from .bits import (U, U0, U1, U16, U32, U48, VLO, VHI, NW, popc, from_board, to_board, bit_heights, neighbours, chain,
+                   put_pair, put_garbage, pops_colour, field_hash)
 from .forms import F_T, F_CELLS, F_N, F_W, F_KIND, N_KINDS
 
-N_WTS = 29
+N_WTS = 37
 N_POT = 8          # length of the potential/evaluation output vector
-MAX_DEPTH = 12
+MAX_DEPTH = 24
 # value of a line that the incoming garbage buries (spawn cell filled): far below any real board,
 # but finite, so averaging over sampled futures says how often a move dies
 DEAD_VAL = -60000.0
@@ -49,6 +51,15 @@ def default_weights() -> np.ndarray:
     w[26] = 0.0    # opener: value per matched cell of the chosen opener (forms.OPENERS); 0 = none
     w[27] = -1.0   # opener: which one (index into forms.OPENERS)
     w[28] = 36.0   # opener: blob count at which its bonus has faded out (it is an opening)
+    # building terms found by simulation (tools/tune_puyo.py); 0 (350 for w[35]) = the earlier evaluation
+    w[29] = 0.0    # per group of three
+    w[30] = 0.0    # per row the potential chain's trigger lies above the floor
+    w[31] = 0.0    # per row (+2) a split pair falls: a split costs time
+    w[32] = 0.0    # decision layer: how far a chain fired in a sampled future counts logarithmically
+    w[33] = 0.0    # the best chain another colour would trigger (logarithmic, like w[17])
+    w[34] = 0.0    # per row the columns stray from a shallow bowl
+    w[35] = 350.0  # cost of an unproductive single pop while building
+    w[36] = 0.0    # per blob the potential chain leaves on the field
     return w
 
 
@@ -58,6 +69,7 @@ def classic_weights() -> np.ndarray:
     w[4] = 9.0
     w[5] = 45.0
     w[11:] = 0.0
+    w[35] = 350.0      # was a constant then
     return w
 
 
@@ -419,12 +431,199 @@ def all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info):
     return best
 
 
+# ----------------------------------------------------------------------------- the same on bitboards
+# Form templates as cell masks: F_MASK[t, letter, word], F_ALL[t, word], F_LET[t] letters
+F_MASK = np.zeros((F_T, 8, 2), dtype=np.uint64)
+F_ALL = np.zeros((F_T, 2), dtype=np.uint64)
+F_LET = np.zeros(F_T, dtype=np.int32)
+for _t in range(F_T):
+    for _i in range(int(F_N[_t])):
+        _x, _y, _l = (int(v) for v in F_CELLS[_t, _i])
+        _bit = np.uint64(1 << ((_x & 3) * 16 + _y))
+        F_MASK[_t, _l, _x >> 2] |= _bit
+        F_ALL[_t, _x >> 2] |= _bit
+        F_LET[_t] = max(F_LET[_t], _l + 1)
+
+
 @njit(**JIT)
-def _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc):
-    potential_by_colour(b, hs, ncolors, 2, grp, wb, mark, fall, info, pot, pc)
+def _forms_bits(b, nc, k0, k1, op):
+    """(corner form, stairs / sandwich, opener op) template scores; families not asked for give 0."""
+    r0 = 0.0
+    r1 = 0.0
+    r2 = 0.0
+    for t in range(F_T):
+        kind = F_KIND[t]
+        if kind == 0:
+            if not k0:
+                continue
+        elif kind == 1:
+            if not k1:
+                continue
+        elif kind != 2 + op:
+            continue
+        ma = F_ALL[t, 0]
+        mb = F_ALL[t, 1]
+        if ((b[0] & ma) | (b[1] & mb)) != U0:
+            continue
+        ok = True
+        used = 0
+        filled = 0
+        for l in range(F_LET[t]):
+            la = F_MASK[t, l, 0]
+            lb = F_MASK[t, l, 1]
+            col = 0
+            for c in range(1, nc + 1):
+                n = popc(b[2 * c] & la) + popc(b[2 * c + 1] & lb)
+                if n > 0:
+                    if col != 0 or (used >> c) & 1:
+                        ok = False
+                        break
+                    col = c
+                    filled += n
+            if not ok:
+                break
+            if col:
+                used |= 1 << col
+        if ok and filled > 1:
+            if kind >= 2:
+                s = F_W[t] * filled                   # openers: every right cell counts, from the first ones
+                if s > r2:
+                    r2 = s
+            else:
+                s = F_W[t] * filled * filled / F_N[t]
+                if kind == 0:
+                    if s > r0:
+                        r0 = s
+                elif s > r1:
+                    r1 = s
+    return r0, r1, r2
+
+
+@njit(**JIT)
+def _potential_bits(b, hs, nc, tmp, out, pc):
+    """potential_by_colour(max_extra=2) on a bitboard. Returns (discounted score, blobs popped)."""
+    best_v = 0.0
+    best_pop = 0
+    for i in range(5):
+        out[i] = 0
+    for i in range(16):
+        pc[i] = 0
+    if hs[2] > 11:
+        return 0.0, 0
+    lo = 2
+    while lo > 0 and hs[lo - 1] <= 11:
+        lo -= 1
+    hi = 2
+    while hi < W - 1 and hs[hi + 1] <= 11:
+        hi += 1
+    nw = 2 * nc + 2
+    for x in range(lo, hi + 1):
+        h = hs[x]
+        if h >= VIS:
+            continue
+        a0 = U0
+        b0 = U0
+        bit = U1 << U((x & 3) * 16 + h)
+        if x < 4:
+            a0 = bit
+        else:
+            b0 = bit
+        two = h + 1 < VIS
+        a2 = a0
+        b2 = b0
+        if two:
+            a2 = a0 | (a0 << U1)
+            b2 = b0 | (b0 << U1)
+        n1a, n1b = neighbours(a0, b0)
+        n2a, n2b = neighbours(a2, b2)
+        for c in range(1, nc + 1):
+            va = b[2 * c] & VLO
+            vb = b[2 * c + 1] & VHI
+            if (((n1a | n2a) & va) | ((n1b | n2b) & vb)) == U0:
+                continue
+            k = 0
+            if ((n1a & va) | (n1b & vb)) != U0:
+                sa = a0 | (n1a & va)
+                sb = b0 | (n1b & vb)
+                na, nb = neighbours(sa, sb)
+                sa |= na & va
+                sb |= nb & vb
+                if popc(sa) + popc(sb) < 4:
+                    na, nb = neighbours(sa, sb)
+                    sa |= na & va
+                    sb |= nb & vb
+                if popc(sa) + popc(sb) >= 4:
+                    k = 1
+            if k == 0 and two:
+                sa = a2 | (n2a & va)
+                sb = b2 | (n2b & vb)
+                if popc(sa) + popc(sb) < 4:
+                    na, nb = neighbours(sa, sb)
+                    sa |= na & va
+                    sb |= nb & vb
+                if popc(sa) + popc(sb) >= 4:
+                    k = 2
+            if k == 0:
+                continue
+            for i in range(nw):
+                tmp[i] = b[i]
+            if k == 1:
+                tmp[2 * c] |= a0
+                tmp[2 * c + 1] |= b0
+            else:
+                tmp[2 * c] |= a2
+                tmp[2 * c + 1] |= b2
+            s, ch, pop = chain(tmp, nc, 0)
+            if s > pc[(k - 1) * 8 + c]:
+                pc[(k - 1) * 8 + c] = s
+            v = s * (1.0 if k == 1 else 0.8)
+            if v > best_v:
+                best_v = v
+                best_pop = pop
+                out[0] = s
+                out[1] = ch
+                out[2] = k
+                out[3] = x
+                out[4] = c
+    return best_v, best_pop
+
+
+@njit(**JIT)
+def _all_clear_bits(b, hs, nc, tmp):
+    """all_clear_reach on a bitboard."""
+    best = 0.0
+    for x in range(W):
+        h = hs[x]
+        if h >= VIS - 1:
+            continue
+        w = x >> 2
+        bit = U1 << U((x & 3) * 16 + h)
+        for c in range(1, nc + 1):
+            for k in range(1, 3):
+                for i in range(NW):
+                    tmp[i] = b[i]
+                tmp[2 * c + w] |= bit if k == 1 else (bit | (bit << U1))
+                s, ch, pop = chain(tmp, nc, 0)
+                if ch == 0:
+                    continue
+                left = U0
+                for i in range(2 * nc + 2):
+                    left |= tmp[i]
+                if left == U0:
+                    v = 1.0 if k == 1 else 0.6
+                    if v > best:
+                        best = v
+                break
+    return best
+
+
+@njit(**JIT)
+def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals):
+    """Static value of a settled field, in score points (see evaluate)."""
+    best_v, best_pop = _potential_bits(b, hs, ncolors, tmp, pot, pc)
     # blobs the potential chain pops beyond four per link: fat links and double pops spend blobs
     # that could have been further links
-    waste = info[3] - 4 * pot[1]
+    waste = best_pop - 4 * pot[1]
     if waste < 0:
         waste = 0
     main = pot[0] * (1.0 if pot[2] <= 1 else wts[1])
@@ -453,51 +652,67 @@ def _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, 
     if wts[17] > 0.0 and main > wts[17]:
         main = wts[17] * (1.0 + np.log(main / wts[17]))
     v = wts[0] * main + wts[2] * pot[1] - wts[24] * waste
-    if wts[25] > 0.0:
+    blobs = 0
+    for x in range(W):
+        blobs += hs[x]
+    if pot[1] > 0:
+        if wts[30] != 0.0:
+            v += wts[30] * hs[pot[3]]
+        if wts[36] != 0.0:
+            v -= wts[36] * (blobs - popc(b[0]) - popc(b[1]) + pot[2] - best_pop)
+        if wts[33] != 0.0:
+            s2 = 0.0
+            for c in range(1, ncolors + 1):
+                if c != pot[4]:
+                    e = pc[c] if pc[c] > wts[1] * pc[8 + c] else wts[1] * pc[8 + c]
+                    if e > s2:
+                        s2 = e
+            if wts[17] > 0.0 and s2 > wts[17]:
+                s2 = wts[17] * (1.0 + np.log(s2 / wts[17]))
+            v += wts[33] * s2
+    if wts[25] > 0.0 and 0 < blobs <= 24:
         # a small field that one trigger would clear completely: an all clear within reach
-        blobs = 0
-        for x in range(W):
-            blobs += hs[x]
-        if 0 < blobs <= 24:
-            v += 0.5 * wts[25] * all_clear_reach(b, hs, ncolors, grp, wb, mark, fall, info)
+        v += 0.5 * wts[25] * _all_clear_bits(b, hs, ncolors, tmp)
     if wts[12] > 0.0:
-        ll = latent_links(b, hs)
+        ib = np.empty((W, H), dtype=np.int8)
+        to_board(b, ib)
+        ll = latent_links(ib, hs)
         pot[6] = int(ll * 100)
         v += wts[12] * ll
     ofade = 0.0
     if wts[26] > 0.0 and wts[27] >= 0.0:
-        ob = 0
-        for x in range(W):
-            ob += hs[x]
-        ofade = 1.0 - ob / wts[28] if wts[28] > 0.0 else 1.0
+        ofade = 1.0 - blobs / wts[28] if wts[28] > 0.0 else 1.0
     if wts[13] > 0.0 or wts[19] > 0.0 or ofade > 0.0:
-        # the opener templates are scored only while an opener is in play (they cost time)
-        fo = fo_all if ofade > 0.0 else fo2
-        _form_score_s(b, fo, lc)
-        fs = wts[13] * fo[0] + wts[19] * fo[1]
+        # templates of a family are scored only while its weight is on (they cost time)
+        f0, f1, f2 = _forms_bits(b, ncolors, wts[13] > 0.0, wts[19] > 0.0, int(wts[27]) if ofade > 0.0 else -9)
+        fs = wts[13] * f0 + wts[19] * f1
         if ofade > 0.0:
-            fs += wts[26] * fo[2 + int(wts[27])] * ofade
+            fs += wts[26] * f2 * ofade
         if wts[20] > 0.0:                      # forms matter most while the board is young
-            blobs = 0
-            for x in range(W):
-                blobs += hs[x]
             fade = 1.0 - blobs / wts[20]
             fs = fs * fade if fade > 0.0 else 0.0
-        pot[7] = int(fo[0] * 100 + fo[1] * 100)
+        pot[7] = int(f0 * 100 + f1 * 100)
         v += fs
     links = 0
-    garb = 0
-    for x in range(W):
-        top = hs[x] if hs[x] < VIS else VIS
-        for y in range(top):
-            c = b[x, y]
-            if c == GARBAGE:
-                garb += 1
-                continue
-            if x + 1 < W and b[x + 1, y] == c:
-                links += 1
-            if y + 1 < VIS and b[x, y + 1] == c:
-                links += 1
+    trip = 0
+    for c in range(1, ncolors + 1):
+        va = b[2 * c] & VLO
+        vb = b[2 * c + 1] & VHI
+        ua = va & (va << U1)
+        ub = vb & (vb << U1)
+        ra = va & (va << U16)
+        rb = vb & ((vb << U16) | (va >> U48))
+        links += popc(ua) + popc(ub) + popc(ra) + popc(rb)
+        if wts[29] != 0.0:
+            # a cell with two neighbours is the middle of a group of three (no larger group is standing)
+            da = va & (va >> U1)
+            db = vb & (vb >> U1)
+            la = va & ((va >> U16) | (vb << U48))
+            lb = vb & (vb >> U16)
+            trip += (popc((ua & da) | (ra & la) | ((ua | da) & (ra | la)))
+                     + popc((ub & db) | (rb & lb) | ((ub | db) & (rb | lb))))
+    v += wts[29] * trip
+    garb = popc(b[0] & VLO) + popc(b[1] & VHI)
     v += wts[3] * links - wts[6] * garb
     bump = 0
     mx = 0
@@ -519,6 +734,10 @@ def _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, 
         if dep > 2:
             v -= wts[8] * (dep - 2)
     v += wts[9] * ((hs[0] + hs[5]) - (hs[2] + hs[3]))
+    if wts[34] != 0.0:
+        avg = blobs / 6.0
+        v -= wts[34] * (abs(hs[0] - avg - 1.0) + abs(hs[1] - avg) + abs(hs[2] - avg + 1.0)
+                        + abs(hs[3] - avg + 1.0) + abs(hs[4] - avg) + abs(hs[5] - avg - 1.0))
     return v
 
 
@@ -529,12 +748,12 @@ def evaluate(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot):
     pot (length N_POT) receives the potential() output, then pot[5] = the potential after the
     unseen-pair discount, pot[6] = latent links x100, pot[7] = form score x100.
     """
+    p = np.empty(NW, dtype=np.uint64)
+    tmp = np.empty(NW, dtype=np.uint64)
     pc = np.zeros(16, dtype=np.int32)
     vals = np.zeros(8)
-    fo2 = np.zeros(2)
-    fo_all = np.zeros(N_KINDS)
-    lc = np.zeros(8, dtype=np.int8)
-    return _eval_s(b, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
+    from_board(b, p)
+    return _eval_bits(p, hs, wts, ncolors, tmp, pot, pc, vals)
 
 
 @njit(**JIT)
@@ -586,73 +805,44 @@ def root_moves(board, ca, cc, wts, ncolors, r_legal, r_score, r_chain, r_eval, r
 
 
 @njit(**JIT)
-def _hash(b):
-    h = 1469598103934665603
-    for x in range(W):
-        for y in range(H):
-            h = ((h ^ (b[x, y] + 1)) * 1099511628211) & 0x7FFFFFFFFFFFFFFF
-    if h == 0:
-        h = 1
-    return h
-
-
-@njit(**JIT)
-def _boards_equal(a, b):
-    for x in range(W):
-        for y in range(H):
-            if a[x, y] != b[x, y]:
-                return False
-    return True
-
-
-@njit(**JIT)
 def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
                 pairs, start_d, end_d, width, wts, ncolors,
                 out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
                 gdrop, gperm, save_frontier,
                 f_boards, f_first, f_acc, f_acb, f_path):
-    """Run beam expansion from ply start_d up to end_d (exclusive), optionally exporting the frontier."""
+    """Run beam expansion from ply start_d up to end_d (exclusive), optionally exporting the frontier.
+    Fields are bitboards (bits.py)."""
     ncand_max = width * 22
-    nxt = np.empty((width, W, H), dtype=np.int8)
+    nxt = np.empty((width, NW), dtype=np.uint64)
     nxt_first = np.zeros(width, dtype=np.int8)
     nxt_acc = np.zeros(width, dtype=np.int32)
     nxt_acb = np.zeros(width)
     cand_acb = np.empty(ncand_max)
     nxt_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
-    cand = np.empty((ncand_max, W, H), dtype=np.int8)
+    cand = np.empty((ncand_max, NW), dtype=np.uint64)
     cand_val = np.empty(ncand_max, dtype=np.float64)
     cand_par = np.empty(ncand_max, dtype=np.int32)
     cand_move = np.empty(ncand_max, dtype=np.int8)
     cand_acc = np.empty(ncand_max, dtype=np.int32)
     cand_pot = np.empty((ncand_max, 3), dtype=np.int32)
-    cand_hash = np.empty(ncand_max, dtype=np.int64)
+    cand_hash = np.empty(ncand_max, dtype=np.uint64)
     hsize = 64
     while hsize < width * 8:
         hsize *= 2
-    table = np.zeros(hsize, dtype=np.int64)
+    table = np.zeros(hsize, dtype=np.uint64)
     ehsize = 128
     while ehsize < ncand_max * 2:
         ehsize *= 2
-    e_hash = np.zeros(ehsize, dtype=np.int64)
+    e_hash = np.zeros(ehsize, dtype=np.uint64)
     e_idx = np.empty(ehsize, dtype=np.int32)
-    e_val = np.empty(ehsize, dtype=np.float64)
-    e_pot0 = np.empty(ehsize, dtype=np.int32)
-    e_pot1 = np.empty(ehsize, dtype=np.int32)
-    e_pot5 = np.empty(ehsize, dtype=np.int32)
+    ev_of = np.empty(ncand_max, dtype=np.float64)       # evaluation of each candidate before its path's extras
     hs0 = np.zeros(W, dtype=np.int32)
     hs = np.zeros(W, dtype=np.int32)
     legal = np.zeros(22, dtype=np.int8)
-    grp = np.empty(W * H, dtype=np.int16)
-    wb = np.empty((W, H), dtype=np.int8)
-    mark = np.zeros((W, H), dtype=np.int8)
-    fall = np.zeros((W, H), dtype=np.int8)
-    info = np.zeros(4, dtype=np.int32)
+    tmp = np.empty(NW, dtype=np.uint64)
     pot = np.zeros(N_POT, dtype=np.int32)
     pc = np.zeros(16, dtype=np.int32)
     vals = np.zeros(8)
-    fo2 = np.zeros(2)
-    fo_all = np.zeros(N_KINDS)
-    lc = np.zeros(8, dtype=np.int8)
 
     expanded = 0
     if end_d > MAX_DEPTH:
@@ -661,60 +851,42 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
     for d in range(start_d, end_d):
         if n_cur == 0:
             break
-        ca = pairs[d, 0]
-        cc = pairs[d, 1]
+        ca = int(pairs[d, 0])
+        cc = int(pairs[d, 1])
         for fm in range(22):
             in_beam[fm] = 0
         if d > 0:
             for i in range(n_cur):
                 in_beam[cur_first[i]] = 1
         for k in range(ehsize):
-            e_hash[k] = 0
+            e_hash[k] = U0
         n_cand = 0
         for i in range(n_cur):
-            pb = cur[i]
-            get_heights(pb, hs0)
+            bit_heights(cur[i], ncolors, hs0)
             legal_moves(hs0, ca == cc, legal)
+            pgarb = -1
             for m in range(22):
                 if legal[m] == 0:
                     continue
                 cb = cand[n_cand]
                 for x in range(W):
                     hs[x] = hs0[x]
-                    for y in range(H):
-                        cb[x, y] = pb[x, y]
-                place(cb, hs, MOVE_X[m], MOVE_ROT[m], ca, cc)
-                # quick pop check on the two newly dropped blobs: ~90% of placements pop nothing
-                mx0 = MOVE_X[m]
-                mrot = MOVE_ROT[m]
-                may_pop = False
-                if mrot == 0 or mrot == 2:
-                    h_top = hs[mx0]
-                    if h_top >= 1 and h_top - 1 < VIS and group_size_at(cb, mx0, h_top - 1, grp) >= 4:
-                        may_pop = True
-                    elif h_top >= 2 and h_top - 2 < VIS and group_size_at(cb, mx0, h_top - 2, grp) >= 4:
-                        may_pop = True
-                else:
-                    mx1 = mx0 + 1 if mrot == 1 else mx0 - 1
-                    h0 = hs[mx0] - 1
-                    h1 = hs[mx1] - 1
-                    if h0 >= 0 and h0 < VIS and group_size_at(cb, mx0, h0, grp) >= 4:
-                        may_pop = True
-                    elif h1 >= 0 and h1 < VIS and group_size_at(cb, mx1, h1, grp) >= 4:
-                        may_pop = True
-                if may_pop:
-                    s = resolve_fast(cb, mark, grp, info, 0)
-                else:
-                    s = 0
-                    info[0] = 0
-                    info[1] = 0
-                    info[2] = 0
+                for k in range(NW):
+                    cb[k] = cur[i, k]
+                put_pair(cb, hs, int(MOVE_X[m]), int(MOVE_ROT[m]), ca, cc)
+                split = 0
+                if wts[31] != 0.0 and (MOVE_ROT[m] & 1):
+                    split = abs(hs0[MOVE_X[m]] - hs0[MOVE_X[m] + (1 if MOVE_ROT[m] == 1 else -1)])
+                s = 0
+                nch = 0
+                if pops_colour(cb, ca) or (cc != ca and pops_colour(cb, cc)):
+                    s, nch, popped = chain(cb, ncolors, 0)
                 expanded += 1
                 first = m if d == 0 else cur_first[i]
-                if info[0] >= 2:
+                if nch >= 2:
                     if s > out_fire[first]:
                         out_fire[first] = s
-                        out_fchain[first] = info[0]
+                        out_fchain[first] = nch
                         out_fdepth[first] = d
                         for k in range(d):
                             out_fpath[first, k] = cur_path[i, k]
@@ -722,64 +894,57 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
                         for k in range(d + 1, MAX_DEPTH):
                             out_fpath[first, k] = -1
                     continue
-                if cb[2, 11] != 0:
+                if nch > 0:
+                    bit_heights(cb, ncolors, hs)
+                if hs[2] >= VIS:
                     continue
                 cleared = False
-                popped_chain = info[0]
                 pop_pen = 0.0
-                if popped_chain > 0:
-                    get_heights(cb, hs)
+                if nch > 0:
                     if wts[25] > 0.0:
                         cleared = True
                         for x in range(W):
                             if hs[x] != 0:
                                 cleared = False
                     # penalise unproductive 1-chain pops that clear no garbage and do not all-clear
-                    if wts[10] <= 0.0 and popped_chain == 1 and not cleared and s <= 120:
-                        g_before = 0
-                        g_after = 0
-                        for x in range(W):
-                            for y in range(VIS):
-                                if pb[x, y] == GARBAGE:
-                                    g_before += 1
-                                if cb[x, y] == GARBAGE:
-                                    g_after += 1
-                        if g_after >= g_before:
-                            pop_pen = -350.0
+                    if wts[10] <= 0.0 and nch == 1 and not cleared and s <= 120:
+                        if pgarb < 0:
+                            pgarb = popc(cur[i, 0] & VLO) + popc(cur[i, 1] & VHI)
+                        if popc(cb[0] & VLO) + popc(cb[1] & VHI) >= pgarb:
+                            pop_pen = -wts[35]
+                if split > 0:
+                    pop_pen -= wts[31] * (split + 2)
                 acc = cur_acc[i] + s
                 dead = False
                 if gdrop[d] > 0:
-                    drop_garbage(cb, hs, gdrop[d], gperm, fall)
-                    get_heights(cb, hs)
-                    dead = cb[2, 11] != 0
+                    put_garbage(cb, hs, gdrop[d], gperm)
+                    dead = hs[2] >= VIS
                 if dead:
                     cand_val[n_cand] = DEAD_VAL
-                    cand_hash[n_cand] = 0
+                    cand_hash[n_cand] = U0
                     pot[0] = 0
                     pot[1] = 0
                     pot[5] = 0
                 else:
-                    hv = _hash(cb)
+                    hv = field_hash(cb, ncolors)
                     cand_hash[n_cand] = hv
-                    eslot = hv & (ehsize - 1)
+                    eslot = np.int64(hv & U(ehsize - 1))
                     hit = False
-                    while e_hash[eslot] != 0:
-                        if e_hash[eslot] == hv and _boards_equal(cand[e_idx[eslot]], cb):
-                            ev = e_val[eslot]
-                            pot[0] = e_pot0[eslot]
-                            pot[1] = e_pot1[eslot]
-                            pot[5] = e_pot5[eslot]
+                    while e_hash[eslot] != U0:
+                        if e_hash[eslot] == hv:
+                            j = e_idx[eslot]
+                            ev = ev_of[j]
+                            pot[0] = cand_pot[j, 0]
+                            pot[1] = cand_pot[j, 1]
+                            pot[5] = cand_pot[j, 2]
                             hit = True
                             break
                         eslot = (eslot + 1) & (ehsize - 1)
                     if not hit:
-                        ev = _eval_s(cb, hs, wts, ncolors, grp, wb, mark, fall, info, pot, pc, vals, fo2, fo_all, lc)
+                        ev = _eval_bits(cb, hs, wts, ncolors, tmp, pot, pc, vals)
                         e_hash[eslot] = hv
                         e_idx[eslot] = n_cand
-                        e_val[eslot] = ev
-                        e_pot0[eslot] = pot[0]
-                        e_pot1[eslot] = pot[1]
-                        e_pot5[eslot] = pot[5]
+                    ev_of[n_cand] = ev
                     cand_val[n_cand] = ev + wts[10] * acc
                 acb = cur_acb[i] + (wts[25] if cleared else 0.0) + pop_pen
                 if not dead:
@@ -801,7 +966,7 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
             break
         order = np.argsort(-cand_val[:n_cand])
         for k in range(hsize):
-            table[k] = 0
+            table[k] = U0
         seen = np.zeros(22, dtype=np.int8)
         worst_surv = 1e18
         n_new = 0
@@ -825,9 +990,9 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
             if n_new >= width or cand_val[ci] <= DEAD_VAL:
                 continue
             hv = cand_hash[ci]
-            slot = hv & (hsize - 1)
+            slot = np.int64(hv & U(hsize - 1))
             dup = False
-            while table[slot] != 0:
+            while table[slot] != U0:
                 if table[slot] == hv:
                     dup = True
                     break
@@ -835,9 +1000,8 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
             if dup:
                 continue
             table[slot] = hv
-            for x in range(W):
-                for y in range(H):
-                    nxt[n_new, x, y] = cand[ci, x, y]
+            for k in range(NW):
+                nxt[n_new, k] = cand[ci, k]
             nxt_first[n_new] = first
             nxt_acc[n_new] = cand_acc[ci]
             nxt_acb[n_new] = cand_acb[ci]
@@ -862,15 +1026,29 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
         n_cur = n_new
     if save_frontier:
         for i in range(n_cur):
-            for x in range(W):
-                for y in range(H):
-                    f_boards[i, x, y] = cur[i, x, y]
+            for k in range(NW):
+                f_boards[i, k] = cur[i, k]
             f_first[i] = cur_first[i]
             f_acc[i] = cur_acc[i]
             f_acb[i] = cur_acb[i]
             for k in range(MAX_DEPTH):
                 f_path[i, k] = cur_path[i, k]
     return expanded, n_cur
+
+
+@njit(**JIT)
+def _clear_out(out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath):
+    for m in range(22):
+        out_val[m] = -1e18
+        out_fire[m] = 0
+        out_fchain[m] = 0
+        out_fdepth[m] = 0
+        out_pot[m, 0] = 0
+        out_pot[m, 1] = 0
+        out_pot[m, 2] = 0
+        for d in range(MAX_DEPTH):
+            out_path[m, d] = -1
+            out_fpath[m, d] = -1
 
 
 @njit(**JIT)
@@ -888,26 +1066,14 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
     offsets it, one fired later has to survive it. A line the garbage buries scores DEAD_VAL and
     is not expanded further.
     """
-    cur = np.empty((width, W, H), dtype=np.int8)
+    cur = np.empty((width, NW), dtype=np.uint64)
     cur_first = np.zeros(width, dtype=np.int8)
     cur_acc = np.zeros(width, dtype=np.int32)
     cur_acb = np.zeros(width)
     cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
-    for m in range(22):
-        out_val[m] = -1e18
-        out_fire[m] = 0
-        out_fchain[m] = 0
-        out_fdepth[m] = 0
-        out_pot[m, 0] = 0
-        out_pot[m, 1] = 0
-        out_pot[m, 2] = 0
-        for d in range(MAX_DEPTH):
-            out_path[m, d] = -1
-            out_fpath[m, d] = -1
-    for x in range(W):
-        for y in range(H):
-            cur[0, x, y] = board[x, y]
-    dummy_b = np.empty((1, W, H), dtype=np.int8)
+    _clear_out(out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath)
+    from_board(board, cur[0])
+    dummy_b = np.empty((1, NW), dtype=np.uint64)
     dummy_i8 = np.empty(1, dtype=np.int8)
     dummy_i32 = np.empty(1, dtype=np.int32)
     dummy_f64 = np.empty(1, dtype=np.float64)
@@ -924,27 +1090,15 @@ def beam_search(board, pairs, depth, width, wts, ncolors,
 def beam_prefix(board, pairs, depth, width, wts, ncolors,
                 out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
                 gdrop, gperm, f_boards, f_first, f_acc, f_acb, f_path):
-    """Run beam_search for `depth` visible plies and export the frontier for beam_resume.
+    """Run beam_search for `depth` visible plies and export the frontier (bitboards) for beam_resume.
     Returns (expanded, n_frontier)."""
-    cur = np.empty((width, W, H), dtype=np.int8)
+    cur = np.empty((width, NW), dtype=np.uint64)
     cur_first = np.zeros(width, dtype=np.int8)
     cur_acc = np.zeros(width, dtype=np.int32)
     cur_acb = np.zeros(width)
     cur_path = np.full((width, MAX_DEPTH), -1, dtype=np.int8)
-    for m in range(22):
-        out_val[m] = -1e18
-        out_fire[m] = 0
-        out_fchain[m] = 0
-        out_fdepth[m] = 0
-        out_pot[m, 0] = 0
-        out_pot[m, 1] = 0
-        out_pot[m, 2] = 0
-        for d in range(MAX_DEPTH):
-            out_path[m, d] = -1
-            out_fpath[m, d] = -1
-    for x in range(W):
-        for y in range(H):
-            cur[0, x, y] = board[x, y]
+    _clear_out(out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath)
+    from_board(board, cur[0])
     return _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, 1,
                        pairs, 0, depth, width, wts, ncolors,
                        out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath,
@@ -958,7 +1112,7 @@ def beam_resume(f_boards, f_first, f_acc, f_acb, f_path, n_cur,
                 pairs, start_d, end_d, width, wts, ncolors,
                 out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath, gdrop, gperm):
     """Resume a beam search from a prefix frontier at ply start_d through end_d."""
-    cur = np.empty((width, W, H), dtype=np.int8)
+    cur = np.empty((width, NW), dtype=np.uint64)
     cur_first = np.zeros(width, dtype=np.int8)
     cur_acc = np.zeros(width, dtype=np.int32)
     cur_acb = np.zeros(width)
@@ -974,16 +1128,17 @@ def beam_resume(f_boards, f_first, f_acc, f_acb, f_path, n_cur,
         for d in range(MAX_DEPTH):
             out_path[m, d] = p_path[m, d]
             out_fpath[m, d] = p_fpath[m, d]
+    if n_cur > width:
+        n_cur = width
     for i in range(n_cur):
-        for x in range(W):
-            for y in range(H):
-                cur[i, x, y] = f_boards[i, x, y]
+        for k in range(NW):
+            cur[i, k] = f_boards[i, k]
         cur_first[i] = f_first[i]
         cur_acc[i] = f_acc[i]
         cur_acb[i] = f_acb[i]
         for k in range(MAX_DEPTH):
             cur_path[i, k] = f_path[i, k]
-    dummy_b = np.empty((1, W, H), dtype=np.int8)
+    dummy_b = np.empty((1, NW), dtype=np.uint64)
     dummy_i8 = np.empty(1, dtype=np.int8)
     dummy_i32 = np.empty(1, dtype=np.int32)
     dummy_f64 = np.empty(1, dtype=np.float64)
@@ -1024,11 +1179,10 @@ def pair_fires(board, ncolors, out_score, out_chain):
     board: out_score[a, c] and out_chain[a, c]. Exact; this is what an unseen pair could do."""
     hs0 = np.zeros(W, dtype=np.int32)
     hs = np.zeros(W, dtype=np.int32)
-    wb = np.empty((W, H), dtype=np.int8)
-    mark = np.zeros((W, H), dtype=np.int8)
-    fall = np.zeros((W, H), dtype=np.int8)
-    info = np.zeros(4, dtype=np.int32)
     legal = np.zeros(22, dtype=np.int8)
+    p = np.empty(NW, dtype=np.uint64)
+    q = np.empty(NW, dtype=np.uint64)
+    from_board(board, p)
     get_heights(board, hs0)
     for a in range(1, ncolors + 1):
         for c in range(a, ncolors + 1):
@@ -1040,13 +1194,14 @@ def pair_fires(board, ncolors, out_score, out_chain):
                     continue
                 for x in range(W):
                     hs[x] = hs0[x]
-                    for y in range(H):
-                        wb[x, y] = board[x, y]
-                place(wb, hs, MOVE_X[m], MOVE_ROT[m], a, c)
-                s = resolve(wb, mark, fall, info, 0)
-                if s > best:
-                    best = s
-                    bc = info[0]
+                for i in range(NW):
+                    q[i] = p[i]
+                put_pair(q, hs, int(MOVE_X[m]), int(MOVE_ROT[m]), a, c)
+                if pops_colour(q, a) or (c != a and pops_colour(q, c)):
+                    s, ch, popped = chain(q, ncolors, 0)
+                    if s > best:
+                        best = s
+                        bc = ch
             out_score[a, c] = best
             out_chain[a, c] = bc
 
@@ -1066,7 +1221,7 @@ def warmup():
     beam_search(b, pairs, 3, 4, w, 4, np.zeros(22), np.zeros((22, 3), np.int32),
                 np.zeros((22, MAX_DEPTH), np.int8), np.zeros(22, np.int32), np.zeros(22, np.int32),
                 np.zeros(22, np.int32), np.zeros((22, MAX_DEPTH), np.int8), g, GPERM)
-    fb = np.empty((4, W, H), dtype=np.int8)
+    fb = np.empty((4, NW), dtype=np.uint64)
     ff = np.zeros(4, dtype=np.int8)
     fa = np.zeros(4, dtype=np.int32)
     facb = np.zeros(4)

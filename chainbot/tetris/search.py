@@ -3,7 +3,10 @@ presets for strength and for playing styles (T-spins, Tetrises, 4-wide combos, p
 and decisions in the same shape as the Puyo AIs' (intent, summary, plan, candidates, notes)."""
 from __future__ import annotations
 
+import multiprocessing
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, asdict, replace
 
 import numpy as np
@@ -11,11 +14,12 @@ import numpy as np
 from ..ai.base import Agent, Session
 from . import core as tc
 from . import search_core as sc
+from . import bitcore as bc
 from . import openers as topen
 from . import openbook as obook
 from . import fourwide
 from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
-from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES
+from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES, CELLS
 
 # ---------------------------------------------------------------------------- weights
 WEIGHT_NAMES = [
@@ -306,7 +310,35 @@ def run_beam(o, pieces, depth, width, w, params=None, use_hold=True, noise=0.0, 
     return moves, fv[:n].copy(), pl, int(res[1])
 
 
+THREADS: int | None = None        # process-wide override of the futures thread count (benchmarks set this)
+_POOL: ThreadPoolExecutor | None = None
+
+
+def _workers() -> int:
+    """Sampled futures searched at once: on several threads in the app (the beam releases the GIL), one at a
+    time inside a benchmark's or trainer's worker process, which already keeps every core busy."""
+    if THREADS is not None:
+        return max(1, int(THREADS))
+    if multiprocessing.current_process().name != "MainProcess":
+        return 1
+    return min(6, os.cpu_count() or 1)
+
+
+def _pool() -> ThreadPoolExecutor:
+    global _POOL
+    if _POOL is None:
+        _POOL = ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 1), thread_name_prefix="tetris-fut")
+    return _POOL
+
+
+def _cells(piece, x, y, rot):
+    return tuple(sorted((x + int(CELLS[piece, rot, k, 0]), y + int(CELLS[piece, rot, k, 1])) for k in range(4)))
+
+
 class TSearchSession(Session):
+    """Thinking about one placement: the opening book or a building rule if one applies, otherwise a beam over
+    the pieces it knows, then the same beam continued into sampled futures (7-bag aware) and averaged."""
+
     def __init__(self, ai, o, deep=False):
         self.ai = ai
         self.o = o
@@ -323,7 +355,7 @@ class TSearchSession(Session):
         self.width = max(1, width)
         cheat_q = getattr(o, "cheat_queue", None) if self.p.cheat else None
         self.cheating = bool(cheat_q)
-        self.futures = 0 if self.cheating else max(self.p.futures, 3 if deep else 0)
+        self.futures = 0 if self.cheating else max(self.p.futures * (2 if deep else 1), 3 if deep else 0)
         queue = cheat_q if self.cheating else o.queue
         self.pieces = [int(o.piece)] + [int(q) for q in queue]
         # in 7-bag, when only one piece remains in the current bag it is known for certain
@@ -335,12 +367,38 @@ class TSearchSession(Session):
         self.depth = (min(self.p.depth + len(self.known_extra), len(self.pieces))
                       if self.p.depth > 0 else len(self.pieces))
         self.legal = None
+        self.beam = None
 
-    def _run(self, pieces, depth, width, seed):
+    def _begin(self):
+        """The beam over the known pieces. Its first moves are the engine's own placements."""
         o = self.o
-        return run_beam(o, pieces, depth, width, self.ai.w, self.params, bool(self.p.use_hold), float(self.p.noise),
-                        seed)
+        self.beam = b = bc.BeamSearch(o, self.pieces, self.depth, self.width, self.ai.w, self.params,
+                                      bool(self.p.use_hold), float(self.p.noise), int(self.rng.integers(1 << 30)),
+                                      openers=(topen.ALLOW, topen.REQ, topen.IDS), fresh=topen.fresh(o))
+        n = b.run()
+        # the beam names a placement by one of the ways to reach its cells; the engine may use another
+        twin = {}
+        for m in legal_moves(o):
+            twin.setdefault((m.hold, _cells(held_piece(o, m.hold), m.x, m.y, m.rot), m.spin), m)
+        self.first = []
+        for h, x, y, r, sp in b.first_mv[:n].tolist():
+            mv = TMove(bool(h), x, y, r, sp)
+            self.first.append(twin.get((mv.hold, _cells(held_piece(o, mv.hold), x, y, r), sp), mv))
+        self.acc = b.first_val[:n].copy()
+        self.n_runs = 1
+        self.reached = b.front.d
+        self.plans = {}
+        self._keep_plans(b.front)
+        best = self.first[int(np.argmax(self.acc))] if n else None
+        self.plan = self.plans.get(best, []) if best is not None else []
 
+    def _keep_plans(self, front):
+        """The best line under each first move, over the known pieces only (sampled ones are guesses)."""
+        for fi, path in self.beam.best_paths(front).items():
+            mv = self.first[fi]
+            if mv not in self.plans:
+                self.plans[mv] = [mv] + [TMove(bool(h), x, y, r, sp) for h, x, y, r, sp in path[1:len(self.pieces)]
+                                         if h >= 0]
 
     def _sample_extension(self):
         o = self.o
@@ -373,26 +431,17 @@ class TSearchSession(Session):
                 self.futures = 0
                 return False
         if self.stage == 0:
-            # the queue alone
-            moves, vals, plan, reached = self._run(self.pieces, self.depth, self.width,
-                                                   int(self.rng.integers(1 << 30)))
-            self.first = moves
-            self.acc = vals
-            self.n_runs = 1
-            self.plan = plan
-            self.plans = {plan[0]: plan[:len(self.pieces)]} if plan else {}
-            self.reached = reached
-        else:
-            ext = self._sample_extension()
-            pcs = self.pieces + ext
-            moves, vals, plan, reached = self._run(pcs, min(len(pcs), self.depth + len(ext)), self.width,
-                                                   int(self.rng.integers(1 << 30)))
-            if len(moves) == len(self.first) and all(a == b for a, b in zip(moves, self.first)):
+            self._begin()                                # the pieces it knows
+        elif self.first:
+            left = self.futures - self.stage + 1
+            k = min(left, _workers())
+            exts = [self._sample_extension() for _ in range(k)]
+            runs = [self.beam.extend(exts[0])] if k == 1 else list(_pool().map(self.beam.extend, exts))
+            for vals, front in runs:
                 self.acc = self.acc + vals
                 self.n_runs += 1
-                # the best line under each first move, over the known pieces only (the sampled ones are guesses)
-                if plan and plan[0] not in self.plans:
-                    self.plans[plan[0]] = plan[:len(self.pieces)]
+                self._keep_plans(front)
+            self.stage += k - 1
         self.stage += 1
         self._decide()
         return self.stage <= self.futures
@@ -603,6 +652,7 @@ class TetrisSearchAI(Agent):
 
 def warmup():
     tc.warmup()
+    bc.warmup()
     from .engine import TObs
     from .rules import TetrisRules
     o = TObs()
@@ -612,4 +662,6 @@ def warmup():
     o.rules = TetrisRules()
     o.bag_left = None
     o.opp_kind, o.opp_height, o.opp_pending = None, 0, 0
-    TetrisSearchAI(TPreset(width=2, depth=2)).decide(o, 1000)
+    TetrisSearchAI(TPreset(width=2, depth=2, futures=1, extend=1)).decide(o, 1000)
+    TetrisSearchAI(TPreset(width=2, depth=2, noise=1.0)).decide(o, 1000)
+    run_beam(o, [T, 0], 2, 2, weight_vector())

@@ -26,8 +26,8 @@ def _kernel_cache_dir():
     try:
         pkg = Path(__file__).resolve().parent
         h = hashlib.sha1()
-        for name in ("rules.py", "core.py", "ai/forms.py", "ai/search_core.py", "tetris/rules.py",
-                     "tetris/core.py", "tetris/search_core.py"):
+        for name in ("rules.py", "core.py", "ai/forms.py", "ai/bits.py", "ai/search_core.py", "tetris/rules.py",
+                     "tetris/core.py", "tetris/search_core.py", "tetris/bitcore.py"):
             f = pkg / name
             if f.exists():
                 h.update(f.read_bytes())

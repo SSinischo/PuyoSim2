@@ -220,7 +220,7 @@ class _Frontier:
     """Saved beam state after the deterministic visible plies, reused across all sampled futures."""
 
     def __init__(self, width, beam=None):
-        self.boards = np.empty((width, W, H), dtype=np.int8)
+        self.boards = np.empty((width, sc.NW), dtype=np.uint64)     # bitboards (bits.py)
         self.first = np.zeros(width, dtype=np.int8)
         self.acc = np.zeros(width, dtype=np.int32)
         self.acb = np.zeros(width)
@@ -547,7 +547,7 @@ class SearchSession(Session):
         val = bm.val.copy()
         later = np.where(bm.fdepth >= 1, bm.fire, 0).astype(np.float64)
         if self.wts[18] > 0.0:
-            val = np.where(later > 0, np.maximum(val, self.wts[18] * later), val)
+            val = np.where(later > 0, np.maximum(val, self.wts[18] * self._fired_value(later, bm.fchain)), val)
         ok = val > -1e17
         self.last_val = val
         self.fut_sum[ok] += val[ok]
@@ -561,6 +561,15 @@ class SearchSession(Session):
             self.fut_dead += (val <= sc.DEAD_VAL + 1.0) & ok
         self.fut_cnt[ok] += 1
         self.n_fut += 1
+
+    def _fired_value(self, pts, links):
+        """What a chain fired on the way counts for: its points, or (w[32]) partly their logarithm on the scale
+        the evaluation uses for potential, so that one huge chain does not outweigh many good ones."""
+        a, cap = float(self.wts[32]), float(self.wts[17])
+        if a <= 0.0 or cap <= 0.0:
+            return pts
+        lg = np.where(pts > cap, cap * (1.0 + np.log(np.maximum(pts, 1.0) / cap)), pts) + self.wts[2] * links
+        return (1.0 - a) * pts + a * lg
 
     def _future(self):
         p, o = self.p, self.o
