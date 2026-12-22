@@ -309,7 +309,8 @@ games each, sides swapped on the same pieces, full-strength presets):
 | Planner (its teacher, a search AI) | 92-94% | 92% | 39% | 39% |
 
 These are results against the levels of November 2026; Aggressive, Strong and Maximum have become much stronger
-since (see *Search AI*).
+since (see *Search AI*). Against the levels of 22 December (64 games each) the Survival Bot scores 17% against Hard
+and 11% against Strong.
 
 A fact bot ends up about as strong as its teacher. A bigger network (96 x 10) was no better (43%
 against Strong), and neither were deeper or wider planners (36-45%). Copying the Maximum preset,
@@ -638,7 +639,8 @@ PPT2 replay, made a little stronger than measured, see the levels above):
 | T-Spin Bot (T-spin specialist) | 1411 | 81% | 69% | 7.2 T-spins a game |
 | Combo Bot (4-wide) | 1159 | 39% | 44% | combos of 9-11, but the build is too slow against attacks |
 
-These are results against the levels of November 2026; Hard and Strong have become much stronger since.
+These are results against the levels of November 2026; Hard and Strong have become much stronger since. Against the
+levels of 22 December (64 games each) the Allrounder scores 70% against Hard and 22% against Strong.
 
 The bots play at Strong's pace (about 1.5 pieces per second, the player's average); the Replay player plays at
 the player's fastest (about 2 per second). Self-play promotions are rare: the policy follows the facts almost

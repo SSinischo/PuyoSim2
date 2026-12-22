@@ -128,10 +128,11 @@ thinking-time limit. `tools/compare_versions.py --rev 62d8d3d <level>` repeats a
    320 did not measurably.
 5. **Graded values for dropped first moves** (`first_gap`), so a move that falls out of the beam in one future is not
    thrown away by the average over all of them.
-6. **Puyo against Tetris:** the wider search and the tuned weights are used here too (31% against the old Tetris Strong, the old Puyo Strong 27% on
-   the same pieces: within noise). Ten variants of the anti-Tetris settings (fire at 2,500, 9,000 or 15,000 points or by
-   growth, crowd limit 42, no bowl term, free single pops, combinations) looked up to 9 points better in the first 192
-   games; on new pieces the best of them scored 28.5% against 29.7% without it (256 games each), so none was kept.
+6. **Puyo against Tetris:** the wider search and the tuned weights are used here too (31% against the old Tetris
+   Strong, the old Puyo Strong 27% on the same pieces: within noise). Ten variants of the anti-Tetris settings (fire at
+   2,500, 9,000 or 15,000 points or by growth, crowd limit 42, no bowl term, free single pops, combinations) looked up
+   to 9 points better in the first 192 games; on new pieces the best of them scored 28.5% against 29.7% without it (256
+   games each), so none was kept.
 7. **Opener matching** (`openers.fits`, `openbook.match`) gives the same results for a quarter of the time.
 8. **Personality editor:** slider ranges cover the new levels. A default that the slider rounds no longer counts as
    changed by the user, which would have switched off the settings against Tetris.
@@ -146,6 +147,7 @@ thinking-time limit. `tools/compare_versions.py --rev 62d8d3d <level>` repeats a
 | Puyo Opener master | 83-13 | 86% |
 | Puyo Chain builder | 71-25 | 74% |
 | Puyo Maximum | 54-10 | 84% |
+| Puyo Cheater | 40-24 | 62.5% |
 | Tetris Hard | 105-23 | 82% |
 | Tetris Strong | 95-33 | 74% |
 | Tetris T-spin specialist | 71-25 | 74% |
@@ -156,14 +158,24 @@ thinking-time limit. `tools/compare_versions.py --rev 62d8d3d <level>` repeats a
 | Tetris stacker | 71-25 | 74% |
 | Tetris 4-wide combo | 70-26 | 73% |
 | Tetris Maximum | 97-63 | 61% |
+| Tetris Cheater | 44-20 | 69% |
 | Tetris Strong against the old Puyo Strong | 103-25 | 80% |
 | (old Tetris Strong against the old Puyo Strong) | 94-34 | 73% |
 | Puyo Strong against the old Tetris Strong | 40-88 | 31% |
 | (old Puyo Strong against the old Tetris Strong) | 34-94 | 27% |
 
 Average thinking time per move in a live game (Ryzen 7 9700X, threads on): Puyo Strong 39 instead of 89 ms, Puyo
-Maximum 82 instead of 128, Tetris Strong 22 instead of 23, Tetris Maximum 82 instead of 220. Alone, the new Puyo Strong could fire
-12.5 links (83,900 points) within its first 30 s, the old one 11.2 links (61,400) (96 games, z 9.3).
+Maximum 82 instead of 128, Tetris Strong 22 instead of 23, Tetris Maximum 82 instead of 220. Alone, the new Puyo
+Strong could fire 12.5 links (83,900 points) within its first 30 s, the old one 11.2 links (61,400) (96 games, z 9.3).
+
+New levels against each other: Puyo Strong against Tetris Strong 36-92 (28%, 128 games), so Tetris is still clearly
+ahead. The trained bots, not retrained (64 games each): Tetris Allrounder 45-19 against Hard and 14-50 against Strong;
+Survival Bot 11-53 against Hard and 7-57 against Strong.
+
+Built-in personalities against themselves at `62d8d3d` (only 32 games each, so +-9 points): Turtle 91%, Crusher,
+Counter Fighter, GTR Purist and Spin Doctor 88%, Tower Builder 84%, Marathon Builder and Combo King 75%, Tetris Purist
+69%. Power Chainer (59%), All-Clear Hunter (56%) and Perfect-Clear Hunter (53%) are not measurably better than before.
+Not measured: Tetris Defender, the four opener personalities, Speed Demon, Casual.
 
 ### Tried and left out
 - **Tetris weights tuned on a survival test with scripted garbage:** 6-7% more attack in the test, but 43.4% in 288
