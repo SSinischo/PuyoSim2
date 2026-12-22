@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from chainbot.ai.search import SearchAI
+from chainbot.rules import GARBAGE, VIS
 
 from .bot import SwitchBot
 from .config import Config
@@ -52,6 +53,7 @@ def run_closed_loop(moves=30, seed=1, camera: Camera | None = None, agent=None, 
             p = game.match.players[0]
             # ground truth at the moment of the spawn the bot just noticed
             truth = p.board.copy()
+            truth[truth[:, VIS] == GARBAGE, VIS] = 0      # garbage above a full column lands where no camera sees
             seen = bot.board
             # colours are numbered differently; compare the pattern of equal/unequal cells
             if not _same_pattern(truth, seen):

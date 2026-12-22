@@ -151,24 +151,22 @@ def fresh(o) -> bool:
     return cells == 4 * int(getattr(o, "move_no", 0))
 
 
+_HAS_REQ = REQ.any(axis=1)
+
+
 def fits(board, names=None, fresh_field=True) -> list:
     """Openers whose templates the field fits (see the module notes), in NAMES order; [] for an empty field.
     Without a fresh field only continuation boards (with required cells) count."""
-    b = [int(v) for v in np.asarray(board).reshape(-1)]
-    if not any(b) or any(b[OPH:]):
+    b = np.asarray(board).reshape(-1).astype(np.uint16)
+    if not b.any() or b[OPH:].any():
         return []
-    rows = b[:OPH] + [0] * max(0, OPH - len(b))
-    found = set()
-    for i in range(N_TEMPLATES):
-        k = int(IDS[i])
-        if k in found or (names and NAMES[k] not in names):
-            continue
-        a, r = ALLOW[i], REQ[i]
-        if not fresh_field and not r.any():
-            continue
-        if all((rows[y] & ~int(a[y])) == 0 and (rows[y] & int(r[y])) == int(r[y]) for y in range(OPH)):
-            found.add(k)
-    return [NAMES[k] for k in sorted(found)]
+    rows = np.zeros(OPH, np.uint16)
+    rows[:min(OPH, len(b))] = b[:OPH]
+    ok = ~((rows & ~ALLOW).any(axis=1) | (REQ & ~rows).any(axis=1))
+    if not fresh_field:
+        ok &= _HAS_REQ
+    found = {int(k) for k in IDS[ok]}
+    return [NAMES[k] for k in sorted(found) if not names or NAMES[k] in names]
 
 
 def describe(board, names=None, limit=3, fresh_field=True) -> str:

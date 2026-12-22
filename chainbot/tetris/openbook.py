@@ -324,10 +324,17 @@ class Stage:
                 else:
                     opt[i] = rest
             self.variants.append((c, exp, req, opt))
+        self.reach = 0                         # every cell some variant of the stage can hold
+        for _, exp, _, opt in self.variants:
+            self.reach |= exp
+            for m in opt.values():
+                self.reach |= m
 
     def match(self, bm: int, max_extra=0):
         """How the field fits this stage: (extra cells, placed slot ids, {slot id: mask now}) with the fewest
         extra cells, or None. Extra cells are cells outside the stage (an off-book piece)."""
+        if not max_extra and bm & ~self.reach:
+            return None
         best = None
         for c, exp, req, opt in self.variants:
             if bm & exp != exp:

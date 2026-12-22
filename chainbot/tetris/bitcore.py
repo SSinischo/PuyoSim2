@@ -607,11 +607,13 @@ def _select(vals, n, k, tmp):
 
 @njit(**JIT)
 def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, params, w, width, use_hold, minis,
-         noise, first_mv, first_val, nfirst, op_allow, op_req, op_id, fresh0, op_on, opp_eff, pvt_on, eta_plies,
-         opp_puyo_h, opp_puyo_pend, att_mult):
+         noise, first_mv, first_val, first_gap, nfirst, op_allow, op_req, op_id, fresh0, op_on, opp_eff, pvt_on,
+         eta_plies, opp_puyo_h, opp_puyo_pend, att_mult):
     """Run the beam from ply d0 to d1 (exclusive) on a frontier held in nb (columns), ni (integer state), nacc
     (rewards so far), nmask (opener templates still fitting) and npath (moves), which it replaces by the new one.
-    first_mv / first_val: the first moves (hold, x, y, rot, spin) and the best value found under each.
+    first_mv / first_val: the first moves (hold, x, y, rot, spin) and the best value found under each. A first
+    move whose lines all fell out of the beam is worth first_gap (how far it was behind when that happened) less
+    than the worst line still in it, so that averages over sampled futures stay meaningful.
     Returns (nodes in the frontier, first moves, plies reached)."""
     maxc = width * 2 * 96
     k_val = np.empty(maxc)
@@ -627,6 +629,8 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
     nb2 = np.empty((width, W), np.uint64)
     ni2 = np.empty((width, N_INT), np.int32)
     na2 = np.empty(width)
+    na2_val = np.empty(width)
+    kept = np.zeros(first_val.shape[0], np.bool_)
     nm2 = np.empty((width if op_on else 1, nwd), np.int64)
     np2 = np.empty((width, PATH, 5), np.int16)
     hsize = 64
@@ -892,11 +896,6 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
         if nk == 0:
             break
         reached = d + 1
-        for i in range(nfirst):
-            if dval[i] > -1e17:
-                first_val[i] = dval[i]
-            elif first_val[i] > -1e17:
-                first_val[i] = first_val[i] - 1e9
         # keep the best `width` unique children (by field, hold, back-to-back, combo, queue position, garbage)
         n_new = 0
         want = 3 * width
@@ -948,6 +947,7 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
                 for k in range(N_INT):
                     ni2[n_new, k] = k_int[i, k]
                 na2[n_new] = k_acc[i]
+                na2_val[n_new] = k_val[i]
                 for dd in range(min(d, PATH)):
                     for e in range(5):
                         np2[n_new, dd, e] = npath[p, dd, e]
@@ -961,6 +961,23 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
             if n_new >= width or m >= nk:
                 break
             want *= 4
+        thr = 1e18
+        for k in range(n_new):
+            if na2_val[k] < thr:
+                thr = na2_val[k]
+        for i in range(nfirst):
+            kept[i] = False
+        for k in range(n_new):
+            kept[ni2[k, N_FIRST]] = True
+        for i in range(nfirst):
+            if dval[i] > -1e17:
+                first_val[i] = dval[i]
+                if not kept[i]:
+                    first_gap[i] = max(1e-3, thr - dval[i])
+            else:
+                if first_gap[i] < 0.0:
+                    first_gap[i] = 1e7                 # no placement left at all
+                first_val[i] = thr - first_gap[i]
         n_cur = n_new
         for i in range(n_cur):
             for x in range(W):
@@ -1043,6 +1060,7 @@ class BeamSearch:
         self.fresh = bool(fresh)
         self.first_mv = np.full((2 * MAXP, 5), -1, np.int32)
         self.first_val = np.full(2 * MAXP, -1e18)
+        self.first_gap = np.full(2 * MAXP, -1.0)      # -1 while a first move still has lines in the beam
         self.nfirst = 0
         n = len(self.pieces)
         self.depth = min(int(depth), n)
@@ -1051,23 +1069,23 @@ class BeamSearch:
         if noise > 0:
             seed_rng(int(seed))
 
-    def _go(self, f, pieces, d1, first_val):
+    def _go(self, f, pieces, d1, first_val, first_gap):
         arr = np.array(pieces, dtype=np.int32)
         f.n, self.nfirst, f.d = beam(
             f.b, f.i, f.acc, f.mask, f.path, f.n, f.d, int(d1), arr, len(arr), self.can_hold, self.params, self.w,
-            self.width, self.hold_ok, self.minis, self.noise, self.first_mv, first_val, self.nfirst, self.op_allow,
-            self.op_req, self.op_id, self.fresh, self.op_on, self.opp_eff, self.pvt, self.eta, self.puyo_h,
-            self.puyo_pend, self.mult)
+            self.width, self.hold_ok, self.minis, self.noise, self.first_mv, first_val, first_gap, self.nfirst,
+            self.op_allow, self.op_req, self.op_id, self.fresh, self.op_on, self.opp_eff, self.pvt, self.eta,
+            self.puyo_h, self.puyo_pend, self.mult)
 
     def run(self):
-        self._go(self.front, self.pieces, self.depth, self.first_val)
+        self._go(self.front, self.pieces, self.depth, self.first_val, self.first_gap)
         return self.nfirst
 
     def extend(self, ext):
         """Values of the first moves after the known pieces and then ext."""
         f = self.front.copy()
         vals = self.first_val.copy()
-        self._go(f, self.pieces + [int(p) for p in ext], self.depth + len(ext), vals)
+        self._go(f, self.pieces + [int(p) for p in ext], self.depth + len(ext), vals, self.first_gap.copy())
         return vals[:self.nfirst], f
 
     def best_paths(self, f=None):

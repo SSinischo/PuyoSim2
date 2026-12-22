@@ -102,9 +102,14 @@ class Preset:
     nn_bot: str = ""              # optional trained Puyo NN bot ID (BotStore) for hybrid leaf/value guidance
     nn_weight: float = 0.0        # eval points per unit of NN value guidance added to building moves (0 = off)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
+    tuned: bool = False           # judge positions by the weights found by simulation (search_core.TUNED)
 
     def to_dict(self):
         return asdict(self)
+
+    def weights(self) -> np.ndarray:
+        """The evaluation weights this preset starts from."""
+        return sc.tuned_weights() if self.tuned else sc.default_weights()
 
 
 PRESETS = {p.key: p for p in [
@@ -118,34 +123,34 @@ PRESETS = {p.key: p for p in [
            lookahead=3, width=6, depth=3, futures=0, think_ms=80, noise=600.0, blunder=0.08, crowd=46,
            verify=True, resp_width=8, resp_samples=2, garbage_sim=True, tetris_defence=True),
     Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
-           lookahead=3, width=16, depth=6, futures=3, think_ms=120, grow_ratio=1.1, crowd=60, verify=True,
-           noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True),
+           lookahead=3, width=24, depth=8, futures=4, think_ms=120, grow_ratio=1.1, crowd=60, verify=True,
+           noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True, tuned=True),
     Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
-           lookahead=3, width=64, depth=9, futures=12, think_ms=500, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True),
+           lookahead=3, width=128, depth=12, futures=12, think_ms=500, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True, tuned=True),
     Preset("aggressive", "Aggressive", "Strong search that harasses with quick small chains.",
-           lookahead=3, width=48, depth=8, futures=10, think_ms=400, fire_score=9000, harass=0.8,
-           grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True),
+           lookahead=3, width=96, depth=11, futures=10, think_ms=400, fire_score=9000, harass=0.8,
+           grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True, tuned=True),
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
-           lookahead=3, width=72, depth=10, futures=12, think_ms=600, grow_ratio=1.04, crowd=68, verify=True,
-           garbage_sim=True, tetris_defence=True),
+           lookahead=3, width=144, depth=12, futures=12, think_ms=600, grow_ratio=1.04, crowd=68, verify=True,
+           garbage_sim=True, tetris_defence=True, tuned=True),
     # futures=16 measured 64-96 (40%) against the previous Max (96 wide, 10 futures); 10 futures restores parity
     Preset("max", "Maximum", "Widest and deepest search; slow.",
-           lookahead=3, width=112, depth=10, futures=10, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True),
+           lookahead=3, width=256, depth=13, futures=16, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True, tuned=True),
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
     # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
     # fresh seeds - openers change the style, not the strength, so the other levels do not use them
     Preset("openers", "Opener master", "Strong's search that opens with a different named form every game: "
            "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
-           lookahead=3, width=48, depth=8, futures=8, think_ms=300, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True,
+           lookahead=3, width=96, depth=11, futures=10, think_ms=400, grow_ratio=1.08, crowd=64, verify=True,
+           garbage_sim=True, tetris_defence=True, tuned=True,
            openers=("New GTR", "Sullen GTR", "Misuken GTR", "Raised GTR", "Yayoi", "Meri", "Fron", "LLR",
                     "L-shaped base", "Kamaitachi", "Kanto", "DT base", "Flat stacking", "Submarine")),
     Preset("cheater", "Cheater", "Desktop only: peeks 12 pairs ahead in the real queue (and the opponent's "
            "queue) for exact chain planning with no guesswork.",
-           lookahead=12, width=128, depth=12, futures=0, think_ms=900, grow_ratio=1.04, crowd=64, verify=True,
-           resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True),
+           lookahead=12, width=256, depth=12, futures=0, think_ms=900, grow_ratio=1.04, crowd=64, verify=True,
+           resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True, tuned=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"]
 
@@ -311,7 +316,7 @@ class SearchSession(Session):
         self.wts = ai.weights
         if self.p.tetris_defence and getattr(obs, "opp_kind", None) == "tetris":
             self.p = replace(self.p, **VS_TETRIS_PRESET)
-            base = sc.default_weights()
+            base = self.p.weights()
             self.wts = self.wts.copy()
             for i, v in VS_TETRIS_WEIGHTS.items():
                 if self.wts[i] == base[i]:
@@ -988,7 +993,7 @@ class SearchAI(Agent):
         self.threads = threads
         self.nn_eval = _load_nn_evaluator(preset.nn_bot) if preset.nn_bot and preset.nn_weight > 0 else None
         self.rng = np.random.default_rng(seed)
-        self.weights = sc.default_weights() if weights is None else np.array(weights, dtype=np.float64)
+        self.weights = preset.weights() if weights is None else np.array(weights, dtype=np.float64)
         if preset.all_clear_value > 0:
             self.weights[25] = float(preset.all_clear_value)
         # the opening this game: one of the preset's openers, at random (a personality may pin one)

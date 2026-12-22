@@ -231,13 +231,13 @@ def test_kill_is_checked_against_what_the_opponent_can_build_meanwhile():
     ca, cc = m.pair(0)
     others = [c for c in (1, 2, 3, 4) if c != ca]
     _ready_three_chain(me, ca, others)
-    # a helpless opponent one row from topping out: the 3-chain buries them
-    opp.board[:] = 0
-    opp.board[2, :11] = [others[0], others[1]] * 5 + [others[0]]
+    # a helpless opponent, buried in garbage up to the top two rows: the 3-chain finishes them
+    opp.board[:, :11] = 6
+    opp.board[2, 10:] = 0
     d = SearchAI("strong", seed=1).decide(m.observe(0))
     assert d.intent == "kill", d
-    # the same opponent holding the same chain, ready for the pair they are about to get:
-    # firing first would be answered in kind, so the AI keeps building
+    # an opponent one row from topping out but holding the same chain, ready for the pair they are about to
+    # get: firing first would be answered in kind, so the AI keeps building
     _ready_three_chain(opp, ca, others)
     opp.board[2, :11] = [others[0], others[1]] * 5 + [others[0]]
     d = SearchAI("strong", seed=1).decide(m.observe(0))

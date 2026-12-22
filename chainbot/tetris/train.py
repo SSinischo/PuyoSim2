@@ -20,6 +20,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -221,7 +222,10 @@ class TTrainer:
     def _agent(self, spec):
         kind, _, arg = spec.partition(":")
         if kind == "tsearch":
-            return TetrisSearchAI(arg, seed=int(self.rng.integers(1 << 30))), "tetris"
+            # sparring partners look into fewer sampled futures than in a match, to keep practice games cheap
+            p = TPRESETS[arg]
+            p = replace(p, futures=min(p.futures, 2), extend=min(p.extend, 3))
+            return TetrisSearchAI(p, seed=int(self.rng.integers(1 << 30))), "tetris"
         return SearchAI(arg, seed=int(self.rng.integers(1 << 30))), "puyo"
 
     def _teacher_agent(self, seed=None):

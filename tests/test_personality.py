@@ -194,3 +194,24 @@ def test_nn_guidance_params_and_fact_bridge():
     assert tbl.shape == (22, N_FACTS) and np.isfinite(tbl).all()
 
 
+
+
+def test_the_editor_can_show_every_level():
+    """An untouched slider shows its level's own value, so opening a personality never changes it."""
+    from chainbot.tetris import tpersonality
+    from chainbot.tetris.search import PRESETS as TETRIS
+    for mod, levels in ((pers, PRESETS), (tpersonality, TETRIS)):
+        for prm in mod.PARAMS:
+            for base in levels:
+                if prm.kind in ("int", "float") and base != "cheater" and prm.key != "w:wide_target":
+                    assert prm.lo <= mod.default_value(base, prm.key) <= prm.hi, (base, prm.key)
+
+
+def test_personalities_keep_their_levels_evaluation():
+    """Strong and the levels built like it judge by the tuned weights; a personality changes only its own values."""
+    p = pers.Personality("x", "x", "strong", values=dict(w4=50.0))
+    want = PRESETS["strong"].weights()
+    want[4] = 50.0
+    assert (p.weights() == want).all()
+    assert (pers.Personality("y", "y", "normal").weights() == sc.default_weights()).all()
+    assert (want != sc.default_weights()).sum() > 5

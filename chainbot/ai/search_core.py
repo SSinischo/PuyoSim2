@@ -63,6 +63,20 @@ def default_weights() -> np.ndarray:
     return w
 
 
+# The building weights Hard and the stronger levels use, found by simulation (tools/tune_puyo.py)
+TUNED = {
+    1: 1.0, 2: 230.0, 3: 77.0, 4: 2.7, 5: 89.2, 7: 226.0, 8: 193.0, 9: 23.8, 13: 20.1, 14: 0.284,
+    16: 0.0, 17: 1080.0, 24: 65.1, 29: 138.0, 30: 170.0, 31: 35.6, 34: 33.0, 35: 708.0, 36: -11.4,
+}
+
+
+def tuned_weights() -> np.ndarray:
+    w = default_weights()
+    for i, v in TUNED.items():
+        w[i] = v
+    return w
+
+
 def classic_weights() -> np.ndarray:
     """The evaluation before forms and unseen-pair reasoning were added (kept for comparison)."""
     w = default_weights()

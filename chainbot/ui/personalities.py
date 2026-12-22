@@ -71,6 +71,12 @@ def _set(w, v):
     w.blockSignals(False)
 
 
+def _shown(w, v):
+    """The number the widget shows for v (rounded, within its range)."""
+    v = round(float(v), w.decimals() if isinstance(w, QDoubleSpinBox) else 0)
+    return min(max(v, w.minimum()), w.maximum())
+
+
 class PersonalitiesTabs(QTabWidget):
     """The AI Personalities tab: Puyo and Tetris personalities on their own sub-tabs."""
 
@@ -275,7 +281,7 @@ class PersonalitiesPage(QWidget):
             elif kind == "choice":
                 same = v == d
             else:
-                same = abs(float(v) - float(d)) < 1e-9
+                same = abs(float(v) - _shown(w, d)) < 1e-9      # a rounded default is not a change
             if not same:
                 vals[k] = v
         p.values = vals

@@ -133,6 +133,10 @@ class TPreset:
         return asdict(self)
 
 
+# The search of Strong and the styles built on it: the whole queue, then 8 sampled futures of 5 more pieces. It
+# takes well under its reaction time (delay), so it costs no pace
+FULL = dict(width=160, depth=6, futures=8, extend=5, think_ms=300, delay=16)
+
 PRESETS = {p.key: p for p in [
     TPreset("beginner", "Beginner", "Looks at the current piece only, never holds, makes mistakes.",
             width=3, depth=1, think_ms=30, noise=250.0, blunder=0.15, use_hold=False, delay=70),
@@ -140,43 +144,40 @@ PRESETS = {p.key: p for p in [
             blunder=0.04, delay=45),
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=32),
-    TPreset("hard", "Hard", "Five pieces ahead, clean stacking and T-spins, at a top human's pace "
-            "(~1.5 pieces/s).", width=56, depth=5, think_ms=150, delay=24, weights=dict(opener=OPENERS_ON),
-            book="suited"),
-    TPreset("strong", "Strong", "Searches the whole queue with hold: T-spins, back-to-back, perfect clears, "
-            "and the named openers.", width=128, depth=6, think_ms=300, delay=16, weights=dict(opener=OPENERS_ON),
-            book="suited"),
-    TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
-            "back-to-back.", width=128, depth=6, think_ms=300, delay=16, style="tspin",
+    TPreset("hard", "Hard", "Five pieces ahead and a glimpse beyond, clean stacking and T-spins, at a top human's pace "
+            "(~1.5 pieces/s).", width=56, depth=5, futures=3, extend=3, think_ms=200, delay=24,
             weights=dict(opener=OPENERS_ON), book="suited"),
+    TPreset("strong", "Strong", "Searches the whole queue with hold and samples what may come after it: T-spins, "
+            "back-to-back, perfect clears, and the named openers.", weights=dict(opener=OPENERS_ON), book="suited",
+            **FULL),
+    TPreset("tspin", "T-spin specialist", "Strong search that builds T-spin doubles and triples and keeps "
+            "back-to-back.", style="tspin", weights=dict(opener=OPENERS_ON), book="suited", **FULL),
     TPreset("tetris", "Tetris stacker", "Strong search that stacks clean with a well on the side for "
-            "Tetrises.", width=128, depth=6, think_ms=300, delay=16, style="tetris"),
+            "Tetrises.", style="tetris", **FULL),
     TPreset("fourwide", "4-wide combo", "Strong search that keeps a 4-wide well in the centre and "
             "combos down it: builds the two towers by the stacking rules at once, and searches when the combo "
-            "starts or garbage comes.", width=128, depth=6, think_ms=300, delay=16, style="fourwide",
-            builder="fourwide"),
+            "starts or garbage comes.", style="fourwide", builder="fourwide", **FULL),
     TPreset("pc", "Perfect-clear hunter", "Strong search that keeps the stack low and goes for perfect "
-            "clears (10 lines against Tetris), opening with the PC opener.", width=128, depth=6, think_ms=350,
-            delay=16, style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
-                                                if "PCO" in topen.NAMES else 0.0), book="suited", book_names=("PCO",)),
-    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", width=128, depth=6,
-            think_ms=300, delay=16, style="aggressive"),
+            "clears (10 lines against Tetris), opening with the PC opener.",
+            style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
+                                     if "PCO" in topen.NAMES else 0.0), book="suited", book_names=("PCO",), **FULL),
+    TPreset("aggressive", "Aggressive", "Strong search that values every line sent.", style="aggressive", **FULL),
     TPreset("defensive", "Defensive", "Strong search that keeps low and cancels incoming garbage.",
-            width=128, depth=6, think_ms=300, delay=16, style="defensive"),
+            style="defensive", **FULL),
     TPreset("openers", "Opener master", "Opens every game with a named opener, like a player: picks the one its "
             "first bag suits (TKI, DT Cannon, PCO, MKO, Albatross, C-Spin... from the Hard Drop wiki), places "
             "each piece where the opener puts it, holds what cannot go in yet, switches to another opener when "
-            "the pieces come badly, and follows the continuations; then a Strong search.", width=128, depth=6,
-            think_ms=300, delay=16, weights=dict(opener=OPENER_VALUE), book="always"),
+            "the pieces come badly, and follows the continuations; then a Strong search.",
+            weights=dict(opener=OPENER_VALUE), book="always", **FULL),
     TPreset("replay", "Replay player", "A stand-in for the top player measured on the PPT2 replay, made a little "
             "stronger than measured: their peak pace (about 2 pieces/s, their fastest round) with Normal's "
             "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=8),
-    TPreset("max", "Maximum", "Widest search plus sampled pieces beyond the queue (7-bag aware); slow.",
-            width=160, depth=6, futures=4, extend=2, think_ms=900, delay=10),
+    TPreset("max", "Maximum", "The widest search and the most sampled futures (7-bag aware), with the shortest "
+            "reaction time.", width=320, depth=6, futures=16, extend=6, think_ms=900, delay=10),
     TPreset("cheater", "Cheater", "Desktop only: peeks 14 pieces (two full bags) ahead in the real queue "
             "with zero reaction delay and no guesswork.",
-            width=128, depth=14, futures=0, think_ms=900, delay=0, variety=0.0, cheat=True),
+            width=256, depth=14, futures=0, think_ms=900, delay=0, variety=0.0, cheat=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
                 "defensive", "openers", "max", "cheater", "replay"]
@@ -385,6 +386,8 @@ class TSearchSession(Session):
             mv = TMove(bool(h), x, y, r, sp)
             self.first.append(twin.get((mv.hold, _cells(held_piece(o, mv.hold), x, y, r), sp), mv))
         self.acc = b.first_val[:n].copy()
+        if self.futures == 0:
+            self.acc[b.first_gap[:n] >= 0.0] -= 1e9      # out of the running: never a "near" or "second" choice
         self.n_runs = 1
         self.reached = b.front.d
         self.plans = {}
@@ -443,12 +446,15 @@ class TSearchSession(Session):
                 self._keep_plans(front)
             self.stage += k - 1
         self.stage += 1
-        self._decide()
+        self.decision = None                             # best() decides from everything searched so far
         return self.stage <= self.futures
 
     def best(self):
         if self.decision is None:
-            self.step()
+            if self.stage == 0:
+                self.step()
+            if self.decision is None:
+                self._decide()
         return self.decision
 
     def _decide(self):

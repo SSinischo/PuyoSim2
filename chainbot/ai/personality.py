@@ -16,7 +16,6 @@ import uuid
 from dataclasses import dataclass, field, replace
 
 from ..paths import data_dir
-from . import search_core as sc
 from .forms import OPENERS, OPENER_NAMES
 from .search import PRESETS, PRESET_ORDER, Preset, SearchAI  # noqa: F401  (PRESET_ORDER: the page's base levels)
 
@@ -62,9 +61,9 @@ def _nn_bot_options():
 
 PARAMS = [
     # -- thinking: the search budget
-    Param("width", "Search width", "Thinking", "int", 2, 160, 2,
+    Param("width", "Search width", "Thinking", "int", 2, 400, 2,
           "How many boards it keeps at every step of its search. Wider is stronger and slower.", " boards"),
-    Param("depth", "Search depth", "Thinking", "int", 1, 12, 1,
+    Param("depth", "Search depth", "Thinking", "int", 1, 16, 1,
           "How many placements ahead it searches, into random pairs beyond the three it can see.", " moves"),
     Param("futures", "Sampled futures", "Thinking", "int", 0, 20, 1,
           "How many random continuations of the queue it averages. More: steadier judgement of what a "
@@ -159,10 +158,10 @@ PARAMS = [
           "Reward for progress towards a GTR in a bottom corner."),
     Param("w19", "Stairs / sandwich preference", "Building style", "float", 0, 100, 5,
           "Reward for stairs and sandwich patterns."),
-    Param("w4", "Flatness", "Building style", "float", 0, 80, 1,
+    Param("w4", "Flatness", "Building style", "float", 0, 80, 0.5,
           "Penalty per row of difference between neighbouring columns. Low lets it build tall, vertical "
           "structures; high keeps the field flat and compact."),
-    Param("w8", "Deep wells", "Building style", "float", 0, 150, 5,
+    Param("w8", "Deep wells", "Building style", "float", 0, 400, 5,
           "Penalty for a column more than two rows below both neighbours."),
     Param("w7", "Tall columns", "Building style", "float", 0, 600, 10,
           "Penalty per row any column rises above 10."),
@@ -233,7 +232,7 @@ class Personality:
         return replace(p, key=f"custom:{self.id}", label=self.name, about=self.about or p.about, **kw)
 
     def weights(self):
-        w = sc.default_weights()
+        w = self.base_preset().weights()
         for k, v in self.values.items():
             prm = PARAM_BY_KEY.get(k)
             if prm is not None and prm.weight is not None:
@@ -258,7 +257,7 @@ class Personality:
 def default_value(base, key):
     prm = PARAM_BY_KEY[key]
     if prm.weight is not None:
-        return float(sc.default_weights()[prm.weight])
+        return float(PRESETS.get(base, PRESETS["strong"]).weights()[prm.weight])
     p = PRESETS.get(base, PRESETS["strong"])
     if key == "opener":
         ops = tuple(p.openers or ())
@@ -282,7 +281,7 @@ BUILTINS = [
                 dict(absorb_rows=2, ac_caution=1.0, garbage_sim=True, followup=True), builtin=True),
     Personality("builtin-tower", "Tower Builder", "strong",
                 "Builds tall and vertical instead of flat and compact.",
-                dict(w4=4, w8=0, w7=40, w9=12), builtin=True),
+                dict(w4=1, w8=0, w7=40), builtin=True),
     Personality("builtin-power", "Power Chainer", "strong",
                 "Prefers powered links (5-6 blobs, double colours) to long thin chains.",
                 dict(w24=-150, w2=80), builtin=True),
@@ -307,8 +306,7 @@ BUILTINS = [
                 dict(opener="Flat stacking"), builtin=True),
     Personality("builtin-marathon", "Marathon Builder", "builder",
                 "Very patient: grows the longest chain it can before firing.",
-                dict(width=64, depth=9, futures=8, crowd=70, grow_ratio=1.02, think_ms=600, w2=220),
-                builtin=True),
+                dict(crowd=70, grow_ratio=1.02, w2=320), builtin=True),
 ]
 
 
