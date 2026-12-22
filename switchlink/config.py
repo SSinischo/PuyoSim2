@@ -52,9 +52,11 @@ DEFAULTS = {
         "spawn_lookback_s": 0.10, # the board is taken from this long before a spawn is noticed
         "reacquire_s": 2.0,       # queue unreadable this long, then readable again = a new match
         "chain_confirm_frames": 3,  # opponent board must stay poppable this long to count as a chain
-        "link_frames": 65,        # frames one chain link takes on the console (for the garbage ETA)
+        "link_frames": 82,        # frames one chain link takes on the console (for the garbage ETA): 82 measured
+                                  # in Puyo Puyo Tetris 2 footage; the simulated console plays at Tsu's pace, 65
         "eta_margin_frames": 30,  # assume their chain ends this much sooner: we see it start late
-        "target_points": 70,      # points per garbage
+        "target_points": 70,      # points per garbage at the start of a match
+        "margin_time_s": 96,      # from then on they shrink every 16 s (0 = never)
         "colors": 4,              # colours in play
         "opponent": True,         # False for a solo mode
         "fever_garbage": False,   # True if the console uses Fever garbage (held back while you keep popping)

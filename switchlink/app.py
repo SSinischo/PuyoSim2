@@ -27,7 +27,8 @@ from chainbot.ui.play import player_choices
 from . import CANON_W, CANON_H
 from .bot import SwitchBot
 from .capture import Grabber, make_source, SimSource
-from .config import Config
+from .sim import LINK_FRAMES as SIM_LINK_FRAMES
+from .config import Config, DEFAULTS
 from .controller import make_controller, ACTIONS
 from .layout import Layout, square
 
@@ -360,13 +361,15 @@ class LinkWindow(QMainWindow):
             self.note(f"source: {e}")
             return
         if isinstance(self.source, SimSource):
-            # the simulated console has its own layout and, through its camera, its own corners
+            # the simulated console has its own layout, pace and, through its camera, its own corners
             self.cfg["layout"] = "sim"
+            self.cfg["tracker"]["link_frames"] = SIM_LINK_FRAMES
             self.cfg["screen"]["corners"] = [list(p) for p in self.source.corners()]
             self.ckind.setCurrentIndex(self.ckind.findData("sim"))
         elif self.cfg["layout"] == "sim":
-            # coming from the simulator to a real picture: its layout and corners do not apply
+            # coming from the simulator to a real picture: its layout, pace and corners do not apply
             self.cfg["layout"] = "versus_guess"
+            self.cfg["tracker"]["link_frames"] = DEFAULTS["tracker"]["link_frames"]
             self.cfg["screen"]["corners"] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
             if self.ckind.currentData() == "sim":
                 self.ckind.setCurrentIndex(self.ckind.findData("null"))

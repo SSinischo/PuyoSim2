@@ -5,8 +5,8 @@ import pytest
 from chainbot.engine import Match, play_headless
 from chainbot.tetris import core as tc
 from chainbot.tetris.engine import legal_moves, plan_path, PH_FALL
-from chainbot.tetris.rules import (I, O, T, S, Z, J, L, W, H, VIS, TS_NONE, TS_MINI, TS_FULL, CELLS, KICKS,
-                                   TetrisRules, TetrisTiming, make_pieces, gauge_nuisance, GAUGE_NUISANCE)
+from chainbot.tetris.rules import (I, O, T, S, W, H, TS_NONE, TS_MINI, TS_FULL, CELLS, KICKS,
+                                   make_pieces, gauge_nuisance, GAUGE_NUISANCE)
 
 
 def board_from(rows):
@@ -354,7 +354,7 @@ def test_replay_roundtrip():
 
 # ----------------------------------------------------------------------------- neural bots
 def test_tetris_bot_create_play_and_train(tmp_path, one_torch_thread):
-    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch")
     import threading
     from chainbot.nn.store import BotStore
     from chainbot.tetris import nn as tnn

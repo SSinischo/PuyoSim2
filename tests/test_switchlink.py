@@ -294,6 +294,27 @@ def test_opponent_chain_is_projected_into_incoming_garbage():
     assert tr.ledger.pending == 0
 
 
+def test_the_match_clock_starts_with_our_first_pair_and_drives_margin_time():
+    tr = GameTracker(DEFAULTS["tracker"], side=0)
+    empty = np.zeros((W, VIS), np.int8)
+    a, b = [(1, 2), (3, 4)], [(3, 4), (2, 2)]
+    t = 5000.0                                                   # (camera time: the seconds since the PC started)
+
+    def feed(nxt, seconds):
+        nonlocal t
+        for _ in range(int(seconds * 10)):
+            t += 0.1
+            tr.update(_Reading(empty, nxt, empty, nxt, t))
+
+    feed(a, 2)                                                   # the queue is shown before the match starts
+    assert tr.frame() == 0
+    feed(b, 1)
+    assert tr.me.turn == 1 and 0 < tr.observe().frame <= 60 and tr.observe().target_points == 70
+    feed(b, 97)
+    assert tr.observe().target_points == 52
+    assert tr.observe().link_frames == 82
+
+
 # ----------------------------------------------------------------------------- closed loop
 def test_closed_loop_places_every_pair_where_the_ai_chose():
     r = run_closed_loop(moves=22, seed=3, solo=True)

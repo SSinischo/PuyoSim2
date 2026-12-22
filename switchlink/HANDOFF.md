@@ -170,8 +170,7 @@ the drop without the gap, and `stable_frames` 1 with a capture card.
 Two bugs found by these runs and fixed, worth knowing about: a pair crossing the top of a tall
 column looks "at rest" for a frame, and that false lock used to cancel the remaining taps (now it
 only ends the hold on down); and the opponent's chain ETA was about 80 frames too long (now
-`link_frames` 66 minus `eta_margin_frames` 30, which matches the simulator; the real game's value
-is unknown).
+`link_frames` 65 minus `eta_margin_frames` 30, which matches the simulator).
 
 ## 5. Assumptions to check, most important first
 
@@ -229,15 +228,14 @@ Each has a way to check it. Until checked, treat it as false.
 15. **Scoring, garbage and chain timing equal ChainBot's Tsu implementation** (chain power, colour
     and group bonus, 70 points per garbage, margin time, all clear worth 2100 points, at most 30
     garbage per drop). These only matter for the garbage estimate and the AI's fire decisions.
-    `link_frames` (72) and `search.MOVE_FRAMES` (45) are ChainBot's own animation timings; measure
-    the real chain duration from footage (frames from a pair locking to the opponent's garbage
-    landing, divided by links).
+    `link_frames` (82) was measured in footage of Puyo Puyo Tetris 2 (see "Known limits" in the main
+    README); check it on the game in use. The simulated console sets 65, the original Tsu pace.
 16. **Colours in play**: assumed four (`tracker.colors`). Grows automatically if a fifth appears.
 17. **Whether garbage falls before the next pair appears** (so the board at a spawn is settled).
 
 ## 6. Loose ends in the code
 
-- `GarbageLedger` is an estimate with known gaps: no margin time (`target_points` is constant), no
+- `GarbageLedger` is an estimate with known gaps: no
   account of the opponent offsetting what we sent, the opponent's hidden row is unknown, a chain
   seen only after its first pop is projected from a board that already lost a link (under-
   estimate), and a resting pair that happens to form a group is taken for a chain start until the

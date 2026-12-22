@@ -13,12 +13,13 @@ from chainbot.rules import GARBAGE, VIS
 from .bot import SwitchBot
 from .config import Config
 from .controller import Controller
-from .sim import SimGame, Camera, sim_layout_dict
+from .sim import SimGame, Camera, sim_layout_dict, LINK_FRAMES
 
 
 def sim_config(camera: Camera | None = None, mode="play", spec="search:hard", **bot) -> Config:
     cfg = Config({"capture": {"kind": "sim"}, "layout": sim_layout_dict(),
-                  "controller": {"kind": "sim"}, "bot": dict({"mode": mode, "spec": spec}, **bot)})
+                  "controller": {"kind": "sim"}, "tracker": {"link_frames": LINK_FRAMES},
+                  "bot": dict({"mode": mode, "spec": spec}, **bot)})
     if camera is not None:
         cfg["screen"]["corners"] = [list(c) for c in camera.corners]
     return cfg

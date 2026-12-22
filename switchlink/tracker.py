@@ -23,7 +23,7 @@ import numpy as np
 
 from chainbot import core
 from chainbot.engine import Obs
-from chainbot.rules import W, H, VIS, GARBAGE, SPAWN_X, SPAWN_Y
+from chainbot.rules import Rules, W, H, VIS, GARBAGE, SPAWN_X, SPAWN_Y
 
 UNKNOWN = -1
 MAX_DROP = 30           # most garbage that falls in one turn
@@ -205,8 +205,8 @@ class GameTracker:
         self.me = PlayerTracker(cfg)
         self.opp = PlayerTracker(cfg)
         self.colors = int(cfg.get("colors", 4))
-        self.target = int(cfg.get("target_points", 70))
-        self.link_frames = int(cfg.get("link_frames", 72))
+        self.rules = Rules(target_points=int(cfg.get("target_points", 70)), margin_time=int(cfg.get("margin_time_s", 96)))
+        self.link_frames = int(cfg.get("link_frames", 82))
         self.confirm = int(cfg.get("chain_confirm_frames", 6))
         self.has_opp = bool(cfg.get("opponent", True))
         self.fever = bool(cfg.get("fever_garbage", False))     # the console's garbage rule (Tsu = False)
@@ -226,8 +226,17 @@ class GameTracker:
         self.opp_blobs_at_chain = 0
         self.opp_chain_pending = False
         self.t = 0.0
+        self.start_t = None              # when our first pair came in: the match clock counts from here
         self.events = []
         self.generation += 1
+
+    def frame(self):
+        """Frames of the match so far."""
+        return 0 if self.start_t is None else int((self.t - self.start_t) * 60)
+
+    def target(self):
+        """Points per garbage now: they shrink after margin time."""
+        return self.rules.target_at(self.frame())
 
     # -- colours
     def color_id(self, c):
@@ -264,6 +273,8 @@ class GameTracker:
         out = []
         for ev in self.me.update(mine.cells, mine.next, t):
             out.append((ev[0], 0, ev[1]))
+            if self.start_t is None and ev[0] == "spawn":
+                self.start_t = t
             if ev[0] == "spawn" and not self.me.board.any() and self.me.turn > 1:
                 self.all_clear = True
         if self.has_opp and len(reading.players) > 1:
@@ -291,7 +302,7 @@ class GameTracker:
                 score = int(core.resolve(wb, mark, fall, info, 0))
                 if self.opp_all_clear:
                     score += 2100
-                self.ledger.opp_chain_started(score, int(info[0]), t, self.target, self.link_frames)
+                self.ledger.opp_chain_started(score, int(info[0]), t, self.target(), self.link_frames)
                 self.opp_blobs_at_chain = int(((board > 0) & (board != GARBAGE)).sum())
                 self.opp_chain_pending = True
                 self.poppable_frames = 0
@@ -310,9 +321,9 @@ class GameTracker:
 
     # -- what our own moves did (called by the bot)
     def we_fired(self, score):
-        g = score // max(1, self.target)
+        g = score // self.target()
         if self.all_clear:
-            g += 2100 // max(1, self.target)
+            g += 2100 // self.target()
             self.all_clear = False
         self.ledger.we_sent(g)
 
@@ -330,8 +341,9 @@ class GameTracker:
         o.score = 0
         o.opp_score = 0
         o.all_clear = self.all_clear
-        o.frame = int(self.t * 60)
-        o.target_points = self.target
+        o.frame = self.frame()
+        o.target_points = self.target()
+        o.link_frames = self.link_frames
         o.move_no = me.turn
         o.score_battle = False
         o.score_margin = 0

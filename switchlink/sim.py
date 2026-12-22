@@ -31,6 +31,7 @@ SAMPLE = 10                              # half-size in pixels of the patch read
 BGR = {1: (60, 60, 230), 2: (80, 200, 80), 3: (230, 120, 50), 4: (40, 210, 240), 5: (200, 70, 170),
        GARBAGE: (170, 170, 170)}
 FIELD_BG = (26, 22, 20)
+LINK_FRAMES = Timing.tsu().link_frames()  # the simulated console runs at the original game's pace
 PRE_START_FRAMES = 90                    # the queue is shown before the first piece appears
 
 
@@ -68,7 +69,7 @@ class SimGame:
     def __init__(self, seed=1, opponent=None, colors=4, button_map=None, timing: Timing | None = None,
                  solo=False):
         self.rules = Rules(colors=colors)
-        self.timing = timing or Timing.tsu()        # the console runs at the original game's pace
+        self.timing = timing or Timing.tsu()
         self.match = Match(self.rules, self.timing, n_players=1 if solo else 2, seed=seed, record_locks=True)
         self.solo = solo
         self.map = button_map or {"left": "DPAD_LEFT", "right": "DPAD_RIGHT", "down": "DPAD_DOWN", "cw": "A", "ccw": "B"}

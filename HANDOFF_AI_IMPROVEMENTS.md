@@ -248,6 +248,11 @@ A review of the whole program: measured first, changed only where it paid.
 - **Labs:** hints are worked out in the background (they froze the Puyo Lab for 156 ms a pair), real-time clock, the
   user's own keys and key repeat.
 
+### Console link
+- The AI now gets the match clock, margin time and the chain pace measured in PPT2 (82 frames a link instead of 65).
+  After margin time the estimated garbage was off by 13.9 on average in the simulated console, now by 3.1 (28 matches);
+  neural bots were told that every match was minutes old. Still never run on a real console.
+
 ### Still open
 - `tune_tetris` has its own small evolution strategy while `tune_puyo` uses the CMA-ES of `tools/evolve.py`.
 - `ai/personality.py` and `tetris/tpersonality.py` share their structure.

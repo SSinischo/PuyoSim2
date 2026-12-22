@@ -170,7 +170,7 @@ All in `data\switch\config.json`; the window edits the common ones. Defaults are
 | tracker | stable_frames | identical readings needed before a cell or the queue is believed (raise if readings flicker, lower for less delay) |
 | tracker | min_turn_s, spawn_lookback_s | spawn detection guards |
 | tracker | colors, opponent | colours in play; false for a solo mode |
-| tracker | target_points, link_frames, chain_confirm_frames | used to estimate incoming garbage from the opponent's chains |
+| tracker | target_points, margin_time_s, link_frames, chain_confirm_frames | used to estimate incoming garbage from the opponent's chains |
 | controller | kind, port, baud, host, tcp_port, map | how to reach the pad, and which button does what |
 | inputs | tap_ms, gap_ms | length of a tap and the pause after it |
 | inputs | parallel | rotate and move at the same time when the order cannot matter |

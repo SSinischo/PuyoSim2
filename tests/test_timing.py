@@ -4,7 +4,7 @@ import numpy as np
 
 from chainbot.engine import Match, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, PH_SPAWN
 from chainbot.rules import (Timing, TIMING_MODEL, FREE_FALL, GARBAGE_FALL, free_fall_frames, garbage_fall_frames,
-                            garbage_fall_cells, free_fall_cells, W, SPAWN_X)
+                            garbage_fall_cells, free_fall_cells, W)
 
 
 def test_defaults_match_the_measurements():
