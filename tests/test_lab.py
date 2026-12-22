@@ -172,3 +172,51 @@ def test_lab_ui_pages_smoke(tmp_path):
     puyo_page.timer.stop()
     tetris_page.timer.stop()
     app.processEvents()
+
+
+def test_every_tetris_lab_hint_style_gives_a_move(tmp_path):
+    import os
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from chainbot.ui.lab import TetrisLabPage
+    page = TetrisLabPage(None, HighScoreStore(tmp_path / "hs.json"))
+
+    def until_next_piece():
+        end = time.time() + 5
+        while page.game.p.piece is None and time.time() < end:
+            page.timer.timeout.emit()
+            time.sleep(0.002)
+        page.timer.timeout.emit()
+        assert page.game.p.piece is not None
+
+    try:
+        page.show()
+        page.chk_hints.setChecked(True)
+        styles = page.cb_bot_style
+        for i in range(styles.count()):
+            styles.setCurrentIndex(i)
+            assert page.current_hint is not None, styles.itemText(i)
+        # the user's own piece is followed by a new hint for the next one
+        page.on_key(Qt.Key_W, True)
+        page.timer.timeout.emit()
+        page.on_key(Qt.Key_W, False)
+        until_next_piece()
+        assert page.game.p.moves == 1 and page.current_hint is not None
+        # played by the bot button, the 4-Wide style builds beside an empty 4-wide well
+        page.new_game()
+        styles.setCurrentIndex(styles.findText("4-Wide"))
+        for _ in range(14):
+            until_next_piece()
+            assert page.current_hint is not None
+            page.play_bot_move()
+        assert page.game.p.moves == 14
+        rows = [int(r) for r in page.game.p.board if r]
+        well = max(sum((r >> x) & 0xF == 0 for r in rows) for x in range(TW - 3))
+        assert len(rows) >= 6 and well >= len(rows) - 2
+    finally:
+        page.timer.stop()
+        page.close()
+    del app

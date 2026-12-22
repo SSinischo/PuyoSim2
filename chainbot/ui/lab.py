@@ -1065,6 +1065,7 @@ class TetrisLabPage(QWidget):
         self.current_hint = None
         self._hint_ai: TetrisSearchAI | None = None
         self._hint_style = ""
+        self._hint_for = None                  # the piece the hint was last worked out for
         self._last_t = time.perf_counter()
 
         root = QHBoxLayout(self)
@@ -1115,7 +1116,7 @@ class TetrisLabPage(QWidget):
         self.chk_hints.toggled.connect(lambda _: self._compute_hint())
         self.cb_bot_style = QComboBox()
         self.cb_bot_style.setFocusPolicy(Qt.NoFocus)
-        for k, lab in (("strong", "Strong"), ("tspin", "T-Spin"), ("tetris", "Tetris"), ("pc", "PC Hunter"), ("4wide", "4-Wide"), ("openers", "Opener Master")):
+        for k, lab in (("strong", "Strong"), ("tspin", "T-Spin"), ("tetris", "Tetris"), ("pc", "PC Hunter"), ("fourwide", "4-Wide"), ("openers", "Opener Master")):
             self.cb_bot_style.addItem(lab, k)
         self.cb_bot_style.currentIndexChanged.connect(lambda _: self._compute_hint())
         rb.addWidget(self.chk_hints)
@@ -1391,7 +1392,13 @@ class TetrisLabPage(QWidget):
         self.refresh_all()
         self.canvas.setFocus()
 
+    def _piece_in_play(self):
+        """Changes with every new piece, also after a hold or an undo; None between two pieces."""
+        p = self.game.p
+        return None if p.piece is None else (p.moves, p.turn_id, int(p.piece.type))
+
     def _compute_hint(self):
+        self._hint_for = self._piece_in_play()
         self.current_hint = None
         g = self.game
         if not self.chk_hints.isChecked() or g.is_challenge or g.s.mode in ("edit", "opener") or g.m.over or g.p.piece is None:
@@ -1506,10 +1513,12 @@ class TetrisLabPage(QWidget):
         prev_moves = self.game.p.moves
         self.game.update(dt)
         if self.game.p.moves != prev_moves:
-            self._compute_hint()
             self.refresh_all()
         elif self.game.ch.active:
             self._update_ch_hud()
+        # (the next piece comes a few frames after the last one locks)
+        if self._piece_in_play() != self._hint_for:
+            self._compute_hint()
         self.canvas.update()
 
     def _update_ch_hud(self):
