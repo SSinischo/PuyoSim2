@@ -14,8 +14,6 @@ import numpy as np
 from .. import core
 from ..rules import MOVE_X, MOVE_ROT, W
 
-INTENTS = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
-
 
 @dataclass
 class Decision:

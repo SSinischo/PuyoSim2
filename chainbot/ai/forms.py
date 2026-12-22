@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..rules import W, H, VIS, GARBAGE
+from ..rules import W, VIS, GARBAGE
 
 # name, rows (top first), anchor, weight per matched cell, counts as "present" when complete
 FORMS = [

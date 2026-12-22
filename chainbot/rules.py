@@ -25,9 +25,10 @@ CHAIN_POWER = np.array([0, 8, 16, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320,
 COLOR_BONUS = np.array([0, 0, 3, 6, 12, 24], dtype=np.int32)
 GROUP_BONUS = np.array([0, 0, 0, 0, 0, 2, 3, 4, 5, 6, 7, 10], dtype=np.int32)
 
-# target points after margin time, one step every 16 s, as a fraction of 70
-MARGIN_STEPS = (52, 34, 25, 16, 12, 8, 6, 4, 3, 2, 1)
+# After margin time the target points shrink every 16 s, at most 14 times: to 3/4, 1/2, 3/8, 1/4, 3/16, 1/8... of
+# what they started at, rounded down (Puyo Nexus wiki "Margin time"; ne.jp/asahi/root/inoue "102a", table 14)
 MARGIN_STEP_SECONDS = 16
+MARGIN_STEPS = 14
 
 
 def move_index(x: int, rot: int) -> int:
@@ -72,8 +73,10 @@ class Rules:
         t = frame // FPS - self.margin_time
         if t < 0:
             return self.target_points
-        step = min(len(MARGIN_STEPS) - 1, t // MARGIN_STEP_SECONDS)
-        return max(1, self.target_points * MARGIN_STEPS[step] // 70)
+        halvings, odd = divmod(min(MARGIN_STEPS, t // MARGIN_STEP_SECONDS + 1), 2)
+        if odd:
+            return max(1, self.target_points * 3 >> halvings + 2)
+        return max(1, self.target_points >> halvings)
 
 
 # Frame data of Puyo Puyo Tsu (2P versus), from the Puyo Nexus wiki page "Puyo Puyo Tsu/Frame Data

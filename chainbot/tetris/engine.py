@@ -11,14 +11,12 @@ from collections import deque
 import numpy as np
 
 from . import core as tc
-from .rules import (W, H, VIS, T, SPAWN_X, TS_NONE, TS_MINI, TS_FULL, GARBAGE_COLOR, PIECE_NAMES,
-                    CELLS)
+from .rules import (W, H, VIS, T, SPAWN_X, TS_NONE, TS_MINI, TS_FULL, GARBAGE_COLOR, PIECE_NAMES)
 
 # phases (shared numbering with chainbot.engine where the meaning is the same)
 PH_SPAWN, PH_FALL, PH_DEAD = 0, 1, 6
 PH_CLEAR = 7
 FAR = 1 << 60
-SPIN_NAMES = {TS_NONE: "", TS_MINI: "mini T-spin", TS_FULL: "T-spin"}
 
 
 class TMove:
@@ -249,11 +247,9 @@ class TetrisPlayer:
         self.irs = 0                # net rotation pressed before the piece appeared (initial rotation)
         self.leftover = 0           # kept for the shared match code (nuisance arithmetic is Puyo's)
         self.all_clear = False
-        self.incoming_dummy = 0
         # what the last clear did (for popups and the clear animation)
         self.clear_rows = []
         self.clear_info = None
-        self.last_lock_cells = []
         # statistics
         self.moves = 0
         self.lines = 0
@@ -267,7 +263,6 @@ class TetrisPlayer:
         self.tetrises = 0
         self.pcs = 0
         self.max_attack = 0
-        self.last_chain = 0
         self.last_chain_frame = -10 ** 9
         self.chain = 0
 
@@ -481,7 +476,6 @@ class TetrisPlayer:
         cells = p.cells()
         if m.record_locks and m.events and m.events[-1][2] == "lock":
             m.events[-1][3][0].spin = spin
-        self.last_lock_cells = cells
         lock_out = all(cy >= VIS for _, cy in cells)
         for cx, cy in cells:
             if 0 <= cy < H:
@@ -522,7 +516,6 @@ class TetrisPlayer:
                 self.pcs += 1
             self.chains.append(att)
             self.max_attack = max(self.max_attack, att)
-            self.last_chain = combo_after + 1
             self.last_chain_frame = m.frame
         self.clear_info = dict(lines=lines, spin=spin, b2b=b2b_kept, combo=combo_after, pc=pc, attack=att,
                                piece=p.type, frame=m.frame)

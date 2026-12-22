@@ -202,6 +202,11 @@ def test_margin_time_reduces_target_points():
     assert r.target_at(0) == 70
     assert r.target_at(95 * 60) == 70
     assert r.target_at(96 * 60) == 52
-    assert r.target_at((96 + 16) * 60) == 34
     assert r.target_at(3600 * 60) == 1
+    # the tables of the Puyo Nexus wiki
+    steps = lambda tp, n: [Rules(target_points=tp).target_at((96 + 16 * k) * 60) for k in range(n)]
+    assert steps(120, 12) == [90, 60, 45, 30, 22, 15, 11, 7, 5, 3, 2, 1]
+    assert steps(990, 15) == [742, 495, 371, 247, 185, 123, 92, 61, 46, 30, 23, 15, 11, 7, 7]
+    assert steps(10, 5) == [7, 5, 3, 2, 1]
+    assert steps(70, 11) == [52, 35, 26, 17, 13, 8, 6, 4, 3, 2, 1]
     assert Rules(margin_time=0).target_at(3600 * 60) == 70

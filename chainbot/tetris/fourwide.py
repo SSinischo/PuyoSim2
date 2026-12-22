@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import core as tc
-from .rules import W, H, CELLS, I, O, T, S, Z, J, L
+from .rules import W, H, CELLS
 
 WELL = (3, 4, 5, 6)
 LEFT = (0, 1, 2)
@@ -75,10 +75,6 @@ def clean_drops(hs, p):
                 nh[x + dx] = y + top[dx] + 1
             out.append((r, x, y, nh, key))
     return out
-
-
-def tower_ok(hs, cols) -> bool:
-    return max(hs[c] for c in cols) <= H - 2
 
 
 def surface_cost(hs, cols) -> float:

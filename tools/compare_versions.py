@@ -76,7 +76,10 @@ def _agent(spec, old):
         from chainbot.ai import search as puyo
         from chainbot.tetris import search as tetris
     mod, cls = (tetris, tetris.TetrisSearchAI) if kind == "tsearch" else (puyo, puyo.SearchAI)
-    return cls(replace(mod.PRESETS[level], think_ms=NO_LIMIT))
+    preset = mod.PRESETS.get(level) or mod.SCALE.find(level)       # (versions before 81e122b have no SCALE)
+    if preset is None:
+        raise SystemExit(f"unknown level: {spec}")
+    return cls(replace(preset, think_ms=NO_LIMIT))
 
 
 def play(job):

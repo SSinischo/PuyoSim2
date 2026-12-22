@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from .. import core as _puyo_core          # noqa: F401  (sets up the shared numba cache folder)
 from ..core import njit, JIT
-from .rules import (W, H, VIS, FULL, CELLS, KICKS, I, O, T, SPAWN_X, SPAWN_Y, TS_NONE, TS_MINI, TS_FULL,
-                    CLEAR_ATTACK, TSPIN_ATTACK, MINI_ATTACK, GAUGE_CLEAR, GAUGE_TSPIN, GAUGE_MINI,
+from .rules import (W, H, FULL, CELLS, KICKS, I, O, T, SPAWN_X, SPAWN_Y, TS_NONE, TS_MINI, TS_FULL,
+                    CLEAR_ATTACK, TSPIN_ATTACK, MINI_ATTACK, GAUGE_CLEAR, GAUGE_TSPIN, GAUGE_MINI, GAUGE_PC,
                     COMBO_GAUGE, SCORE_CLEAR, SCORE_TSPIN, SCORE_MINI, SCORE_PC, TetrisRules)
 
 MAX_PLACEMENTS = 256
@@ -218,7 +217,7 @@ def attack(lines, spin, b2b, combo, pc, params, out):
     gcb = _GCOMBO[min(ncombo, len(_GCOMBO) - 1)]
     if pc:
         a = params[P_PC] + (cb if params[P_PC_COMBO] else 0)
-        g = 6 + gcb
+        g = GAUGE_PC + gcb
         sc += _SPC[lines]
     else:
         a += cb
@@ -419,17 +418,6 @@ def clear_colors(colors, mask):
     col = colors[:, keep].copy()
     colors[:] = 0
     colors[:, :len(keep)] = col
-
-
-def board_from_colors(colors) -> np.ndarray:
-    b = np.zeros(H, dtype=np.uint16)
-    for y in range(H):
-        row = 0
-        for x in range(W):
-            if colors[x, y]:
-                row |= 1 << x
-        b[y] = row
-    return b
 
 
 def warmup():

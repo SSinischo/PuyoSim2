@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import core as tc
-from .rules import W, H, I, O, T, S, Z, J, L, PIECE_NAMES, TS_NONE, TS_FULL, TS_MINI, FULL
+from .rules import W, H, I, O, T, S, Z, J, L, PIECE_NAMES, TS_NONE, TS_FULL, TS_MINI
 
 _PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "openbook.json")
 ROW = (1 << W) - 1
@@ -389,7 +389,6 @@ def _load():
                 fx, sl = fixed, slots
             st = Stage(len(stages), s["opener"], s.get("label", ""), fx, sl, not fx, mir)
             st.src = s.get("id", "")
-            st.next_ids = s.get("next", [])
             st.plain_t = bool(s.get("plain_t", False))
             st.prepare()
             stages.append(st)
@@ -621,10 +620,6 @@ def choice_items() -> list:
     return out
 
 
-def choice_label(v) -> str:
-    return dict(choice_items()).get(v or AUTO, v)
-
-
 class Follow:
     """How one AI uses the book. mode "off": never; "suited": when its first bag suits an opener (all the known
     pieces go in the book), then on while the pieces keep fitting; "always": every game, as far as the pieces
@@ -655,6 +650,11 @@ class Follow:
     @property
     def on(self) -> bool:
         return self.book is not None
+
+    @property
+    def building(self) -> str:
+        """The opener it placed pieces of last, "" if none."""
+        return self.book.last[0] if self.book is not None and self.book.last else ""
 
     def choose(self, o, use_hold=True) -> BookPlan | None:
         if self.book is None:

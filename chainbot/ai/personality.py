@@ -42,7 +42,6 @@ class Param:
         return int(self.key[1:]) if re.fullmatch(r"w\d+", self.key) else None
 
 
-GROUPS = ("Thinking", "Mistakes", "When to fire", "Attack", "All clear", "Defence", "Building style")
 COLUMNS = [("Thinking", "Mistakes", "When to fire"), ("Attack", "All clear", "Defence"), ("Building style",)]
 
 def _nn_bot_options():
@@ -144,9 +143,9 @@ PARAMS = [
               "more (boards from the Puyo Nexus wiki). 'Random' picks one of them every game.",
           options=(("", "None"), ("random", "Random from the repertoire"))
           + tuple((n, f"{n} - {about}") for n, _, about in OPENERS)),
-    Param("opener_value", "Opener strength", "Building style", "float", 0, 600, 10,
+    Param("opener_value", "Opener strength", "Building style", "float", 0, 2000, 50,
           "How much each right cell of the opener is worth while the field is young (it fades out by "
-          "36 blobs)."),
+          "36 blobs). At 1000 most games finish the form; at 150 few do. Above that it costs strength."),
     # -- building style: evaluation weights
     Param("w2", "Chain length value", "Building style", "float", 0, 600, 10,
           "Points per link of its potential chain: higher favours longer chains over bigger single links."),
@@ -159,8 +158,14 @@ PARAMS = [
     Param("w19", "Stairs / sandwich preference", "Building style", "float", 0, 100, 5,
           "Reward for stairs and sandwich patterns."),
     Param("w4", "Flatness", "Building style", "float", 0, 80, 0.5,
-          "Penalty per row of difference between neighbouring columns. Low lets it build tall, vertical "
-          "structures; high keeps the field flat and compact."),
+          "Penalty per row of difference between neighbouring columns: high keeps the field flat. From Hard "
+          "up, 'Bowl shape' does most of this."),
+    Param("w34", "Bowl shape", "Building style", "float", 0, 100, 1,
+          "Penalty per row the columns stray from a shallow bowl (edges a little above the centre). "
+          "0 allows towers. Levels below Hard do not use it."),
+    Param("w33", "Second trigger", "Building style", "float", 0, 1, 0.05,
+          "Values a second, separate chain that another colour would fire, next to the main one: something "
+          "to harass with. Above about 0.4 its main chain suffers."),
     Param("w8", "Deep wells", "Building style", "float", 0, 400, 5,
           "Penalty for a column more than two rows below both neighbours."),
     Param("w7", "Tall columns", "Building style", "float", 0, 600, 10,
@@ -276,24 +281,20 @@ BUILTINS = [
     Personality("builtin-crusher", "Crusher", "strong",
                 "Aggressive: harasses with quick 2-3 chains, crushes early when a hit would disable the "
                 "opponent before they can answer, and follows up while they are buried.",
-                dict(crush_moves=40, crush_garbage=12, harass=0.7, followup=True), builtin=True),
+                dict(crush_moves=40, harass=1.0, followup=True, w33=0.3), builtin=True),
     Personality("builtin-counter", "Counter Fighter", "strong",
-                "Defensive: absorbs small attacks, keeps a chain ready for the opponent's all clear, sees "
-                "garbage landing and finishes buried opponents.",
-                dict(absorb_rows=2, ac_caution=1.0, garbage_sim=True, followup=True), builtin=True),
+                "Defensive: absorbs small attacks, keeps a chain ready for the opponent's all clear and "
+                "finishes buried opponents.",
+                dict(absorb_rows=2, ac_caution=1.0, followup=True), builtin=True),
     Personality("builtin-tower", "Tower Builder", "strong",
-                "Builds tall and vertical instead of flat and compact.",
-                dict(w4=1, w8=0, w7=40), builtin=True),
+                "Builds towers, tallest at the edges, instead of a flat and compact field.",
+                dict(w4=1, w8=0, w7=40, w9=40, w34=0), builtin=True),
     Personality("builtin-power", "Power Chainer", "strong",
                 "Prefers powered links (5-6 blobs, double colours) to long thin chains.",
                 dict(w24=-150, w2=80), builtin=True),
     Personality("builtin-gtr", "GTR Purist", "strong",
                 "Always builds towards a GTR in the bottom corner.",
                 dict(w13=90, w19=10), builtin=True),
-    Personality("builtin-tdefender", "Tetris Defender", "strong",
-                "Made for Tetris opponents: builds vertically up the sides, keeps the spawn column clear and "
-                "watches the rapid small attacks land, then answers with its chain.",
-                dict(tetris_defence=True, garbage_sim=True), builtin=True),
     Personality("builtin-misuken", "Misuken GTR", "strong",
                 "Opens with the Misuken GTR (a GTR with two trigger points), from the Puyo Nexus forms.",
                 dict(opener="Misuken GTR"), builtin=True),

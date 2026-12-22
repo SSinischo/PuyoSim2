@@ -22,7 +22,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from chainbot.tetris import openbook as ob  # noqa: E402
-from chainbot.tetris.rules import PIECE_NAMES, T  # noqa: E402
+from chainbot.tetris.rules import PIECE_NAMES  # noqa: E402
 
 SRC = os.path.join(ROOT, "chainbot", "tetris", "openers.json")
 OUT = os.path.join(ROOT, "chainbot", "tetris", "openbook.json")

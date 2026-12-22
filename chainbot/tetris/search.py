@@ -19,8 +19,9 @@ from . import bitcore as bc
 from . import openers as topen
 from . import openbook as obook
 from . import fourwide
+from . import pcfind
 from .engine import TMove, legal_moves, held_piece, describe_clear, piece_name
-from .rules import W, H, T, TS_NONE, TS_FULL, TS_MINI, PIECE_NAMES, CELLS
+from .rules import W, H, T, TS_NONE, CELLS
 
 # ---------------------------------------------------------------------------- weights
 WEIGHT_NAMES = [
@@ -198,9 +199,7 @@ SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "
                       (4.19, 1.19), (4.57, 1.36), (4.73, 1.42), (4.98, 1.53), (5.27, 1.66), (5.38, 1.74),
                       (5.75, 1.96), (6.23, 2.06), (6.55, 2.11), (7.03, 2.21), (7.51, 2.33), (7.75, 2.51),
                       (8.48, 3), (8.71, 3.22), (8.84, 3.31), (9.11, 3.5), (9.43, 4), (10.00, 5)),
-                     ("tspin", "tetris", "fourwide", "pc", "aggressive", "defensive", "openers"), _restyle)
-
-INTENT_NAMES = ("build", "fire", "counter", "kill", "survive", "harass", "fallback")
+                     ("tspin", "tetris", "fourwide", "pc", "aggressive", "defensive", "openers"), _restyle, step=420)
 
 
 @dataclass
@@ -437,6 +436,14 @@ class TSearchSession(Session):
 
     def step(self):
         o = self.o
+        if self.stage == 0 and self.ai.follow.building == "PCO":
+            # the opener's point is the perfect clear after its setup, which the book's boards do not always lead to
+            line = pcfind.find(o, bool(self.p.use_hold))
+            if line:
+                self.decision = pc_decision(self.ai, o, line, self.params, self.pieces)
+                self.stage = 1
+                self.futures = 0
+                return False
         if self.stage == 0 and not self.cheating and self.ai.follow.on:
             plan = self.ai.follow.choose(o, bool(self.p.use_hold))
             if plan is not None:
@@ -574,6 +581,22 @@ def book_decision(ai, o, plan, params=None, pieces=None) -> TDecision:
                      garbage=att)
 
 
+def pc_decision(ai, o, line, params=None, pieces=None) -> TDecision:
+    """The decision for the next piece of a perfect clear (pcfind.find): its line, searched to the end."""
+    twin = {(m.hold, _cells(held_piece(o, m.hold), m.x, m.y, m.rot)): m for m in legal_moves(o)}
+    mv = line[0]
+    p = held_piece(o, mv.hold)
+    mv = twin.get((mv.hold, _cells(p, mv.x, mv.y, mv.rot)), mv)
+    b, lines, spin, att, pc, b2b, combo = simulate(o, mv, params)
+    inc = int(o.pending) + int(o.incoming)
+    n = len(line)
+    note = "perfect clear" + (f" in {n} pieces" if n > 1 else "") + (f", sends {att}" if att else "")
+    return TDecision(move=mv, intent=("counter" if inc else "fire") if lines and att else "build", lines=lines,
+                     spin=spin, attack=att, pc=pc, plan=[mv] + line[1:], value=0.0, note=note,
+                     candidates=[(mv, 0.0, move_label(o, mv) + " (perfect clear)")], work=1, source=ai.name,
+                     extra=dict(fast=True, pattern="perfect clear"), piece=p, chain=max(0, combo), garbage=att)
+
+
 def pattern_decision(ai, o, mv, what, params=None) -> TDecision:
     """The decision for a placement a building rule gives (fourwide.py): no search."""
     b, lines, spin, att, pc, b2b, combo = simulate(o, mv, params)
@@ -589,8 +612,6 @@ def pattern_decision(ai, o, mv, what, params=None) -> TDecision:
 
 def simulate_plan_text(o, plan, pieces=None) -> str:
     """What the planned line does after this move ('then T-spin double, Tetris')."""
-    from .engine import TObs
-    st = o
     words = []
     b, b2b, combo, hold = np.array(o.board, dtype=np.uint16).copy(), o.b2b, o.combo, o.hold
     pieces = ([o.piece] + list(o.queue)) if pieces is None else list(pieces)

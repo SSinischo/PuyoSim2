@@ -92,8 +92,10 @@ class Preset:
     harass_min: int = 6       # smallest harassment worth sending (garbage)
     harass_max_chain: int = 3  # longest chain it fires as harassment
     openers: tuple = ()       # named openers (forms.OPENERS) it may build in the opening; one is picked per game
-    opener_value: float = 150.0  # value per cell of the chosen opener while the field is young (30 was too weak to
-                                 # get the forms built; 150 builds the named form in a third to two thirds of games)
+    opener_value: float = 1000.0  # value per cell of the chosen opener while the field is young: at 1000 the form is
+                                  # finished in 57-100% of games (0-57% at 150) for the same strength; 1500 costs some.
+                                  # The shallow searches of Easy and Normal score 5-6 points less at 1000 than
+                                  # at 400 (640 games each)
     tetris_defence: bool = False  # against a Tetris opponent: vertical, spawn-safe building (VS_TETRIS_*).
                                   # Measured with Strong: 53% -> 66% against Tetris Hard, 33% -> 35% against
                                   # Tetris Strong (and games last ~40% longer); on from Normal up
@@ -117,13 +119,13 @@ class Preset:
 PRESETS = {p.key: p for p in [
     Preset("beginner", "Beginner", "Looks one pair ahead, pops whatever it can, makes mistakes.",
            lookahead=1, width=4, depth=1, futures=0, think_ms=30, fire_score=40, noise=500.0,
-           blunder=0.12, counter=False, kill=False, crowd=44),
+           blunder=0.12, counter=False, kill=False, crowd=44, opener_value=400.0),
     Preset("easy", "Easy", "Two pairs ahead, fires small chains early.",
            lookahead=2, width=8, depth=2, futures=0, think_ms=50, fire_score=900, noise=150.0,
-           blunder=0.04, kill=False, crowd=50),
+           blunder=0.04, kill=False, crowd=50, opener_value=400.0),
     Preset("normal", "Normal", "Sees all three pairs and waits for its moment, but searches shallowly and slips.",
            lookahead=3, width=6, depth=3, futures=0, think_ms=80, noise=600.0, blunder=0.08, crowd=46,
-           verify=True, resp_width=8, resp_samples=2, garbage_sim=True, tetris_defence=True),
+           verify=True, resp_width=8, resp_samples=2, garbage_sim=True, tetris_defence=True, opener_value=400.0),
     Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
            lookahead=3, width=24, depth=8, futures=4, think_ms=120, grow_ratio=1.1, crowd=60, verify=True,
            noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True, tuned=True),
@@ -142,8 +144,8 @@ PRESETS = {p.key: p for p in [
            lookahead=3, width=256, depth=13, futures=16, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
            garbage_sim=True, tetris_defence=True, tuned=True),
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
-    # Nexus boards). Measured: 53% against Strong (64 games); single openers 42-59%, the best of them 49% on
-    # fresh seeds - openers change the style, not the strength, so the other levels do not use them
+    # Nexus boards). Openers change the style, not the strength (against the same difficulty without them, 640
+    # games each: 46% at 5, 47-50% from 7 up), so the other levels do not use them
     Preset("openers", "Opener master", "Opens with a different named form every game: "
            "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
            lookahead=3, width=96, depth=11, futures=10, think_ms=400, grow_ratio=1.08, crowd=64, verify=True,
@@ -174,7 +176,7 @@ def _restyle(p, s):
 SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "max"),
                      ((1.00, 0), (2.07, 0.05), (2.49, 0.12), (2.77, 0.25), (4.01, 0.55), (5.04, 1),
                       (5.14, 1.55), (6.32, 2), (6.96, 2.35), (7.58, 2.5), (8.65, 3), (9.64, 4), (10.00, 5)),
-                     ("aggressive", "builder", "openers"), _restyle)
+                     ("aggressive", "builder", "openers"), _restyle, step=190)
 
 
 class _Scratch:
@@ -368,6 +370,7 @@ class SearchSession(Session):
         self.fut_cnt = np.zeros(22)
         self.noise = self.rng.normal(0.0, self.p.noise, 22) if self.p.noise > 0 else np.zeros(22)
         self.blunder = self.p.blunder > 0 and self.rng.random() < self.p.blunder
+        self.poke = self.rng.random() if self.p.harass > 0 else 1.0      # one roll per placement: harass or not
         self._best = None
         self.board = np.ascontiguousarray(obs.board, dtype=np.int8)
 
@@ -576,7 +579,6 @@ class SearchSession(Session):
         if self.wts[18] > 0.0:
             val = np.where(later > 0, np.maximum(val, self.wts[18] * self._fired_value(later, bm.fchain)), val)
         ok = val > -1e17
-        self.last_val = val
         self.fut_sum[ok] += val[ok]
         self.fut_pot[ok] += bm.pot[ok, 0]
         self.fut_chain[ok] += bm.pot[ok, 1]
@@ -916,19 +918,19 @@ class SearchSession(Session):
 
         # -- harassment; with follow-up, an opponent already buried under incoming garbage is kept down
         pressing = pend >= 12 and self.opp_need - pend <= 30
-        if versus and (p.harass > 0 or pressing) and now:
+        if versus and now and (pressing or self.poke < p.harass):
+            # the more eager, the more of its own chain it gives up for an attack (85% of the chain has to
+            # survive at 0, 35% at 1) and the less it cares about the counter the opponent has ready
+            eager = 0.0 if pressing else p.harass
+            keep, risk_it = 0.85 - 0.5 * eager, 1.0 - eager
             for opt in sorted(now, key=lambda t: -t[1]):
                 m, s, c, _ = opt
                 g = s // tp
-                if c < 2 or c > p.harass_max_chain or g < p.harass_min:
-                    continue
-                keeps = self.r_pot[m, 0] >= 0.85 * max(1, self.cur_pot[0]) and self.cur_pot[0] > 0
-                roll = self.noise[1] if p.noise > 0 else self.rng.random()
-                if keeps and g > self.opp_counter and (pressing or roll < p.harass):
+                if (2 <= c <= p.harass_max_chain and g >= p.harass_min and g > risk_it * self.opp_counter
+                        and self.r_pot[m, 0] >= keep * max(1, self.cur_pot[0])):
                     why = (f"follow-up: {c}-chain adds {g} to the {pend} already falling on them" if pressing
                            else f"quick {c}-chain sends {g} without spending the main chain")
                     return fire(opt, "harass", why)
-                break
 
         # -- build
         if best_build is None:

@@ -14,7 +14,6 @@ from . import core
 from .rules import (W, H, VIS, SPAWN_X, SPAWN_Y, Rules, Timing, make_sequence, move_index)
 
 PH_SPAWN, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, PH_DEAD = range(7)
-PHASE_NAMES = ("spawn", "fall", "settle", "pop", "drop", "garbage", "dead")
 DX = (0, 1, 0, -1)
 DY = (1, 0, -1, 0)
 FAR = 1 << 60
@@ -177,7 +176,6 @@ class Player:
         self.chains = []        # length of every chain fired
         self.sent = 0
         self.received = 0
-        self.last_chain = 0
         self.last_chain_frame = -10 ** 9
 
     # -- phase helpers
@@ -297,7 +295,6 @@ class Player:
         if self.chain > 0:
             self.max_chain = max(self.max_chain, self.chain)
             self.chains.append(self.chain)
-            self.last_chain = self.chain
             self.last_chain_frame = m.frame
             m.on_chain_end(self)
             m.events.append((m.frame, self.idx, "chain_end", (self.chain, self.chain_score, self.chain_sent)))

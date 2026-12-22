@@ -2,7 +2,6 @@
 hard drop), re-planned against the actual movement rules before every press."""
 from __future__ import annotations
 
-from . import core as tc
 from .engine import PH_FALL, plan_path
 
 

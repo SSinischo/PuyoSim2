@@ -65,14 +65,16 @@ class Scale:
     presets: the game's named presets. ladder: the keys of the levels on the line, weakest first (level k is at
     position k). knots: (difficulty, position) pairs, straight lines between them, measured so that equal steps of
     difficulty are equal steps of rating. styles: the keys of the playing styles that can be had at any difficulty;
-    restyle(level, style) returns the settings a style preset changes on a level preset."""
+    restyle(level, style) returns the settings a style preset changes on a level preset. step: the rating points
+    of one whole difficulty."""
 
-    def __init__(self, presets, ladder, knots, styles, restyle):
+    def __init__(self, presets, ladder, knots, styles, restyle, step):
         self.presets = presets
         self.ladder = ladder
         self.knots = knots
         self.styles = styles
         self.restyle = restyle
+        self.step = step
 
     def at(self, level, style=""):
         """The preset of a difficulty, optionally in a playing style."""
@@ -90,6 +92,10 @@ class Scale:
     def number(self, key):
         """The difficulty (to a tenth) that a named level stands at."""
         return round(_line(self.ladder.index(key), [(pos, level) for level, pos in self.knots]), 1)
+
+    def rating(self, key):
+        """The rating of a named level, on the scale neural bots are rated on: Hard is 1490."""
+        return 1490.0 + self.step * (self.number(key) - self.number("hard"))
 
     def split(self, arg):
         """'6.5' -> ('', 6.5), 'aggressive:4' -> ('aggressive', 4.0); named levels and bare styles give the
@@ -125,3 +131,17 @@ def _line(x, points):
         if x <= x1:
             break
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+
+
+def fit_rating(results, ratings):
+    """The rating under which results against rated opponents are most likely (Elo: 400 points are 10 to 1).
+
+    results: {opponent: dict(w=points won, n=games)}, ratings: {opponent: rating}. A quarter of a drawn game against
+    each opponent keeps an all-won or all-lost record finite. (Averaging the rating each score alone would give reads
+    strong players 150-200 points low: a clean sweep only says "at least this much".)"""
+    lo, hi = 0.0, 4000.0
+    for _ in range(40):
+        r = (lo + hi) / 2
+        won = sum(x["w"] + 0.125 - (x["n"] + 0.25) / (1 + 10 ** ((ratings[k] - r) / 400)) for k, x in results.items())
+        lo, hi = (r, hi) if won > 0 else (lo, r)
+    return max(1.0, lo)

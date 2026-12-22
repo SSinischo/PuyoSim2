@@ -10,7 +10,7 @@ cv2 = pytest.importorskip("cv2")
 from chainbot import core
 from chainbot.ai import search
 from chainbot.ai.search import SearchAI
-from chainbot.rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT, SPAWN_X, SPAWN_Y
+from chainbot.rules import W, H, VIS, GARBAGE, MOVE_X, MOVE_ROT
 from switchlink import CANON_W, CANON_H
 from switchlink.bot import infer_move
 from switchlink.config import Config, DEFAULTS

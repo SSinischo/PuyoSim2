@@ -13,7 +13,7 @@ import numpy as np
 
 from ..core import njit, JIT
 from .rules import W, H, VIS, FULL, T, TS_NONE, TS_MINI, TS_FULL, CELLS, GAUGE_NUISANCE, GAUGE_MAX
-from .core import (movegen, lock, attack, add_garbage, spawn_state, heights, count_bits, is_empty, fits,
+from .core import (movegen, lock, attack, spawn_state, heights, count_bits, is_empty, fits,
                    drop_y, MAX_PLACEMENTS, NSTATE)
 
 _GNUIS = np.array(GAUGE_NUISANCE, dtype=np.int32)

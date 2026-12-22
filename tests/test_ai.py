@@ -6,7 +6,7 @@ import pytest
 
 from chainbot import core
 from chainbot.engine import Match, play_headless
-from chainbot.rules import W, H, MOVE_X, MOVE_ROT, SPAWN_X, SPAWN_Y
+from chainbot.rules import W, H, SPAWN_X, SPAWN_Y
 from chainbot.ai import search
 from chainbot.ai.base import Agent, Session, RandomAgent, fallback_decision, legal_list
 from chainbot.ai.controller import ThinkJob, AIController

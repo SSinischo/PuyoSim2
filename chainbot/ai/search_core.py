@@ -77,16 +77,6 @@ def tuned_weights() -> np.ndarray:
     return w
 
 
-def classic_weights() -> np.ndarray:
-    """The evaluation before forms and unseen-pair reasoning were added (kept for comparison)."""
-    w = default_weights()
-    w[4] = 9.0
-    w[5] = 45.0
-    w[11:] = 0.0
-    w[35] = 350.0      # was a constant then
-    return w
-
-
 @njit(**JIT)
 def potential(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, out):
     """Biggest chain that 1..max_extra blobs of one colour dropped in one reachable column would start.
@@ -907,7 +897,8 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
                         out_fpath[first, d] = m
                         for k in range(d + 1, MAX_DEPTH):
                             out_fpath[first, k] = -1
-                    continue
+                    if wts[25] <= 0.0:
+                        continue
                 if nch > 0:
                     bit_heights(cb, ncolors, hs)
                 if hs[2] >= VIS:
@@ -920,6 +911,8 @@ def _beam_steps(cur, cur_first, cur_acc, cur_acb, cur_path, n_cur,
                         for x in range(W):
                             if hs[x] != 0:
                                 cleared = False
+                        if nch >= 2 and not cleared:
+                            continue            # a chain ends the line, unless it is the all clear being sought
                     # penalise unproductive 1-chain pops that clear no garbage and do not all-clear
                     if wts[10] <= 0.0 and nch == 1 and not cleared and s <= 120:
                         if pgarb < 0:

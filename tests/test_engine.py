@@ -3,9 +3,9 @@ import numpy as np
 import pytest
 
 from chainbot import core
-from chainbot.engine import (Match, Piece, try_shift, try_rotate, plan_inputs, fits, PH_FALL, PH_DEAD,
+from chainbot.engine import (Match, try_shift, try_rotate, plan_inputs, fits, PH_FALL, PH_DEAD,
                              play_headless)
-from chainbot.rules import Rules, Timing, SPAWN_X, SPAWN_Y, MOVE_X, MOVE_ROT, W, H
+from chainbot.rules import Rules, SPAWN_X, SPAWN_Y, MOVE_X, MOVE_ROT, W, H
 from chainbot.ai.controller import Steer
 from chainbot.ai.base import RandomAgent
 from conftest import random_board

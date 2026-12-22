@@ -136,12 +136,6 @@ SCORE_MINI = (100, 200, 400)
 SCORE_PC = (0, 800, 1000, 1800, 2000)
 
 
-def combo_bonus(table, combo: int) -> int:
-    if combo <= 0:
-        return 0
-    return int(table[min(combo, len(table) - 1)])
-
-
 def gauge_nuisance(gauge: int) -> int:
     return int(GAUGE_NUISANCE[max(0, min(GAUGE_MAX, int(gauge)))])
 

@@ -1,9 +1,13 @@
 """The opening book: openers as building patterns (slots), followed with the known pieces."""
+from types import SimpleNamespace
+
 import numpy as np
 
 from chainbot.engine import Match
-from chainbot.tetris import openbook as ob
-from chainbot.tetris.rules import I, O, T, S, Z, J, L, TS_FULL
+from chainbot.session import make_agent
+from chainbot.tetris import core as tc, openbook as ob, pcfind
+from chainbot.tetris.engine import held_piece, legal_moves
+from chainbot.tetris.rules import I, O, T, S, Z, J, L, TS_FULL, TetrisRules
 from chainbot.tetris.search import TetrisSearchAI, simulate
 
 TKI_FONZIE = [".......J..", "L..ZZ.SJJJ", "LTTTZZSSOO", "LLTIIIISOO"]   # top first
@@ -122,3 +126,77 @@ def test_seat_opener_setting_reaches_the_ai_and_the_hints(tmp_path):
     s = GameSession(st)
     assert s._hint_source().follow.book.prefer == "DT Cannon"
     s.close()
+
+
+def _brute_perfect_clear(b, pieces, hold, can_hold, k, rows):
+    """Whether exactly k pieces can empty the lowest rows, by trying everything with the reference rules."""
+    if not pieces:                       # past the queue only the held piece is known
+        pieces, hold, can_hold = ([hold] if hold >= 0 and can_hold else []), -1, False
+        if not pieces:
+            return False
+    o = _pc_obs(b, pieces[0], pieces[1:], hold, can_hold)
+    for m in legal_moves(o):
+        p = held_piece(o, m.hold)
+        if max(y for _, y in tc.piece_cells(p, m.rot, m.x, m.y)) >= rows:
+            continue
+        nxt = b.copy()
+        lines = tc.count_bits(tc.lock(nxt, p, m.rot, m.x, m.y))
+        if lines == rows:
+            return True
+        if k > 1:
+            left, h = pieces[1:], hold
+            if m.hold:
+                left, h = (left if hold >= 0 else left[1:]), pieces[0]
+            if _brute_perfect_clear(nxt, left, h, True, k - 1, rows - lines):
+                return True
+    return False
+
+
+def _pc_obs(b, piece, queue, hold, can_hold):
+    return SimpleNamespace(board=b, piece=piece, queue=list(queue), hold=hold, can_hold=can_hold, rules=TetrisRules(),
+                           pending=0)
+
+
+def test_perfect_clears_are_found_exactly_when_there_is_one():
+    rng = np.random.default_rng(5)
+    found = tried = 0
+    while tried < 400:
+        rows, k = int(rng.integers(2, 5)), int(rng.integers(1, 3))
+        b = tc.new_board()
+        b[:rows] = 1023
+        for _ in range(k):               # carve pieces out of a full block, so that a good share can be filled
+            for _ in range(100):
+                p, r, x, y = (int(rng.integers(n)) for n in (7, 4, 10, rows))
+                cells = tc.piece_cells(p, r, x, y)
+                if all(0 <= cx < 10 and 0 <= cy < rows and (int(b[cy]) >> cx) & 1 for cx, cy in cells):
+                    for cx, cy in cells:
+                        b[cy] &= ~np.uint16(1 << cx)
+                    break
+        if not b.any() or (b[:rows] == 1023).any():
+            continue
+        tried += 1
+        pieces = [int(v) for v in rng.integers(0, 7, int(rng.integers(k, 4)))]
+        hold, can_hold = int(rng.integers(-1, 7)), bool(rng.integers(2))
+        top = int(np.flatnonzero(b)[-1]) + 1
+        filled = sum(int(v).bit_count() for v in b)
+        want = any((10 * h - filled) % 4 == 0 and (10 * h - filled) // 4 in (1, 2)
+                   and _brute_perfect_clear(b.copy(), pieces, hold, can_hold, (10 * h - filled) // 4, h)
+                   for h in range(top, 5))
+        line = pcfind.find(_pc_obs(b.copy(), pieces[0], pieces[1:], hold, can_hold), max_pieces=2)
+        assert bool(line) == want, (b[:rows], pieces, hold, can_hold)
+        found += want
+    assert found > 20
+
+
+def test_the_perfect_clear_opener_gets_its_perfect_clear():
+    """After the setup it looks for the perfect clear before it goes on in the book."""
+    done = 0
+    for seed in range(8):
+        ai = make_agent("tsearch:pc", game="tetris")
+        ai.set_opener("PCO")
+        m = Match(seed=seed, kinds=("tetris",))
+        for _ in range(11):              # ten pieces fill four rows; the clear shows on the next one
+            i = m.advance()
+            m.apply_tmove(i, ai.decide(m.observe(i)).move, 4)
+        done += any(e[2] == "clear" and e[3].get("pc") for e in m.events)
+    assert done >= 4

@@ -203,8 +203,23 @@ def test_the_editor_can_show_every_level():
     for mod, levels in ((pers, PRESETS), (tpersonality, TETRIS)):
         for prm in mod.PARAMS:
             for base in levels:
-                if prm.kind in ("int", "float") and base != "cheater" and prm.key != "w:wide_target":
+                if prm.kind in ("int", "float") and base != "cheater":
                     assert prm.lo <= mod.default_value(base, prm.key) <= prm.hi, (base, prm.key)
+
+
+def test_built_in_personalities_say_what_they_change():
+    """Each one plays unlike the level it starts from, with values the page can show and none that do nothing."""
+    from chainbot.tetris import tpersonality
+    for mod in (pers, tpersonality):
+        for p in mod.BUILTINS:
+            assert p.values and p.about, p.name
+            for k, v in p.values.items():
+                prm = mod.PARAM_BY_KEY[k]
+                assert v != mod.default_value(p.base, k), (p.name, k)
+                if prm.kind in ("int", "float"):
+                    assert prm.lo <= v <= prm.hi, (p.name, k)
+                elif prm.kind == "choice":
+                    assert v in [o[0] for o in prm.options], (p.name, k)
 
 
 def test_personalities_keep_their_levels_evaluation():

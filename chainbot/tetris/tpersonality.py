@@ -38,7 +38,6 @@ class Param:
         return self.key[2:] if self.key.startswith("w:") else None
 
 
-GROUPS = ("Thinking", "Speed and mistakes", "Attack", "Stacking", "Defence")
 COLUMNS = [("Thinking", "Speed and mistakes"), ("Attack",), ("Stacking", "Defence")]
 
 PARAMS = [
@@ -59,11 +58,11 @@ PARAMS = [
     Param("noise", "Judgement noise", "Speed and mistakes", "float", 0, 600, 5,
           "Random error added to how it rates each placement. 0 = exact."),
     Param("blunder", "Blunder chance", "Speed and mistakes", "float", 0, 0.5, 0.01,
-          "Chance per piece of a random placement."),
+          "Chance per piece of taking one of its next-best placements instead of the best."),
     Param("w:attack", "Value of every line sent", "Attack", "float", 0, 300, 5,
           "Extra value per line of attack, on top of the clears below: higher makes it send early and often."),
     Param("w:tspin2", "T-spin double", "Attack", "float", 0, 1500, 10, "Reward for a T-spin double."),
-    Param("w:tspin3", "T-spin triple", "Attack", "float", 0, 2000, 10, "Reward for a T-spin triple."),
+    Param("w:tspin3", "T-spin triple", "Attack", "float", 0, 3000, 10, "Reward for a T-spin triple."),
     Param("w:tspin1", "T-spin single", "Attack", "float", 0, 800, 10, "Reward for a T-spin single."),
     Param("w:clear4", "Tetris (4 lines)", "Attack", "float", -200, 1500, 10, "Reward for a four-line clear."),
     Param("w:perfect_clear", "Perfect clear", "Attack", "float", 0, 10000, 100,
@@ -94,7 +93,7 @@ PARAMS = [
           "Value of each placement that keeps the field on one of the opener's boards."),
     Param("w:tslot2", "T-spin double setups", "Stacking", "float", 0, 800, 10,
           "Value of a T-spin double slot on the field while a T is coming."),
-    Param("w:tslot3", "T-spin triple setups", "Stacking", "float", 0, 1200, 10,
+    Param("w:tslot3", "T-spin triple setups", "Stacking", "float", 0, 2000, 10,
           "Value of a T-spin triple twist on the field while a T is coming."),
     Param("w:tst_shape", "T-spin triple structures", "Stacking", "float", 0, 600, 10,
           "Value per line of a T-spin triple structure still being built, so it works towards one."),
@@ -104,7 +103,6 @@ PARAMS = [
           "Value per row of a wide well (4-wide combo stacking); set the width below."),
     Param("w:wide_target", "Wide-well target height", "Stacking", "int", 6, 20, 1,
           "How many rows tall it tries to stack the wide well before unleashing the combo."),
-    Param("wide_width_dummy", "", "Stacking", "int", 0, 0, 1, ""),
     Param("w:wide_width", "Wide-well width", "Stacking", "int", 0, 6, 1, "Columns of the wide well (0 = off)."),
     Param("w:wide_col", "Wide-well first column", "Stacking", "int", 0, 9, 1, "Leftmost column of the wide well."),
     Param("w:wide_inside", "Wide-well clutter", "Stacking", "float", -1000, 0, 10,
@@ -118,7 +116,6 @@ PARAMS = [
     Param("w:garbage_cancel", "Cancel incoming garbage", "Defence", "float", 0, 400, 5,
           "Reward per incoming garbage line its clears cancel."),
 ]
-PARAMS = [p for p in PARAMS if p.label]
 PARAM_BY_KEY = {p.key: p for p in PARAMS}
 
 TACTICS = """
@@ -224,7 +221,8 @@ def default_value(base, key):
         return "all" if m == 0 else (topen.NAMES[ks[0]] if len(ks) == 1 else "all")
     if prm.weight is not None:
         w = weight_vector(p.weights, p.style)
-        return float(w[WEIGHT_NAMES.index(prm.weight)])
+        v = float(w[WEIGHT_NAMES.index(prm.weight)])
+        return 16.0 if prm.weight == "wide_target" and v <= 0 else v     # (the search reads 0 as 16)
     return getattr(p, key)
 
 
@@ -250,7 +248,8 @@ BUILTINS = [
                 {"delay": 0, "w:attack": 90, "blunder": 0.02}, builtin=True),
     Personality("tbuiltin-casual", "Casual", "normal",
                 "A relaxed pace with no T-spins and the occasional mistake.",
-                {"delay": 45, "w:tslot2": 0, "w:tslot3": 0, "w:tspin2": 100, "noise": 60.0}, builtin=True),
+                {"delay": 45, "w:tslot2": 0, "w:tslot3": 0, "w:tspin1": 0, "w:tspin2": 0, "w:tspin3": 0,
+                 "w:wasted_t": 0, "noise": 60.0}, builtin=True),
 ]
 
 
