@@ -6,10 +6,9 @@ __pycache__/
 .numba_cache/
 backups/
 
-# data/: keep the trained networks and replays; training scratch can be regenerated
+# data/: keep the trained networks and personalities; replays stay local, training scratch can be regenerated
 data/*
 !data/bots/
-!data/replays/
 !data/personalities.json
 data/bots/*/*
 !data/bots/*/bot.json
