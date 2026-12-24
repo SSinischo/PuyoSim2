@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import njit, JIT
-from ..ai.bits import U, U0, U1, popc, ctz, clz, pext
+from ..core import njit, JIT, LEAF
+from ..ai.bits import U, U0, U1, popc, ctz, clz, pext, kth_largest, sort_best_first
 from .rules import (W, H, VIS, T, O, I, S, Z, TS_NONE, CELLS, KICKS, SPAWN_X, SPAWN_Y, GAUGE_NUISANCE,
                     GAUGE_MAX)
 from .core import attack
@@ -22,7 +22,7 @@ from .search_core import (
     W_OVERHANG_SQ, W_COVERED, W_COVERED_SQ, W_WELL_DEPTH, W_MAX_WELL, W_B2B, W_TSLOT1, W_TSLOT2, W_TSLOT3,
     W_JEOPARDY, W_WIDE_WELL, W_WIDE_COL, W_WIDE_W, W_DEATH, W_GARBAGE_CANCEL, W_WELL_COL0, W_SOFTDROP,
     W_SOFTDROP_BASE, W_WIDE_INSIDE, W_TST_SHAPE, W_WIDE_TARGET, W_OPENER, W_OPENER_SET, W_COMBO_KEEP,
-    TOP_HALF, TOP_QUARTER, OP_BITS, reward, opener_mask)
+    W_INPUT, W_CENTRE, W_CENTRE_TOP, W_RISE, TOP_HALF, TOP_QUARTER, OP_BITS, reward, opener_mask, inputs)
 
 _GNUIS = np.array(GAUGE_NUISANCE, dtype=np.int32)
 MAXP = 192                               # placements of one piece (kept with room to spare)
@@ -38,7 +38,7 @@ _KX = KICKS[..., 0].astype(np.int64)
 _KY = KICKS[..., 1].astype(np.int64)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def cols_from_rows(b, c):
     for x in range(W):
         v = U0
@@ -48,7 +48,7 @@ def cols_from_rows(b, c):
         c[x] = v
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def rows_from_cols(c, b):
     for y in range(b.shape[0]):
         r = 0
@@ -58,7 +58,7 @@ def rows_from_cols(c, b):
         b[y] = r
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def fit_words(c, piece, pad, blk):
     """blk[r, x + XO]: the rows at which the piece does NOT fit with its centre in column x."""
     n = W + 2 * PAD
@@ -83,7 +83,7 @@ def fit_words(c, piece, pad, blk):
                 blk[r, i] |= pad[dy, i + off]
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, queue, inq):
     """Every placement reachable from the spawn with shifts, rotations (with kicks) and drops to the floor,
     as in core.movegen; one entry per set of cells covered and spin kind. od = 1 if turning at the spawn, a
@@ -291,7 +291,7 @@ def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, q
     return n
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def fits_cols(c, piece, rot, x, y):
     for k in range(4):
         cx = x + _DX[piece, rot, k]
@@ -303,7 +303,7 @@ def fits_cols(c, piece, rot, x, y):
     return True
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def lock_cols(c, piece, rot, x, y):
     """Place a piece and clear full rows. Returns the lines cleared."""
     for k in range(4):
@@ -318,7 +318,7 @@ def lock_cols(c, piece, rot, x, y):
 
 
 # ----------------------------------------------------------------------------- evaluation
-@njit(**JIT)
+@njit(**LEAF)
 def _tslots_cols(c, hs):
     """search_core.tslots on columns: (best T-spin double / single slot, triple being built, complete triple)."""
     best = 0
@@ -416,7 +416,7 @@ def _tslots_cols(c, hs):
     return best, tst, tst3
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
     """search_core._eval_hs on columns: the transient value of a position."""
     maxh = 0
@@ -446,13 +446,13 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
             v += w[W_TOP_QUARTER] * (eff_maxh - TOP_QUARTER)
         eff = eff_maxh + incoming
     if ch > 11:
-        v -= 60.0 * (ch - 11)
+        v += w[W_CENTRE] * (ch - 11)
     if ch > 15:
-        v -= 220.0 * (ch - 15)
+        v += w[W_CENTRE_TOP] * (ch - 15)
     if eff > TOP_HALF:
         v += w[W_JEOPARDY] * (eff - TOP_HALF) * (eff - TOP_HALF)
     if grise > 0:
-        v -= 60.0 * grise
+        v += w[W_RISE] * grise
     well = 0
     for x in range(1, W):
         if hs[x] < hs[well]:
@@ -568,44 +568,6 @@ N_INT = 10
 
 
 @njit(**JIT)
-def _select(vals, n, k, tmp):
-    """A threshold that at least min(n, k) of vals[:n] reach (quickselect on a copy)."""
-    if n <= k:
-        return -1e300
-    for i in range(n):
-        tmp[i] = vals[i]
-    lo = 0
-    hi = n - 1
-    kk = k - 1                              # position in descending order
-    while lo < hi:
-        mid = (lo + hi) >> 1
-        a = tmp[lo]
-        b = tmp[mid]
-        c = tmp[hi]
-        piv = max(min(a, b), min(max(a, b), c))
-        i = lo
-        j = hi
-        while i <= j:
-            while tmp[i] > piv:
-                i += 1
-            while tmp[j] < piv:
-                j -= 1
-            if i <= j:
-                t = tmp[i]
-                tmp[i] = tmp[j]
-                tmp[j] = t
-                i += 1
-                j -= 1
-        if kk <= j:
-            hi = j
-        elif kk >= i:
-            lo = i
-        else:
-            break
-    return tmp[kk]
-
-
-@njit(**JIT)
 def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, params, w, width, use_hold, minis,
          noise, first_mv, first_val, first_gap, nfirst, op_allow, op_req, op_id, fresh0, op_on, opp_eff, pvt_on,
          eta_plies, opp_puyo_h, opp_puyo_pend, att_mult):
@@ -616,49 +578,47 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
     than the worst line still in it, so that averages over sampled futures stay meaningful.
     Returns (nodes in the frontier, first moves, plies reached)."""
     maxc = width * 2 * 96
-    k_val = np.empty(maxc)
-    k_acc = np.empty(maxc)
-    k_int = np.empty((maxc, N_INT), np.int32)
-    k_par = np.empty(maxc, np.int32)
-    k_mv = np.empty((maxc, 6), np.int16)               # hold, x, y, rot, spin, piece
     nwd = nmask.shape[1]
-    k_mask = np.empty((maxc if op_on else 1, nwd), np.int64)
-    oph = op_allow.shape[1]
-    opset = np.int64(w[W_OPENER_SET]) if op_on else np.int64(0)
-    tmpv = np.empty(maxc)
-    nb2 = np.empty((width, W), np.uint64)
-    ni2 = np.empty((width, N_INT), np.int32)
-    na2 = np.empty(width)
-    na2_val = np.empty(width)
-    kept = np.zeros(first_val.shape[0], np.bool_)
-    nm2 = np.empty((width if op_on else 1, nwd), np.int64)
-    np2 = np.empty((width, PATH, 5), np.int16)
+    kids = (np.empty(maxc), np.empty(maxc), np.empty((maxc, N_INT), np.int32), np.empty(maxc, np.int32),
+            np.empty((maxc, 6), np.int16), np.empty((maxc if op_on else 1, nwd), np.int64))
+    new = (np.empty((width, W), np.uint64), np.empty((width, N_INT), np.int32), np.empty(width), np.empty(width),
+           np.empty((width if op_on else 1, nwd), np.int64), np.empty((width, PATH, 5), np.int16))
     hsize = 64
     while hsize < width * 4:
         hsize *= 2
-    table = np.zeros(hsize, np.uint64)
-    ox = np.empty(MAXP, np.int64)
-    oy = np.empty(MAXP, np.int64)
-    orr = np.empty(MAXP, np.int64)
-    os = np.empty(MAXP, np.int64)
-    od = np.empty(MAXP, np.int64)
-    pad = np.empty((5, W + 2 * PAD), np.uint64)
-    blk = np.empty((4, NXI), np.uint64)
-    R = np.empty((4, NXI), np.uint64)
-    F0 = np.empty((4, NXI), np.uint64)
-    F1 = np.empty((4, NXI), np.uint64)
-    F2 = np.empty((4, NXI), np.uint64)
-    pend = np.empty((4, NXI), np.uint64)
-    queue = np.empty(4 * NXI + 1, np.int64)
-    inq = np.zeros(4 * NXI, np.int8)
-    c = np.empty(W, np.uint64)
-    hs = np.zeros(W, np.int64)
-    aout = np.zeros(6, np.int64)
-    rows = np.zeros(max(H, oph), np.uint16)
-    prow = np.zeros(H, np.uint16)
-    pcx = np.zeros(4, np.int64)
-    pcy = np.zeros(4, np.int64)
-    dval = np.empty(first_val.shape[0])
+    best = (np.empty(hsize, np.uint64), np.empty(maxc, np.int64), np.empty(maxc), np.empty(first_val.shape[0]),
+            np.empty(first_val.shape[0], np.bool_))
+    found = (np.empty(MAXP, np.int64), np.empty(MAXP, np.int64), np.empty(MAXP, np.int64), np.empty(MAXP, np.int64),
+             np.empty(MAXP, np.int64))
+    gen = (np.empty((5, W + 2 * PAD), np.uint64), np.empty((4, NXI), np.uint64), np.empty((4, NXI), np.uint64),
+           np.empty((4, NXI), np.uint64), np.empty((4, NXI), np.uint64), np.empty((4, NXI), np.uint64),
+           np.empty((4, NXI), np.uint64), np.empty(4 * NXI + 1, np.int64), np.zeros(4 * NXI, np.int8))
+    scratch = (np.empty(W, np.uint64), np.zeros(W, np.int64), np.zeros(6, np.int64),
+               np.zeros(max(H, op_allow.shape[1]), np.uint16), np.zeros(H, np.uint16), np.zeros(4, np.int64),
+               np.zeros(4, np.int64))
+    return _beam_loop(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, params, w, width, use_hold,
+                      minis, noise, first_mv, first_val, first_gap, nfirst, op_allow, op_req, op_id, fresh0, op_on,
+                      opp_eff, pvt_on, eta_plies, opp_puyo_h, opp_puyo_pend, att_mult, kids, new, best, found, gen,
+                      scratch)
+
+
+@njit(**LEAF)
+def _beam_loop(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, params, w, width, use_hold, minis,
+               noise, first_mv, first_val, first_gap, nfirst, op_allow, op_req, op_id, fresh0, op_on, opp_eff, pvt_on,
+               eta_plies, opp_puyo_h, opp_puyo_pend, att_mult, kids, new, best, found, gen, scratch):
+    """beam on working memory it is given: the children of a ply (kids), the frontier they make (new), selection
+    (best), the placements of a piece (found) and move generation (gen)."""
+    k_val, k_acc, k_int, k_par, k_mv, k_mask = kids    # k_mv: hold, x, y, rot, spin, piece
+    nb2, ni2, na2, na2_val, nm2, np2 = new
+    table, order, tmpv, dval, kept = best
+    ox, oy, orr, os, od = found
+    pad, blk, R, F0, F1, F2, pend, queue, inq = gen
+    c, hs, aout, rows, prow, pcx, pcy = scratch
+    maxc = k_val.shape[0]
+    hsize = table.shape[0]
+    nwd = nmask.shape[1]
+    oph = op_allow.shape[1]
+    opset = np.int64(w[W_OPENER_SET]) if op_on else np.int64(0)
     timed = w[W_SOFTDROP] != 0.0 or w[W_SOFTDROP_BASE] != 0.0
     reached = d0
     for d in range(d0, d1):
@@ -775,6 +735,8 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
                     # placements a hard drop cannot reach cost time (soft drop, tucks, spins)
                     if timed and od[j] == 0:
                         rw += w[W_SOFTDROP_BASE] + w[W_SOFTDROP] * max(0, sy0 - oy[j])
+                    if w[W_INPUT] != 0.0:
+                        rw += w[W_INPUT] * inputs(pp, ox[j], orr[j], opt)
                     dead = False
                     nrem = ni[p, N_REM]
                     nunready = ni[p, N_UNREADY]
@@ -900,25 +862,20 @@ def beam(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_hold, p
         n_new = 0
         want = 3 * width
         while True:
-            thr = _select(k_val, nk, want, tmpv)
+            thr = kth_largest(k_val, nk, want, tmpv)
             m = 0
             for i in range(nk):
                 if k_val[i] >= thr:
-                    tmpv[m] = i
+                    order[m] = i
                     m += 1
-            idx = np.empty(m, np.int64)
-            key = np.empty(m)
-            for i in range(m):
-                idx[i] = np.int64(tmpv[i])
-                key[i] = -k_val[idx[i]]
-            order = np.argsort(key)
+            sort_best_first(order, m, k_val)
             for k in range(hsize):
                 table[k] = U0
             n_new = 0
             for oi in range(m):
                 if n_new >= width:
                     break
-                i = idx[order[oi]]
+                i = order[oi]
                 p = k_par[i]
                 for x in range(W):
                     nb2[n_new, x] = nb[p, x]

@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import njit, JIT
-from .rules import W, H, VIS, FULL, T, TS_NONE, TS_MINI, TS_FULL, CELLS, GAUGE_NUISANCE, GAUGE_MAX
+from ..core import njit, JIT, LEAF
+from .rules import (W, H, VIS, FULL, I, S, T, Z, TS_NONE, TS_MINI, TS_FULL, CELLS, GAUGE_NUISANCE, GAUGE_MAX,
+                    SPAWN_X)
 from .core import (movegen, lock, attack, spawn_state, heights, count_bits, is_empty, fits,
                    drop_y, MAX_PLACEMENTS, NSTATE)
 
@@ -34,13 +35,17 @@ W_WIDE_TARGET = W_SOFTDROP + 5        # wide-well rows count up to this many (0 
 W_OPENER = W_SOFTDROP + 6             # per placement that keeps the field fitting an opener (openers.py)
 W_OPENER_SET = W_SOFTDROP + 7         # which openers: 0 = all, else a bit per opener index
 W_COMBO_KEEP = W_SOFTDROP + 8         # leaf value for staying mid-combo with fuel remaining
-N_WEIGHTS = W_SOFTDROP + 9
+W_INPUT = W_SOFTDROP + 9              # per input (shift, rotation, hold) a placement takes: it costs time
+W_CENTRE = W_SOFTDROP + 10            # per row the spawn columns (3-6) stand above 11
+W_CENTRE_TOP = W_SOFTDROP + 11        # ... and above 15
+W_RISE = W_SOFTDROP + 12              # per garbage line that will have risen under the field
+N_WEIGHTS = W_SOFTDROP + 13
 OP_BITS = 63                          # opener templates per mask word
 TOP_HALF = 10
 TOP_QUARTER = 15
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def _cell(b, x, y):
     if x < 0 or x >= W or y < 0:
         return True
@@ -49,7 +54,7 @@ def _cell(b, x, y):
     return (b[y] >> x) & 1 == 1
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def tslots(b, hs):
     """Best T-slots on the board: (lines a T would clear in the best T-spin double / single slot (a T
     pointing down into a notch under an overhang), lines of the best T-spin triple structure being built in
@@ -147,7 +152,7 @@ def tslots(b, hs):
     return best, tst, tst3
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def _eval_hs(b, hs, w, t_avail, incoming, grise, combo=0):
     """Transient value of a position (higher is better), reusing caller's hs scratch array."""
     heights(b, hs)
@@ -186,13 +191,13 @@ def _eval_hs(b, hs, w, t_avail, incoming, grise, combo=0):
             v += w[W_TOP_QUARTER] * (eff_maxh - TOP_QUARTER)
         eff = eff_maxh + incoming
     if ch > 11:
-        v -= 60.0 * (ch - 11)
+        v += w[W_CENTRE] * (ch - 11)
     if ch > 15:
-        v -= 220.0 * (ch - 15)
+        v += w[W_CENTRE_TOP] * (ch - 15)
     if eff > TOP_HALF:
         v += w[W_JEOPARDY] * (eff - TOP_HALF) * (eff - TOP_HALF)
     if grise > 0:
-        v -= 60.0 * grise
+        v += w[W_RISE] * grise
     # well: the lowest column; its depth = rows above it that are full everywhere else
     well = 0
     for x in range(1, W):
@@ -318,7 +323,7 @@ def evaluate(b, w, t_avail, incoming):
     return _eval_hs(b, hs, w, t_avail, incoming, 0)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def reward(w, lines, spin, piece, pc, combo_garbage, att, difficult_b2b):
     r = 0.0
     if lines > 0:
@@ -339,7 +344,17 @@ def reward(w, lines, spin, piece, pc, combo_garbage, att, difficult_b2b):
     return r
 
 
-@njit(**JIT)
+@njit(**LEAF)
+def inputs(piece, x, rot, hold):
+    """Presses a placement takes (as TetrisPlayer.place_frames counts them), the shorter way round for a
+    piece that looks the same turned left or right."""
+    n = abs(x - SPAWN_X)
+    if rot == 1 and (piece == I or piece == S or piece == Z):
+        n = min(n, abs(x + 1 - SPAWN_X))
+    return n + (2 if rot == 2 else (rot & 1)) + hold
+
+
+@njit(**LEAF)
 def direct_drop(b, piece, rot, x, y, spin, sx, sy):
     """True if a placement is reached by turning at the spawn, shifting along the spawn row and hard
     dropping (no soft drop, no spin)."""
@@ -356,7 +371,7 @@ def direct_drop(b, piece, rot, x, y, spin, sx, sy):
     return drop_y(b, piece, rot, x, sy) == y
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def opener_mask(b, op_allow, op_req, op_id, opset, fresh, out):
     """out: a bit per opener template the field fits so far (every filled cell allowed; its required cells
     may still be missing), limited to the openers in opset (0 = all). First-bag templates (nothing
@@ -600,6 +615,8 @@ def beam_search(board, pieces, npieces, hold0, can_hold, b2b0, combo0, incoming,
                     # placements a hard drop cannot reach cost time (soft drop, tucks, spins)
                     if timed and not direct_drop(cb[ni], pp, pr[j], px[j], py[j], ps[j], sp0[0], sp0[1]):
                         rw += w[W_SOFTDROP_BASE] + w[W_SOFTDROP] * max(0, sp0[1] - py[j])
+                    if w[W_INPUT] != 0.0:
+                        rw += w[W_INPUT] * inputs(pp, px[j], pr[j], hflag)
                     dead = False
                     # ready garbage rises after the placement (up to 7 lines per piece), minus what this one cancels;
                     # track unknown-hole rise as height offset `ngrise` rather than fabricating a fake hole column

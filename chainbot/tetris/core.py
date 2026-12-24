@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import njit, JIT
+from ..core import njit, JIT, LEAF
 from .rules import (W, H, FULL, CELLS, KICKS, I, O, T, SPAWN_X, SPAWN_Y, TS_NONE, TS_MINI, TS_FULL,
                     CLEAR_ATTACK, TSPIN_ATTACK, MINI_ATTACK, GAUGE_CLEAR, GAUGE_TSPIN, GAUGE_MINI, GAUGE_PC,
                     COMBO_GAUGE, SCORE_CLEAR, SCORE_TSPIN, SCORE_MINI, SCORE_PC, TetrisRules)
@@ -58,7 +58,7 @@ _SPC = np.array(SCORE_PC, dtype=np.int32)
 
 
 # ----------------------------------------------------------------------------- basics
-@njit(**JIT)
+@njit(**LEAF)
 def fits(b, piece, rot, x, y):
     for k in range(4):
         cx = x + CELLS[piece, rot, k, 0]
@@ -70,7 +70,7 @@ def fits(b, piece, rot, x, y):
     return True
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def filled(b, x, y):
     """Walls and floor count as filled (for T-spin corners)."""
     if x < 0 or x >= W or y < 0:
@@ -80,14 +80,14 @@ def filled(b, x, y):
     return (b[y] >> x) & 1 == 1
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def drop_y(b, piece, rot, x, y):
     while fits(b, piece, rot, x, y - 1):
         y -= 1
     return y
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def rotate(b, piece, rot, x, y, d, out):
     """Rotate clockwise (d=0) or counter-clockwise (d=1) with SRS kicks.
     out = [x, y, rot, kick index]; returns False if every test fails."""
@@ -111,7 +111,7 @@ def rotate(b, piece, rot, x, y, d, out):
     return False
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def tspin_kind(b, piece, rot, x, y, rotated, kick, minis):
     """T-spin rule of Puyo Puyo Tetris (Guideline 3-corner rule): the last move was a rotation and 3
     of the 4 corners around the centre are filled. Full if both corners on the pointing side are
@@ -138,7 +138,7 @@ def tspin_kind(b, piece, rot, x, y, rotated, kick, minis):
     return TS_MINI if minis else TS_NONE
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def lock(b, piece, rot, x, y):
     """Place a piece and clear full rows. Returns the mask of cleared rows (bit = row index before
     clearing), so a colour board can be updated the same way (see clear_colors)."""
@@ -160,7 +160,7 @@ def lock(b, piece, rot, x, y):
     return mask
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def count_bits(m):
     n = 0
     while m:
@@ -169,7 +169,7 @@ def count_bits(m):
     return n
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def is_empty(b):
     for r in range(H):
         if b[r] != 0:
@@ -177,7 +177,7 @@ def is_empty(b):
     return True
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def attack(lines, spin, b2b, combo, pc, params, out):
     """Attack of one lock. combo = consecutive clearing pieces before this one (-1 or less: none).
     out = [lines sent against Tetris, gauge against Puyo, b2b after, combo after, score, difficult].
@@ -231,7 +231,7 @@ def attack(lines, spin, b2b, combo, pc, params, out):
     out[5] = 1 if difficult else 0
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def add_garbage(b, n, hole):
     """Push the stack up n rows and fill the bottom with garbage rows (hole at column `hole`).
     Returns True if filled cells were pushed out of the top of the board."""
@@ -247,7 +247,7 @@ def add_garbage(b, n, hole):
     return over
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def heights(b, hs):
     for x in range(W):
         hs[x] = 0
@@ -260,7 +260,7 @@ def heights(b, hs):
                 hs[x] = r + 1
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def spawn_state(b, piece, out):
     """Where a new piece appears: rotation centre (SPAWN_X, SPAWN_Y), then one row lower at once if
     that fits. out = [x, y]; returns False when the spawn position is blocked (block out)."""
@@ -275,7 +275,7 @@ def spawn_state(b, piece, out):
     return True
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def _sidx(x, y, rot, flag):
     return ((flag * 4 + rot) * NY + y) * NX + (x + XOFF)
 

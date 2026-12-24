@@ -9,19 +9,19 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import njit, JIT
+from ..core import njit, JIT, LEAF
 from ..ai.bits import U, U0, U1, popc
 from . import bitcore as bc
 from .engine import TMove
 from .rules import W
 
-ROWS = 4                    # highest field it tries to clear
+ROWS = 4                    # highest field it tries to clear (at most 5: _solve packs a field into 50 bits)
 PIECES = 5                  # most pieces it plans
 NODES = 6000                # move generations it may spend on one question (about 10 ms)
-_SEEN = 1 << 14             # slots of the table of failed fields
+_SEEN = 1 << 14             # slots of the table of failed fields (64 - 50 bits)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def _splits_ok(c, h):
     """False if a wall leaves a number of empty cells on its left that pieces of four cannot fill. A piece crosses
     from one column to the next only within a row, and clearing rows never opens a wall."""
@@ -47,11 +47,11 @@ def _solve(cols, pieces, n, hold0, can_hold, hold_ok, minis, h0, k0, max_nodes, 
     mv = np.zeros((k0, M, 6), np.int32)              # hold, x, y, rot, spin, piece
     cnt = np.zeros(k0, np.int64)
     it = np.zeros(k0, np.int64)
-    ox = np.zeros(bc.MAXP, np.int32)
-    oy = np.zeros(bc.MAXP, np.int32)
-    orr = np.zeros(bc.MAXP, np.int32)
-    os = np.zeros(bc.MAXP, np.int32)
-    od = np.zeros(bc.MAXP, np.int32)
+    ox = np.zeros(bc.MAXP, np.int64)                 # (the types of the beam: moves is compiled only once)
+    oy = np.zeros(bc.MAXP, np.int64)
+    orr = np.zeros(bc.MAXP, np.int64)
+    os = np.zeros(bc.MAXP, np.int64)
+    od = np.zeros(bc.MAXP, np.int64)
     pad = np.zeros((5, W + 2 * bc.PAD), np.uint64)
     blk = np.zeros((4, bc.NXI), np.uint64)
     R = np.zeros((4, bc.NXI), np.uint64)
@@ -59,8 +59,8 @@ def _solve(cols, pieces, n, hold0, can_hold, hold_ok, minis, h0, k0, max_nodes, 
     F1 = np.zeros((4, bc.NXI), np.uint64)
     F2 = np.zeros((4, bc.NXI), np.uint64)
     pend = np.zeros((4, bc.NXI), np.uint64)
-    queue = np.zeros(4 * bc.NXI + 1, np.int32)
-    inq = np.zeros(4 * bc.NXI, np.uint8)
+    queue = np.zeros(4 * bc.NXI + 1, np.int64)
+    inq = np.zeros(4 * bc.NXI, np.int8)
     seen = np.zeros(_SEEN, np.uint64)
     c[0] = cols
     hold[0] = hold0
@@ -132,12 +132,10 @@ def _solve(cols, pieces, n, hold0, can_hold, hold_ok, minis, h0, k0, max_nodes, 
             qi[d + 1] = qi[d] + (1 if hold[d] >= 0 else 2)
             hold[d + 1] = pieces[qi[d]]
         h[d + 1] = left
-        key = U(qi[d + 1] * 8 + hold[d + 1] + 1)
+        key = U(qi[d + 1] * 8 + hold[d + 1] + 1)     # the whole state in one word: at most ROWS bits a column
         for x in range(W):
-            key = (key ^ c[d + 1, x]) * U(0x9E3779B97F4A7C15)
-            key ^= key >> U(29)
-        key |= U1                                    # (0 marks an empty slot)
-        s = int(key >> U(50))
+            key = (key << U(ROWS)) | c[d + 1, x]
+        s = int((key * U(0x9E3779B97F4A7C15)) >> U(50))
         if seen[s] == key:
             continue
         seen[s] = key                                # searched right away; it only comes back here if it fails

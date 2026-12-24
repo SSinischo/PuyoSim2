@@ -61,11 +61,25 @@ except Exception:  # pragma: no cover - exercised only without numba
 JIT = dict(cache=True, nogil=True)
 
 
+def _leaf_options():
+    """Options for kernels that allocate no memory. numba counts the references to every array a function is given,
+    with atomic operations that cost far more than small kernels do themselves (placing a pair in a search: 56 ns,
+    4.5 without them). A function that only works on arrays its caller holds does not need that."""
+    try:
+        from numba.core.options import DefaultOptions
+        return dict(JIT, _nrt=False) if hasattr(DefaultOptions, "_nrt") else JIT
+    except ImportError:
+        return JIT
+
+
+LEAF = _leaf_options()
+
+
 def new_board() -> np.ndarray:
     return np.zeros((W, H), dtype=np.int8)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def get_heights(b, hs):
     for x in range(W):
         h = 0
@@ -76,7 +90,7 @@ def get_heights(b, hs):
         hs[x] = h
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def drop_blob(b, hs, x, c):
     """Drop one blob into a column. A blob that would land above the hidden row vanishes."""
     h = hs[x]
@@ -87,7 +101,7 @@ def drop_blob(b, hs, x, c):
     return -1
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def place(b, hs, x, rot, ca, cc):
     """Lock a pair: axis colour ca in column x, partner cc placed by rotation. Blobs fall separately."""
     if rot == 0:
@@ -104,7 +118,7 @@ def place(b, hs, x, rot, ca, cc):
         drop_blob(b, hs, x - 1, cc)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def group_size_at(b, x, y, grp):
     """Size of the same-colour group containing (x, y), visible rows only. grp is int16 scratch."""
     c = b[x, y]
@@ -141,7 +155,7 @@ def group_size_at(b, x, y, grp):
     return n
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def _find_pops_g(b, mark, chain_no, grp):
     """find_pops reusing caller's grp scratch array (no heap allocation)."""
     total = 0
@@ -214,7 +228,7 @@ def find_pops(b, mark, chain_no):
     return _find_pops_g(b, mark, chain_no, grp)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def remove_marked(b, mark):
     for x in range(W):
         for y in range(H):
@@ -223,7 +237,7 @@ def remove_marked(b, mark):
                 mark[x, y] = 0
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def gravity(b, fall):
     """Let everything fall. fall[x, y] receives how far the blob now at (x, y) fell. Returns the max."""
     mx = 0
@@ -243,7 +257,7 @@ def gravity(b, fall):
     return mx
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def resolve_fast(b, mark, grp, info, start_chain):
     """Allocation-free resolve for search (does not track per-cell fall distances)."""
     chain = start_chain
@@ -308,7 +322,7 @@ def resolve(b, mark, fall, info, start_chain):
     return total
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def drop_garbage(b, hs, n, perm, fall):
     """Drop n garbage: full rows first, the remainder into the columns listed first in perm."""
     rows = n // W
@@ -326,7 +340,7 @@ def drop_garbage(b, hs, n, perm, fall):
     return rows + (1 if rem > 0 else 0)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def count_blobs(b):
     n = 0
     for x in range(W):
@@ -336,7 +350,7 @@ def count_blobs(b):
     return n
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def legal_moves(hs, same, out):
     """Fill out[22] with 1 for every placement the piece can certainly reach. Returns the count.
 

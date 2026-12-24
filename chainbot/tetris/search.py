@@ -31,7 +31,8 @@ WEIGHT_NAMES = [
     "tspin3", "mini1", "mini2", "perfect_clear", "b2b_clear", "combo_garbage", "wasted_t", "attack",
     "wide_well", "wide_col", "wide_width", "death", "garbage_cancel",
 ] + [f"well_col{x}" for x in range(W)] + ["softdrop", "softdrop_base", "wide_inside", "tst_shape", "wasted_t_strict",
-                                          "wide_target", "opener", "opener_set", "combo_keep"]
+                                          "wide_target", "opener", "opener_set", "combo_keep", "input", "centre",
+                                          "centre_top", "rise"]
 assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
@@ -55,6 +56,10 @@ DEFAULT_WEIGHTS = dict(
     opener=0, opener_set=0,
     # active-combo continuation value at the search horizon (keeps combos alive across the depth limit)
     combo_keep=40,
+    # time: per shift, rotation and hold
+    input=0,
+    # survival: rows of the spawn columns above 11 and above 15, garbage lines about to rise
+    centre=-60, centre_top=-220, rise=-60,
 )
 
 # playing styles: overrides of the default weights

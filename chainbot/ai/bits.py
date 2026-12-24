@@ -1,10 +1,10 @@
 """Bitboard form of the Puyo field for the search: the same rules as ``chainbot.core``, many times faster.
 
-A field is twelve uint64 words. Plane p occupies words 2p and 2p + 1; plane 0 is garbage, planes 1..5
-are the colours. The first word of a plane holds columns 0-3, the second columns 4-5, 16 bits per
-column, row 0 in the lowest bit (13 rows are used: 12 visible and the hidden one). With that layout a
-whole colour is tested for groups of four with a handful of shifts, and a column falls with one
-extract / deposit instruction pair (BMI2 pext / pdep).
+A field is six uint64 words: the three bits of every cell's value (0 empty, 1-5 the colours, 6 garbage), two words
+per bit. The first word of a bit holds columns 0-3, the second columns 4-5, 16 bits per column, row 0 in the lowest
+bit (13 rows are used: 12 visible and the hidden one). With that layout the groups of four of every colour are found
+in one pass, without a loop over the colours, and a column falls with one extract / deposit instruction pair per bit
+(BMI2 pext / pdep).
 
 The rules kernel in ``chainbot.core`` stays the reference; the tests play random fields through both and
 compare every board, score and chain length.
@@ -13,15 +13,14 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core import njit, JIT, HAVE_NUMBA
-from ..rules import W, H, GARBAGE, CHAIN_POWER, COLOR_BONUS, GROUP_BONUS
+from ..core import njit, LEAF, HAVE_NUMBA
+from ..rules import W, H, CHAIN_POWER, COLOR_BONUS, GROUP_BONUS
 
 U = np.uint64
-NW = 12                                  # words per field
+NW = 6                                   # words per field
 U0, U1, U16, U32, U48 = U(0), U(1), U(16), U(32), U(48)
 LANE = U(0xFFFF)
 VLO, VHI = U(0x0FFF0FFF0FFF0FFF), U(0x0FFF0FFF)      # visible rows
-ALO, AHI = U(0x1FFF1FFF1FFF1FFF), U(0x1FFF1FFF)      # every stored row
 
 
 # ----------------------------------------------------------------------------- machine instructions
@@ -85,6 +84,15 @@ if HAVE_NUMBA:
             return builder.ctlz(args[0], ir.Constant(ir.IntType(1), 0))
         return types.int64(types.uint64), codegen
 
+    @intrinsic
+    def mulhi(typingctx, a, b):
+        """The upper half of the 128-bit product."""
+        def codegen(context, builder, sig, args):
+            i128 = ir.IntType(128)
+            p = builder.mul(builder.zext(args[0], i128), builder.zext(args[1], i128))
+            return builder.trunc(builder.lshr(p, ir.Constant(i128, 64)), ir.IntType(64))
+        return types.uint64(types.uint64, types.uint64), codegen
+
     if HAVE_BMI2:
         def _bmi(name):
             def codegen(context, builder, sig, args):
@@ -101,8 +109,8 @@ if HAVE_NUMBA:
         def pdep(typingctx, a, m):
             return types.uint64(types.uint64, types.uint64), _bmi("llvm.x86.bmi.pdep.64")
     else:
-        pext = njit(**JIT)(_software_pext)
-        pdep = njit(**JIT)(_software_pdep)
+        pext = njit(**LEAF)(_software_pext)
+        pdep = njit(**LEAF)(_software_pdep)
 else:  # pragma: no cover - plain Python fallback
     pext, pdep = _software_pext, _software_pdep
 
@@ -116,56 +124,136 @@ else:  # pragma: no cover - plain Python fallback
         a = int(a)
         return 64 if a == 0 else (a & -a).bit_length() - 1
 
+    def mulhi(a, b):
+        return U((int(a) * int(b)) >> 64)
+
+
+@njit(**LEAF)
+def mix(a, b):
+    """Two words -> one, every bit of either reaching all of it: both halves of the 128-bit product. For hashes; a
+    chain of multiply and shift steps let similar fields collide."""
+    return (a * b) ^ mulhi(a, b)
+
+
+# ----------------------------------------------------------------------------- the best of many
+@njit(**LEAF)
+def kth_largest(vals, n, k, tmp):
+    """A threshold that at least min(n, k) of vals[:n] reach (quickselect on a copy)."""
+    if n <= k:
+        return -1e300
+    for i in range(n):
+        tmp[i] = vals[i]
+    lo = 0
+    hi = n - 1
+    kk = k - 1                              # position in descending order
+    while lo < hi:
+        mid = (lo + hi) >> 1
+        a = tmp[lo]
+        b = tmp[mid]
+        c = tmp[hi]
+        piv = max(min(a, b), min(max(a, b), c))
+        i = lo
+        j = hi
+        while i <= j:
+            while tmp[i] > piv:
+                i += 1
+            while tmp[j] < piv:
+                j -= 1
+            if i <= j:
+                t = tmp[i]
+                tmp[i] = tmp[j]
+                tmp[j] = t
+                i += 1
+                j -= 1
+        if kk <= j:
+            hi = j
+        elif kk >= i:
+            lo = i
+        else:
+            break
+    return tmp[kk]
+
+
+@njit(**LEAF)
+def sort_best_first(idx, n, vals):
+    """Order the indices idx[:n] by their values, largest first; equal values keep the order of the indices."""
+    gap = 1
+    while gap < n // 3:
+        gap = 3 * gap + 1
+    while gap > 0:
+        for i in range(gap, n):
+            a = idx[i]
+            v = vals[a]
+            j = i
+            while j >= gap:
+                c = idx[j - gap]
+                if vals[c] > v or (vals[c] == v and c < a):
+                    break
+                idx[j] = c
+                j -= gap
+            idx[j] = a
+        gap //= 3
+
 
 # ----------------------------------------------------------------------------- conversion
-@njit(**JIT)
+@njit(**LEAF)
 def from_board(b, out):
     """int8 (W, H) field -> words."""
     for i in range(NW):
         out[i] = U0
     for x in range(W):
-        w = x >> 2
-        sh = (x & 3) * 16
         for y in range(H):
             c = int(b[x, y])
-            if c > 0:
-                p = 0 if c == GARBAGE else c
-                out[2 * p + w] |= U1 << U(sh + y)
+            bit = U1 << U((x & 3) * 16 + y)
+            for k in range(3):
+                if (c >> k) & 1:
+                    out[2 * k + (x >> 2)] |= bit
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def to_board(p, b):
     """Words -> int8 (W, H) field."""
     for x in range(W):
-        w = x >> 2
-        sh = (x & 3) * 16
         for y in range(H):
-            bit = U1 << U(sh + y)
+            sh = U((x & 3) * 16 + y)
             c = 0
-            for k in range(6):
-                if (p[2 * k + w] & bit) != U0:
-                    c = GARBAGE if k == 0 else k
+            for k in range(3):
+                c |= int((p[2 * k + (x >> 2)] >> sh) & U1) << k
             b[x, y] = c
 
 
-@njit(**JIT)
-def bit_heights(b, nc, hs):
+# ----------------------------------------------------------------------------- reading a field
+@njit(**LEAF)
+def colour(b, c):
+    """The cells of colour c."""
+    lo = b[0] if c & 1 else ~b[0]
+    hi = b[1] if c & 1 else ~b[1]
+    lo &= b[2] if c & 2 else ~b[2]
+    hi &= b[3] if c & 2 else ~b[3]
+    lo &= b[4] if c & 4 else ~b[4]
+    hi &= b[5] if c & 4 else ~b[5]
+    return lo, hi
+
+
+@njit(**LEAF)
+def garbage(b):
+    return b[2] & b[4], b[3] & b[5]
+
+
+@njit(**LEAF)
+def bit_heights(b, hs):
     """Column heights of a settled field."""
-    lo = b[0]
-    hi = b[1]
-    for c in range(1, nc + 1):
-        lo |= b[2 * c]
-        hi |= b[2 * c + 1]
+    lo = b[0] | b[2] | b[4]
+    hi = b[1] | b[3] | b[5]
     hs[0] = popc(lo & LANE)
     hs[1] = popc((lo >> U16) & LANE)
-    hs[2] = popc((lo >> U(32)) & LANE)
+    hs[2] = popc((lo >> U32) & LANE)
     hs[3] = popc(lo >> U48)
     hs[4] = popc(hi & LANE)
     hs[5] = popc((hi >> U16) & LANE)
 
 
-# ----------------------------------------------------------------------------- rules
-@njit(**JIT)
+@njit(**LEAF)
 def neighbours(lo, hi):
     """Cells next to a set of cells (mask the result with the cells that may count)."""
     a = (lo << U1) | (lo >> U1) | (lo << U16) | (lo >> U16) | (hi << U48)
@@ -173,46 +261,42 @@ def neighbours(lo, hi):
     return a, b
 
 
-@njit(**JIT)
-def groups4(lo, hi):
-    """The cells of one colour (visible rows) that belong to groups of four or more.
-
-    In a group of four or more either a cell has three neighbours or two neighbouring cells have two
-    each; every other cell of the group touches one of those."""
-    ua = lo & (lo << U1)
-    da = lo & (lo >> U1)
-    ra = lo & (lo << U16)
-    la = lo & ((lo >> U16) | (hi << U48))
-    ub = hi & (hi << U1)
-    db = hi & (hi >> U1)
-    rb = hi & ((hi << U16) | (lo >> U48))
-    lb = hi & (hi >> U16)
-    va = ua & da
-    vo = ua | da
-    ha = ra & la
-    ho = ra | la
-    t2 = va | ha | (vo & ho)
-    t3 = (va & ho) | (ha & vo)
-    wa = ub & db
-    wo = ub | db
-    ga = rb & lb
-    go = rb | lb
-    s2 = wa | ga | (wo & go)
-    s3 = (wa & go) | (ga & wo)
-    if (t2 | s2) == U0:
-        return U0, U0
-    a, b = neighbours(t2, s2)
-    sa = t3 | (t2 & a)
-    sb = s3 | (s2 & b)
-    if (sa | sb) == U0:
-        return U0, U0
-    a, b = neighbours(sa, sb)
-    return sa | (a & lo), sb | (b & hi)
+@njit(**LEAF)
+def same_colour(b):
+    """The visible blobs with a blob of their own colour below them (first two words) and to their left (last two)."""
+    a0, b0, a1, b1, a2, b2 = b[0], b[1], b[2], b[3], b[4], b[5]
+    ca = (a0 | a1 | a2) & ~(a1 & a2) & VLO                       # coloured (garbage is 6), visible
+    cb = (b0 | b1 | b2) & ~(b1 & b2) & VHI
+    u = ca & (ca << U1) & ~((a0 ^ (a0 << U1)) | (a1 ^ (a1 << U1)) | (a2 ^ (a2 << U1)))
+    v = cb & (cb << U1) & ~((b0 ^ (b0 << U1)) | (b1 ^ (b1 << U1)) | (b2 ^ (b2 << U1)))
+    r = ca & (ca << U16) & ~((a0 ^ (a0 << U16)) | (a1 ^ (a1 << U16)) | (a2 ^ (a2 << U16)))
+    s = cb & ((cb << U16) | (ca >> U48)) & ~((b0 ^ ((b0 << U16) | (a0 >> U48))) | (b1 ^ ((b1 << U16) | (a1 >> U48)))
+                                             | (b2 ^ ((b2 << U16) | (a2 >> U48))))
+    return u, v, r, s
 
 
-@njit(**JIT)
+@njit(**LEAF)
+def linked(lo, hi, u, v, r, s):
+    """Blobs next to one of the cells lo / hi and of its colour; u, v, r, s from same_colour."""
+    a = ((lo << U1) & u) | ((lo & u) >> U1) | ((lo << U16) & r) | ((lo & r) >> U16) | ((hi & s) << U48)
+    b = ((hi << U1) & v) | ((hi & v) >> U1) | (((hi << U16) | (lo >> U48)) & s) | ((hi & s) >> U16)
+    return a, b
+
+
+@njit(**LEAF)
+def two_or_three(u, v, r, s):
+    """(blobs with two or more neighbours of their own colour, blobs with three or more), two words each."""
+    d, e = u >> U1, v >> U1
+    l, m = (r >> U16) | (s << U48), s >> U16
+    va, vo, ha, ho = u & d, u | d, r & l, r | l
+    wa, wo, ka, ko = v & e, v | e, s & m, s | m
+    return va | ha | (vo & ho), wa | ka | (wo & ko), (va & ho) | (ha & vo), (wa & ko) | (ka & wo)
+
+
+# ----------------------------------------------------------------------------- rules
+@njit(**LEAF)
 def split_bonus(lo, hi):
-    """Group bonus of a set of popping cells that may hold several groups."""
+    """Group bonus of a set of popping cells of one colour that may hold several groups."""
     gb = 0
     while (lo | hi) != U0:
         if lo != U0:
@@ -236,64 +320,40 @@ def split_bonus(lo, hi):
     return gb
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def lanes_lo(k):
     """Column masks filled from the bottom with as many cells as each column of k holds."""
     a = (U1 << U(popc(k & LANE))) - U1
     b = (U1 << U(popc((k >> U16) & LANE))) - U1
-    c = (U1 << U(popc((k >> U(32)) & LANE))) - U1
+    c = (U1 << U(popc((k >> U32) & LANE))) - U1
     d = (U1 << U(popc(k >> U48))) - U1
-    return a | (b << U16) | (c << U(32)) | (d << U48)
+    return a | (b << U16) | (c << U32) | (d << U48)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def lanes_hi(k):
     a = (U1 << U(popc(k & LANE))) - U1
     b = (U1 << U(popc((k >> U16) & LANE))) - U1
     return a | (b << U16)
 
 
-@njit(**JIT)
-def settle(b, nc, rlo, rhi):
+@njit(**LEAF)
+def settle(b, rlo, rhi):
     """Take the cells rlo / rhi off the field and let everything above them fall."""
-    olo = b[0]
-    ohi = b[1]
-    for c in range(1, nc + 1):
-        olo |= b[2 * c]
-        ohi |= b[2 * c + 1]
-    klo = olo & ~rlo
-    khi = ohi & ~rhi
     if rlo != U0:
-        dlo = lanes_lo(klo)
-        for c in range(nc + 1):
-            w = b[2 * c]
-            if w != U0:
-                b[2 * c] = pdep(pext(w, klo), dlo)
+        k = (b[0] | b[2] | b[4]) & ~rlo
+        d = lanes_lo(k)
+        for i in range(0, NW, 2):
+            b[i] = pdep(pext(b[i], k), d)
     if rhi != U0:
-        dhi = lanes_hi(khi)
-        for c in range(nc + 1):
-            w = b[2 * c + 1]
-            if w != U0:
-                b[2 * c + 1] = pdep(pext(w, khi), dhi)
+        k = (b[1] | b[3] | b[5]) & ~rhi
+        d = lanes_hi(k)
+        for i in range(1, NW, 2):
+            b[i] = pdep(pext(b[i], k), d)
 
 
-@njit(**JIT)
-def settle_floating(b):
-    """Let a field with gaps (one read in the middle of a chain) fall into place."""
-    lo = U0
-    hi = U0
-    for c in range(6):
-        lo |= b[2 * c]
-        hi |= b[2 * c + 1]
-    dlo = lanes_lo(lo)
-    dhi = lanes_hi(hi)
-    for c in range(6):
-        b[2 * c] = pdep(pext(b[2 * c], lo), dlo)
-        b[2 * c + 1] = pdep(pext(b[2 * c + 1], hi), dhi)
-
-
-@njit(**JIT)
-def chain(b, nc, start):
+@njit(**LEAF)
+def chain(b, start):
     """Run a whole chain on the field. Returns (score, chain length reached, blobs popped).
 
     start: links already done this turn (0 normally)."""
@@ -301,48 +361,65 @@ def chain(b, nc, start):
     total = 0
     popped = 0
     while True:
-        alo = U0
-        ahi = U0
-        cnt = 0
-        ncol = 0
-        gb = 0
-        for c in range(1, nc + 1):
-            lo, hi = groups4(b[2 * c] & VLO, b[2 * c + 1] & VHI)
-            if (lo | hi) != U0:
-                k = popc(lo) + popc(hi)
-                ncol += 1
-                cnt += k
-                gb += GROUP_BONUS[k] if k < 8 else split_bonus(lo, hi)
-                alo |= lo
-                ahi |= hi
-        if cnt == 0:
+        # In a group of four or more either a blob has three neighbours or two neighbouring blobs have two each;
+        # every other blob of the group touches one of those
+        u, v, r, s = same_colour(b)
+        ta, tb, qa, qb = two_or_three(u, v, r, s)
+        if (ta | tb) == U0:
             break
+        na, nb = linked(ta, tb, u, v, r, s)
+        qa |= ta & na
+        qb |= tb & nb
+        if (qa | qb) == U0:
+            break
+        na, nb = linked(qa, qb, u, v, r, s)
+        qa |= na
+        qb |= nb
+        cnt = popc(qa) + popc(qb)
+        if cnt < 8:                              # a single group
+            bonus = int(GROUP_BONUS[cnt])
+        else:
+            bonus = 0
+            ncol = 0
+            for c in range(1, 6):
+                lo, hi = colour(b, c)
+                lo &= qa
+                hi &= qb
+                k = popc(lo) + popc(hi)
+                if k:
+                    ncol += 1
+                    bonus += GROUP_BONUS[k] if k < 8 else split_bonus(lo, hi)
+            bonus += COLOR_BONUS[ncol]
         n += 1
         popped += cnt
-        bonus = CHAIN_POWER[n - 1 if n < 25 else 23] + COLOR_BONUS[ncol] + gb
+        bonus += CHAIN_POWER[n - 1 if n < 25 else 23]
         if bonus < 1:
             bonus = 1
         elif bonus > 999:
             bonus = 999
         total += 10 * cnt * bonus
-        if (b[0] | b[1]) != U0:
-            nlo, nhi = neighbours(alo, ahi)
-            alo |= nlo & b[0] & VLO
-            ahi |= nhi & b[1] & VHI
-        settle(b, nc, alo, ahi)
+        ga, gb = garbage(b)
+        if (ga | gb) != U0:
+            na, nb = neighbours(qa, qb)
+            qa |= na & ga & VLO
+            qb |= nb & gb & VHI
+        settle(b, qa, qb)
     return total, n, popped
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def put(b, hs, x, c):
-    """Drop one blob (plane c) into a column; above the hidden row it vanishes."""
+    """Drop one blob into a column; above the hidden row it vanishes."""
     h = hs[x]
     if h < H:
-        b[2 * c + (x >> 2)] |= U1 << U((x & 3) * 16 + h)
+        bit = U1 << U((x & 3) * 16 + h)
+        for k in range(3):
+            if (c >> k) & 1:
+                b[2 * k + (x >> 2)] |= bit
         hs[x] = h + 1
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def put_pair(b, hs, x, rot, ca, cc):
     """Lock a pair (see core.place)."""
     if rot == 0:
@@ -359,7 +436,7 @@ def put_pair(b, hs, x, rot, ca, cc):
         put(b, hs, x - 1, cc)
 
 
-@njit(**JIT)
+@njit(**LEAF)
 def put_garbage(b, hs, n, perm):
     """n garbage falls: full rows, then the rest into the columns listed first in perm."""
     rows = n // W
@@ -372,29 +449,16 @@ def put_garbage(b, hs, n, perm):
         if t > H:
             t = H
         if t > h:
-            b[x >> 2] |= ((U1 << U(t)) - (U1 << U(h))) << U((x & 3) * 16)
+            cells = ((U1 << U(t)) - (U1 << U(h))) << U((x & 3) * 16)
+            b[2 + (x >> 2)] |= cells                # garbage is 6: the second and the third bit
+            b[4 + (x >> 2)] |= cells
             hs[x] = t
 
 
-@njit(**JIT)
-def pops_colour(b, c):
-    lo, hi = groups4(b[2 * c] & VLO, b[2 * c + 1] & VHI)
-    return (lo | hi) != U0
-
-
-@njit(**JIT)
-def field_hash(b, nc):
+@njit(**LEAF)
+def field_hash(b):
     """Hash of a field (never 0)."""
-    h = U(0x9E3779B97F4A7C15)
-    g = U(0xC2B2AE3D27D4EB4F)
-    for c in range(nc + 1):
-        h = (h ^ b[2 * c]) * U(0xFF51AFD7ED558CCD)
-        h ^= h >> U(32)
-        g = (g ^ b[2 * c + 1]) * U(0xC4CEB9FE1A85EC53)
-        g ^= g >> U(29)
-    h ^= (g << U(7)) ^ (g >> U(3))
-    h *= U(0x9FB21C651E98DF25)
-    h ^= h >> U(28)
-    if h == U0:
-        h = U1
-    return h
+    h = (mix(b[0] ^ U(0xA0761D6478BD642F), b[1] ^ U(0xE7037ED1A0B428DB))
+         ^ mix(b[2] ^ U(0x8EBC6AF09C88C6E3), b[3] ^ U(0x589965CC75374CC3))
+         ^ mix(b[4] ^ U(0x1D8E4E27C47D124F), b[5] ^ U(0xEB44ACCAB455D165)))
+    return h if h != U0 else U1

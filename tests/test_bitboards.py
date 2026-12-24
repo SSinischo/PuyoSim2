@@ -56,7 +56,7 @@ def test_puyo_fields_survive_the_conversion_and_chains_match(rng, scratch):
         p = to_words(b)
         assert (to_field(p) == b).all()
         want = core.resolve(b, scratch["mark"], scratch["fall"], info, 0)
-        score, links, popped = bits.chain(p, colors, 0)
+        score, links, popped = bits.chain(p, 0)
         assert (score, links, popped) == (want, info[0], info[1])
         assert (to_field(p) == b).all()
         longest = max(longest, links)
@@ -89,19 +89,45 @@ def test_puyo_potential_matches_the_plain_kernel(rng, scratch):
         o1, o2 = np.zeros(8, np.int32), np.zeros(8, np.int32)
         c1, c2 = np.zeros(16, np.int32), np.zeros(16, np.int32)
         v1 = sc.potential_by_colour(b.copy(), hs, 4, 2, grp, wb, mark, fall, scratch["info"], o1, c1)
-        v2, _ = sc._potential_bits(to_words(b), hs, 4, np.empty(bits.NW, np.uint64), o2, c2)
+        v2, _ = sc._potential_bits(to_words(b), hs, 4, np.empty(sc.NT, np.uint64), o2, c2)
         assert v1 == pytest.approx(v2) and (o1[:3] == o2[:3]).all() and (c1 == c2).all()
         seen += v1 > 0
     assert seen > 100
 
 
-def test_a_field_read_in_the_middle_of_a_chain_settles():
-    b = np.zeros((W, H), np.int8)
-    b[0, 0], b[0, 3], b[0, 5], b[5, 2] = 1, 2, 6, 3
-    p = to_words(b)
-    bits.settle_floating(p)
-    f = to_field(p)
-    assert list(f[0, :4]) == [1, 2, 6, 0] and f[5, 0] == 3 and np.count_nonzero(f) == 4
+@core.njit
+def hashes_of_similar_fields(p, out):
+    """Hashes of every field that differs from p in one or two cells of one bit plane each."""
+    n = 0
+    for i in range(6 * 64):
+        for j in range(i + 1):
+            q = p.copy()
+            q[i >> 6] ^= np.uint64(1) << np.uint64(i & 63)
+            if j < i:
+                q[j >> 6] ^= np.uint64(1) << np.uint64(j & 63)
+            out[n] = bits.field_hash(q)
+            n += 1
+    return n
+
+
+def test_similar_fields_have_different_hashes(rng, scratch):
+    # a search takes two fields with the same hash for one: it would use a wrong value or drop a good line
+    out = np.empty(6 * 64 * 6 * 64, np.uint64)
+    for _ in range(4):
+        n = hashes_of_similar_fields(to_words(settled(rng, scratch, fill=0.7)), out)
+        assert len(np.unique(out[:n])) == n > 70000
+
+
+def test_the_best_candidates_come_out_in_order(rng):
+    for n in (1, 5, 200, 3000):
+        vals = rng.integers(0, max(2, n // 3), n).astype(float)             # with many equal values
+        for k in (1, 7, n // 2 + 1, n, 2 * n):
+            thr = bits.kth_largest(vals, n, k, np.empty(n))
+            assert (vals >= thr).sum() >= min(n, k) and (k >= n or (vals > thr).sum() < k)
+            idx = np.flatnonzero(vals >= thr)
+            order = idx.copy()
+            bits.sort_best_first(order, len(order), vals)
+            assert (order == idx[np.argsort(-vals[idx], kind="stable")]).all()
 
 
 # ------------------------------------------------------------------------------------------------ Tetris
