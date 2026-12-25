@@ -37,7 +37,7 @@ assert len(WEIGHT_NAMES) == sc.N_WEIGHTS
 
 # Cold Clear's standard weights (bot/src/evaluation/standard.rs), which were tuned for Puyo Puyo
 # Tetris; jeopardy here is quadratic in (height + incoming garbage - 10) instead of time-scaled. Then tuned
-# by simulation (tools/tune_tetris.py, 211 generations, 5 accepted): the tuned set beat Cold Clear's 57.0%
+# by simulation (November 2026, 211 generations, 5 accepted): the tuned set beat Cold Clear's 57.0%
 # over 256 paired games at the fact search's width and 55.5% over 128 at Strong's.
 DEFAULT_WEIGHTS = dict(
     height=-57, top_half=-102, top_quarter=-511, bumpiness=-19, bumpiness_sq=-7, row_transitions=-5,
@@ -61,6 +61,23 @@ DEFAULT_WEIGHTS = dict(
     # survival: rows of the spawn columns above 11 and above 15, garbage lines about to rise
     centre=-60, centre_top=-220, rise=-60,
 )
+
+# Hard, the levels above it and the styles judge by these: every weight tuned at once on 36,400 matches
+# (tools/tune_matches.py). They won 54.7% of 2,048 new games with the small search they were tuned with and 54.7% of
+# 1,024 at Strong's size; 51-54% in the styles, but 48% in 4-wide, whose own weights replace most of them
+TUNED = dict(
+    height=-55.7, top_half=-87.7, top_quarter=-486, bumpiness=-20.4, bumpiness_sq=-7.8, row_transitions=-6,
+    cavity=-172, cavity_sq=-4.1, overhang_sq=-1.2, covered=-17.4, back_to_back=44.5, tslot1=154, tslot2=248,
+    tslot3=369, jeopardy=-14.7, clear1=-150, clear2=-95.1, clear3=-52.2, clear4=367, tspin1=73.4, tspin2=374,
+    tspin3=633, mini1=-165, mini2=-35.3, perfect_clear=1015, b2b_clear=149, combo_garbage=162, wasted_t=-130,
+    attack=3, garbage_cancel=38.2, well_col0=18.2, well_col1=21.1, well_col2=23, well_col3=48.4, well_col4=60.1,
+    well_col5=22.1, well_col6=57.4, well_col7=13, well_col8=-11.9, well_col9=22.2, softdrop=-3.2,
+    softdrop_base=-33.8, tst_shape=-10.5, combo_keep=47.5, input=-1, centre=-60.4, centre_top=-222, rise=-58.9
+)
+
+# ... and these against a Puyo player: the default ones, because there the tuned set won no more (45.5% against 46.7% of
+# 1,536 games each)
+VS_PUYO = {}
 
 # playing styles: overrides of the default weights
 STYLES = {
@@ -90,8 +107,11 @@ STYLES = {
 }
 
 
-def weight_vector(overrides=None, style="standard") -> np.ndarray:
+def weight_vector(overrides=None, style="standard", tuned=False, puyo=False) -> np.ndarray:
+    """puyo: the weights for a game against a Puyo player."""
     d = dict(DEFAULT_WEIGHTS)
+    if tuned:
+        d.update(VS_PUYO if puyo else TUNED)
     d.update(STYLES.get(style, {}))
     d.update(overrides or {})
     return np.array([float(d.get(n, 0.0)) for n in WEIGHT_NAMES], dtype=np.float64)
@@ -125,6 +145,7 @@ class TPreset:
                               # pace, Strong ~1.9/s (against Puyo the pace decides the match: Puyo Strong scored
                               # 19% / 69% / 88% against Tetris Strong at ~1.9 / 1.4 / 1.1 pieces/s)
     style: str = "standard"
+    tuned: bool = False       # judge positions by the weights tuned on matches (TUNED)
     weights: dict = field(default_factory=dict)
     variety: float = 0.005    # picks at random among placements within this share of the best value, so two
                               # equal AIs do not play the same game move for move
@@ -143,7 +164,7 @@ class TPreset:
 
 # The search of Strong and the styles built on it: the whole queue, then 8 sampled futures of 5 more pieces. It
 # takes well under its reaction time (delay), so it costs no pace
-FULL = dict(width=160, depth=6, futures=8, extend=5, think_ms=300, delay=16)
+FULL = dict(width=160, depth=6, futures=8, extend=5, think_ms=300, delay=16, tuned=True)
 
 PRESETS = {p.key: p for p in [
     TPreset("beginner", "Beginner", "Looks at the current piece only, never holds, makes mistakes.",
@@ -153,7 +174,7 @@ PRESETS = {p.key: p for p in [
     TPreset("normal", "Normal", "Three pieces ahead with hold; misjudges sometimes.", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=32),
     TPreset("hard", "Hard", "Five pieces ahead and a glimpse beyond, clean stacking and T-spins, at a top human's pace "
-            "(~1.5 pieces/s).", width=56, depth=5, futures=3, extend=3, think_ms=200, delay=24,
+            "(~1.5 pieces/s).", width=56, depth=5, futures=3, extend=3, think_ms=200, delay=24, tuned=True,
             weights=dict(opener=OPENERS_ON), book="suited"),
     TPreset("strong", "Strong", "Searches the whole queue with hold and samples what may come after it: T-spins, "
             "back-to-back, perfect clears, and the named openers.", weights=dict(opener=OPENERS_ON), book="suited",
@@ -164,7 +185,7 @@ PRESETS = {p.key: p for p in [
             "Tetrises.", style="tetris", **FULL),
     TPreset("fourwide", "4-wide combo", "Keeps a 4-wide well in the centre and "
             "combos down it: builds the two towers by the stacking rules at once, and searches when the combo "
-            "starts or garbage comes.", style="fourwide", builder="fourwide", **FULL),
+            "starts or garbage comes.", style="fourwide", builder="fourwide", **{**FULL, "tuned": False}),
     TPreset("pc", "Perfect-clear hunter", "Keeps the stack low and goes for perfect "
             "clears (10 lines against Tetris), opening with the PC opener.",
             style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
@@ -182,10 +203,10 @@ PRESETS = {p.key: p for p in [
             "judgement (~0.45 lines per piece; the player sent 0.2-0.35).", width=16, depth=3, think_ms=80,
             noise=35.0, blunder=0.01, delay=8),
     TPreset("max", "Maximum", "The widest search and the most sampled futures (7-bag aware), with the shortest "
-            "reaction time.", width=320, depth=6, futures=16, extend=6, think_ms=900, delay=10),
+            "reaction time.", width=320, depth=6, futures=16, extend=6, think_ms=900, delay=10, tuned=True),
     TPreset("cheater", "Cheater", "Desktop only: peeks 14 pieces (two full bags) ahead in the real queue "
             "with zero reaction delay and no guesswork.",
-            width=256, depth=14, futures=0, think_ms=900, delay=0, variety=0.0, cheat=True),
+            width=256, depth=14, futures=0, think_ms=900, delay=0, variety=0.0, cheat=True, tuned=True),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris", "fourwide", "pc", "aggressive",
                 "defensive", "openers", "max", "cheater", "replay"]
@@ -193,7 +214,8 @@ PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "tspin", "tetris
 
 def _restyle(p, s):
     """What a playing style changes on a preset of any difficulty."""
-    return dict(style=s.style, weights=s.weights, book=s.book, book_names=s.book_names, builder=s.builder)
+    return dict(style=s.style, weights=s.weights, book=s.book, book_names=s.book_names, builder=s.builder,
+                tuned=p.tuned and s.tuned)
 
 
 # (difficulty, position between the named levels), from paired games between near positions. Checked on new games
@@ -366,6 +388,7 @@ class TSearchSession(Session):
         self.ai = ai
         self.o = o
         self.p = levels.this_move(ai.preset, ai.rng)
+        self.w = ai.w_puyo if o.opp_kind == "puyo" else ai.w
         self.deep = deep
         self.rng = ai.rng
         self.params = tc.attack_params(o.rules)
@@ -395,7 +418,7 @@ class TSearchSession(Session):
     def _begin(self):
         """The beam over the known pieces. Its first moves are the engine's own placements."""
         o = self.o
-        self.beam = b = bc.BeamSearch(o, self.pieces, self.depth, self.width, self.ai.w, self.params,
+        self.beam = b = bc.BeamSearch(o, self.pieces, self.depth, self.width, self.w, self.params,
                                       bool(self.p.use_hold), float(self.p.noise), int(self.rng.integers(1 << 30)),
                                       openers=(topen.ALLOW, topen.REQ, topen.IDS), fresh=topen.fresh(o))
         n = b.run()
@@ -542,7 +565,7 @@ class TSearchSession(Session):
             ts = 3 if (tst_ == 3 or tsto_ == 3) else tsd_
             if ts >= 2:
                 bits.append(f"leaves a T-spin {'double' if ts == 2 else 'triple'} slot")
-            ow = self.ai.w
+            ow = self.w
             if ow[sc.W_OPENER] > 0:
                 oset = int(ow[sc.W_OPENER_SET])
                 names = [n for k, n in enumerate(topen.NAMES) if oset == 0 or (oset >> k) & 1]
@@ -661,8 +684,9 @@ class TetrisSearchAI(Agent):
         self.think_ms = self.preset.think_ms
         self.delay_frames = int(self.preset.delay)
         self.rng = np.random.default_rng(seed)
-        self.w = weight_vector({**self.preset.weights, **(weights or {})}, self.preset.style)
         p = self.preset
+        w = {**p.weights, **(weights or {})}
+        self.w, self.w_puyo = (weight_vector(w, p.style, p.tuned, puyo) for puyo in (False, True))
         self.fast_delay_frames = int(p.fast_delay) if p.fast_delay >= 0 else max(2, int(p.delay) // 3)
         self.follow = obook.Follow(p.book, p.book_names or obook.CLASSIC, rng=self.rng)
 
@@ -695,7 +719,7 @@ class TetrisSearchAI(Agent):
         p = replace(self.preset, width=max(1, int(self.preset.width * factor)),
                     think_ms=max(20, int(self.preset.think_ms * factor)))
         ai = TetrisSearchAI(p)
-        ai.w = self.w.copy()
+        ai.w, ai.w_puyo = self.w.copy(), self.w_puyo.copy()
         ai.follow = self.follow
         return ai
 

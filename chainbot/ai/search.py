@@ -58,6 +58,7 @@ def after_chain(board):
 
 
 WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
+READY = 0.6             # what a chain that could be fired at once adds to a building move while they are loaded
 # a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames (clears
 # included; measured ~31 frames/piece at Strong's delay=16) and cancels/sends about TETRIS_ATTACK_PER_PIECE
 # lines per piece, NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
@@ -78,7 +79,7 @@ TETRIS_GROWN, TETRIS_SPARE = 0.40, 30
 # (w4-w9), and it fires what buries them, what cannot grow much more, or what a crowded field needs gone.
 # Applied when the opponent plays Tetris and the preset's tetris_defence is on; a weight a personality has changed
 # itself is kept. All of these numbers were tuned at once on 22,400 pairs of games against Tetris Strong
-# (tools/tune_vs_tetris.py) and then won 70.5% of 2,048 other games in place of 63.6%.
+# (tools/tune_matches.py) and then won 70.5% of 2,048 other games in place of 63.6%.
 VS_TETRIS_WEIGHTS = {4: 4.5, 5: 1930.0, 6: 64.0, 7: 32.0, 8: 12.0, 9: 45.0}
 # ... and by the levels that use the tuned weights (Hard and up). With them Normal would score 82% against Tetris
 # Normal, far from its place between Easy and Hard
@@ -780,7 +781,7 @@ class SearchSession(Session):
                 # keep fire-readiness on the same log scale as bval so it does not swamp chain growth
                 if log_cap > 0.0 and rval > log_cap:
                     rval = log_cap * (1.0 + float(np.log(rval / log_cap)))
-                bval[m] += 0.6 * rval
+                bval[m] += READY * rval
             best_build = max(build, key=lambda m: bval[m])
 
         # -- score battle: win outright if a chain reaches the margin

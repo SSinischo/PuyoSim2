@@ -459,6 +459,35 @@ def test_puyo_ai_against_tetris():
     assert d.move in __import__("chainbot.ai.base", fromlist=["legal_list"]).legal_list(o.board, o.pairs[0])
 
 
+def test_tuned_weights_and_who_plays_by_them():
+    from chainbot.tetris import search as ts, tpersonality as tp
+    from chainbot.tetris.search import PRESETS, SCALE, TetrisSearchAI, weight_vector
+    assert not PRESETS["normal"].tuned and not SCALE.at(7).tuned and SCALE.at(9).tuned
+    k = ts.WEIGHT_NAMES.index
+    ai = TetrisSearchAI("strong")
+    assert ai.w[k("cavity_sq")] == ts.TUNED["cavity_sq"] != ts.DEFAULT_WEIGHTS["cavity_sq"]
+    assert not PRESETS["fourwide"].tuned and not SCALE.at(9, "fourwide").tuned and SCALE.at(9, "tspin").tuned
+    # a style's own weights come first, and what a user has set in the editor before both
+    assert weight_vector(style="aggressive", tuned=True)[k("attack")] == ts.STYLES["aggressive"]["attack"]
+    mine = tp.Personality("x", "x", "aggressive", values={"w:attack": 7.0}).agent()
+    assert mine.w[k("attack")] == mine.w_puyo[k("attack")] == 7.0
+    # against a Puyo player it judges by the weights tuned against one
+    m = Match(kinds=["tetris", "puyo"], seed=1)
+    assert ai.start(m.observe(m.advance())).w is ai.w_puyo
+    m = Match(kinds=["tetris", "tetris"], seed=1)
+    assert ai.start(m.observe(m.advance())).w is ai.w
+
+
+@pytest.mark.parametrize("names", [("puyo", "puyo"), ("puyo", "tetris"), ("tetris", "tetris"), ("tetris", "puyo")])
+def test_tuning_starts_from_the_settings_in_use(names):
+    from tools import tune_matches as tune
+    now = tune.in_use(*names)
+    n = len(tune.NUDGES[names])
+    assert tune.at(*names, now, np.zeros(n)) == now
+    moved = tune.at(*names, now, np.ones(n))
+    assert all(moved[k] != now[k] or now[k] == 0 for group in tune.NUDGES[names] for k in group.split())
+
+
 def test_time_cost_and_wasted_t():
     from chainbot.tetris import search_core as sc
     from chainbot.tetris.search import weight_vector

@@ -157,7 +157,7 @@ def _solo_game(args):
     store = BotStore()
     k = spec_game(spec, store) or "puyo"
     m, th, mv = play([make_agent(spec, store, game=k)], [k], seed, Rules(colors=colors), 60 * seconds)
-    return m.players[0], th[0], mv[0]
+    return m.players[0], th[0], mv[0], m.frame / 60
 
 
 def solo(spec, games, colors, seconds):
@@ -165,7 +165,7 @@ def solo(spec, games, colors, seconds):
     with _pool() as ex:
         res = list(ex.map(_solo_game, [(spec, 500 + g, colors, seconds) for g in range(games)]))
     n = max(1, games)
-    for g, (p, th, mv) in enumerate(res):
+    for g, (p, *_) in enumerate(res):
         if p.kind == "tetris":
             print(f"  game {g + 1}: {p.moves} pieces, {p.lines} lines, attack {sum(p.chains)} "
                   f"({sum(p.chains) / max(1, p.lines):.2f}/line), {p.tspins} T-spins, {p.tetrises} Tetrises, "
@@ -177,7 +177,8 @@ def solo(spec, games, colors, seconds):
     if res and res[0][0].kind == "tetris":
         att = sum(sum(r[0].chains) for r in res)
         pcs = sum(r[0].moves for r in res)
-        print(f"{spec}: {att / max(1, pcs):.3f} attack per piece, {att / max(1, sum(r[0].lines for r in res)):.2f} per line, "
+        print(f"{spec}: {pcs / max(1, sum(r[3] for r in res)):.2f} pieces/s, {att / max(1, pcs):.3f} attack per piece, "
+              f"{att / max(1, sum(r[0].lines for r in res)):.2f} per line, "
               f"{sum(not r[0].alive for r in res)} topped out, {1000 * think / max(1, moves):.1f} ms/piece "
               f"({time.time() - t0:.0f}s total)")
     else:

@@ -95,8 +95,9 @@ PARAMS = [
           "Value of a T-spin double slot on the field while a T is coming."),
     Param("w:tslot3", "T-spin triple setups", "Stacking", "float", 0, 2000, 10,
           "Value of a T-spin triple twist on the field while a T is coming."),
-    Param("w:tst_shape", "T-spin triple structures", "Stacking", "float", 0, 600, 10,
-          "Value per line of a T-spin triple structure still being built, so it works towards one."),
+    Param("w:tst_shape", "T-spin triple structures", "Stacking", "float", -100, 600, 10,
+          "Value per line of a T-spin triple structure still being built, so it works towards one (negative: it "
+          "builds them only by the way)."),
     Param("w:well_depth", "Tetris well depth", "Stacking", "float", 0, 200, 1,
           "Value per row of the well (a column kept open for an I piece)."),
     Param("w:wide_well", "Wide-well rows", "Stacking", "float", 0, 1000, 10,
@@ -213,14 +214,14 @@ def default_value(base, key):
     prm = PARAM_BY_KEY[key]
     p = SCALE.find(base) or PRESETS["strong"]
     if key == "opener":
-        w = weight_vector(p.weights, p.style)
+        w = weight_vector(p.weights, p.style, p.tuned)
         if w[WEIGHT_NAMES.index("opener")] <= 0:
             return "off"
         m = int(w[WEIGHT_NAMES.index("opener_set")])
         ks = [k for k in range(len(topen.NAMES)) if (m >> k) & 1]
         return "all" if m == 0 else (topen.NAMES[ks[0]] if len(ks) == 1 else "all")
     if prm.weight is not None:
-        w = weight_vector(p.weights, p.style)
+        w = weight_vector(p.weights, p.style, p.tuned)
         v = float(w[WEIGHT_NAMES.index(prm.weight)])
         return 16.0 if prm.weight == "wide_target" and v <= 0 else v     # (the search reads 0 as 16)
     return getattr(p, key)
