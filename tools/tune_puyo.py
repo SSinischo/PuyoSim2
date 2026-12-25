@@ -81,7 +81,8 @@ def versus(job):
     from chainbot.engine import Match
     S.THREADS = 1
     p = replace(S.PRESETS["strong"], think_ms=10 ** 7)
-    ais = [S.SearchAI(p, seed=seed, weights=wa), S.SearchAI(p, seed=seed + 1, weights=wb)]
+    # the random seed stays with the side: if each AI kept its own, the second game would be the first one mirrored
+    ais = [S.SearchAI(p, seed=2 * seed + swap, weights=wa), S.SearchAI(p, seed=2 * seed + 1 - swap, weights=wb)]
     if swap:
         ais.reverse()
     m = Match(seed=seed)

@@ -22,7 +22,15 @@ ALL_CLEAR_POINTS = 2100
 LINK_FRAMES = Timing().link_frames()   # roughly how long one link of a chain takes to pop and settle
 MOVE_FRAMES = Timing().move_frames()   # roughly how long a player takes to place one pair
 FIRST_STRIKE_MARGIN = 30   # garbage that must remain on the opponent to fire first without a kill
-CROWD_SLACK = 8         # blobs past the crowd limit at which a patient style fires regardless
+CROWD_SLACK = 8         # blobs past the crowd limit at which a style fires regardless
+# When a preset that judges for itself (fire_score 0, verify) fires its chain: shares of what building on promises
+# (GROWN) and of the best answer the opponent can be expected to build while the chain resolves (AHEAD). Read off
+# 13,400 randomized trials in which a coin decided between firing now and building on: with the chain grown, firing
+# wins 18-27 points more often from 0.95 of their answer up; with a chain still growing it wins 24-60 points less
+# often below 1.05 and about as often above
+KILL_GROWN, KILL_AHEAD = 0.85, 1.3     # a chain that buries them is fired once it is that grown or that far ahead
+FIRE_AHEAD = 0.95                      # any other needs this and to be grown (Preset.grow_ratio)
+FULL_GROWN = 1.2                       # on a crowded field: nothing better is coming, whatever they can answer
 # moves ahead the opponent's answer is searched: with 82-frame links a 7-chain resolves over ~12 placements
 RESPONSE_DEPTH = 12
 
@@ -37,6 +45,18 @@ def resolve_turns(o, chain, wait=0):
     has resolved and its garbage could fall: the placement it fires on, plus those during its links."""
     link, move = pace(o)
     return int(wait + 1 + (int(chain) * link) // move)
+
+
+def after_chain(board):
+    """A field as it stands once its running chain is over. An observation shows the opponent's in the middle of it,
+    with groups about to pop and blobs in the air, while the garbage it makes is already in incoming_final."""
+    b = np.array(board, dtype=np.int8, order="C")
+    mark, fall = np.zeros((2, W, H), dtype=np.int8)
+    core.gravity(b, fall)
+    core.resolve(b, mark, fall, np.zeros(4, dtype=np.int32), 0)
+    return b
+
+
 WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
 # a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames (clears
 # included; measured ~31 frames/piece at Strong's delay=16) and cancels/sends about TETRIS_ATTACK_PER_PIECE
@@ -351,6 +371,7 @@ class SearchSession(Session):
         self.stage = 0
         self.strata = None
         self._resp = {}
+        self._opp_after = None
         self._front = None
         self._front_ok = False
         self._fut_bm = _Beam()
@@ -471,7 +492,7 @@ class SearchSession(Session):
             self.opp_need = max(6, int(getattr(o, "opp_room", 0)))
             self.opp_counter = int(4 * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE)
         elif not o.solo and not o.score_battle and (p.kill or p.harass > 0):
-            ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
+            ob = self._opp_field()
             ohs = np.zeros(W, dtype=np.int32)
             core.get_heights(ob, ohs)
             self.opp_need = 6 * max(0, 12 - int(ohs[2]))
@@ -481,6 +502,11 @@ class SearchSession(Session):
             bm = _Beam()
             bm.run(ob, np.array(o.opp_pairs[:2], dtype=np.int8), 2, 8, self.wts, colors)
             self.opp_counter = int(bm.fire.max()) // max(1, o.target_points)
+
+    def _opp_field(self):
+        if self._opp_after is None:
+            self._opp_after = after_chain(self.o.opp_board)
+        return self._opp_after
 
     def _opp_response(self, turns):
         """Points of the biggest chain the opponent can be expected to fire within `turns` moves.
@@ -499,7 +525,7 @@ class SearchSession(Session):
             best = int(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * max(1, o.target_points)
             self._resp[turns] = best
             return best
-        ob = np.ascontiguousarray(o.opp_board, dtype=np.int8)
+        ob = self._opp_field()
         opp_cheat = getattr(o, "opp_cheat_pairs", None) if self.p.cheat else None
         if opp_cheat:
             known = [tuple(pr) for pr in opp_cheat[:RESPONSE_DEPTH]]
@@ -714,6 +740,10 @@ class SearchSession(Session):
             if clean:
                 build = clean
         best_build = max(build, key=lambda m: bval[m]) if build else None
+        # what building on promises: the chain the sampled futures still hold or manage to fire, discounted where
+        # its trigger depends on pairs that may not come
+        grow = badj if self.wts[11] > 0.0 else bpot
+        exp_pot = max((float(grow[m]) for m in build), default=0.0)
 
         def fire(opt, intent, note):
             m, s, c, d = opt
@@ -829,9 +859,28 @@ class SearchSession(Session):
                     return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name,
                                     note=f"{c_inc} incoming and no chain available; keeping the spawn column low")
 
-        # -- kill (with follow-up: the garbage already on its way to them counts too)
+        # -- judging for itself: fire the best chain when it is grown enough for what the opponent can answer
         pend = int(o.opp_pending) if (versus and p.followup) else 0
-        if versus and p.kill and now:
+        tight = int(self.hs[2]) >= 10                  # the spawn cell is a pair away from being filled
+        verify = versus and p.verify and self.wts[21] > 0.0 and self.opp_need < 999
+        judge = verify and not p.fire_score and best_build is not None
+        if judge and best_now is not None and (not waiting or int(self.hs[2]) >= 11):
+            score, chain = best_now[1:3]
+            net, turns = score - inc * tp, resolve_turns(o, chain)
+            answer = self._opp_response(turns)
+            promise = max(exp_pot, best_later[1] if best_later else 0)
+            if (p.kill and net >= tp and net // tp + pend - answer // tp >= self.opp_need
+                    and (tight or score >= KILL_GROWN * exp_pot or net >= KILL_AHEAD * answer)):
+                return fire(best_now, "kill", f"{net // tp} garbage{f' on top of the {pend} already coming' if pend else ''}; "
+                                              f"in the {turns} moves it takes to resolve, their best answer is about {answer // tp}")
+            if (chain >= 2 and score >= 1000 and self.count >= 30
+                    and score * p.grow_ratio >= promise and net >= FIRE_AHEAD * answer):
+                return fire(best_now, "fire", f"chain cannot grow much more (expected {int(exp_pot):,} pts)")
+            if (tight or self.count >= p.crowd and chain >= 2) and score >= FULL_GROWN * promise:
+                return fire(best_now, "fire", "board is crowded")
+
+        # -- kill (with follow-up: the garbage already on its way to them counts too)
+        if versus and p.kill and now and not judge:
             for opt in sorted(now, key=lambda t: -t[1]):
                 net = opt[1] // tp - inc
                 if net <= 0:
@@ -877,8 +926,6 @@ class SearchSession(Session):
 
         # -- firing first: the opponent answers with whatever they can build while the chain resolves,
         # so a patient style only fires unprovoked when that answer still leaves them well behind
-        verify = versus and p.verify and self.wts[21] > 0.0 and self.opp_need < 999
-
         def may_fire(opt):
             if not verify:
                 return True
@@ -887,28 +934,24 @@ class SearchSession(Session):
             return opt[1] // tp - inc - resp >= min(self.opp_need, FIRST_STRIKE_MARGIN)
 
         # -- crowded board
-        hard = int(self.hs[2]) >= 10 or best_build is None
+        hard = tight or best_build is None
         crowded = hard or self.count >= p.crowd
-        if crowded and not (waiting and best_build is not None and int(self.hs[2]) < 11):
+        if crowded and not judge and not (waiting and best_build is not None and int(self.hs[2]) < 11):
             cand = None
-            if best_now is not None and (best_later is None or best_now[1] >= 0.7 * best_later[1] or int(self.hs[2]) >= 10):
+            if best_now is not None and (best_later is None or best_now[1] >= 0.7 * best_later[1] or tight):
                 cand = best_now
             elif best_later is not None:
                 cand = best_later
-            if cand is not None and (cand[2] >= 2 or best_build is None or int(self.hs[2]) >= 10):
+            if cand is not None and (cand[2] >= 2 or best_build is None or tight):
                 if hard or self.count >= p.crowd + CROWD_SLACK or may_fire(cand):
                     return fire(cand, "fire", "board is crowded")
 
         # -- big enough, or cannot realistically grow
-        if waiting:
+        if waiting or judge:
             pass
         elif best_now is not None and best_now[2] >= 2:
             if p.fire_score and best_now[1] >= p.fire_score and may_fire(best_now):
                 return fire(best_now, "fire", "chain is big enough for this style")
-            # what waiting is expected to bring: the chain the sampled futures still hold or manage
-            # to fire, discounted where its trigger depends on pairs that may not come
-            grow = badj if self.wts[11] > 0.0 else bpot
-            exp_pot = max((grow[m] for m in build), default=0.0)
             need_count = 30 if (self.n_fut > 0 or self.la > 3) else 42
             if (not p.fire_score and self.count >= need_count and best_now[1] >= 1000
                     and best_now[1] * p.grow_ratio >= exp_pot and may_fire(best_now)):

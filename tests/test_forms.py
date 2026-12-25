@@ -242,3 +242,29 @@ def test_kill_is_checked_against_what_the_opponent_can_build_meanwhile():
     opp.board[2, :11] = [others[0], others[1]] * 5 + [others[0]]
     d = SearchAI("strong", seed=1).decide(m.observe(0))
     assert d.intent == "build", d
+
+
+def test_firing_weighs_the_chain_against_its_growth_and_their_answer():
+    m = Match(seed=1)
+    m.advance()
+    ca, _ = m.pair(0)
+    _ready_three_chain(m.players[0], ca, [c for c in (1, 2, 3, 4) if c != ca])
+    s = SearchSession(SearchAI("strong", seed=1), m.observe(0))
+    for _ in range(3):
+        s.step()
+    ready = max(int(s.r_score[q]) for q in range(22) if s.r_legal[q])
+    s.vis.fire[:] = 0
+    s.count = 40
+
+    def decide(promise, answer, need=30):
+        s.fut_adj[:] = promise * ready * s.fut_cnt
+        s._opp_response = lambda turns: int(answer * ready)
+        s.opp_need = need
+        return s._decide().intent
+
+    assert decide(promise=1.0, answer=1.0) == "fire"            # grown, and they can only just match it
+    assert decide(promise=1.0, answer=1.2) == "build"           # grown, but they would answer with more
+    assert decide(promise=5.0, answer=1.0) == "build"           # it can still grow a lot
+    assert decide(promise=1.1, answer=0.0, need=6) == "kill"
+    assert decide(promise=5.0, answer=0.0, need=6) == "kill"    # nothing to answer with: finish them
+    assert decide(promise=5.0, answer=0.9, need=0) == "build"   # it would just bury them, but the lead still grows
