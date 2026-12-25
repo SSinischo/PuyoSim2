@@ -16,7 +16,7 @@ from ..tetris.rules import W as TW, H as TH, CELLS, PIECE_NAMES
 from ..tetris.engine import describe_clear
 from . import theme
 from .board import (FieldPainter, plan_cells, draw_next_queue, draw_name_header,
-                    draw_score_footer, draw_garbage_indicator, font)
+                    draw_score_footer, draw_garbage_indicator, font, NEXT_PAIR_RIGHT)
 from .tboard import TFieldPainter, SCALE, piece_preview
 
 
@@ -57,6 +57,24 @@ def tmove_outcome(mv) -> str:
     return describe_clear(dict(lines=lines, spin=spin, b2b=False, combo=-1, pc=pc)) if (lines or spin) else ""
 
 
+def replay_geo(w, h, kinds):
+    """(cell size, top of the hidden row, left edge of each field) for players of these kinds in a w x h view.
+
+    As on the VS page, a Tetris player's HOLD is at its field's upper left and NEXT at its upper right, and a Puyo
+    player's NEXT is on the side facing the other player, so the outer sides need room for a Tetris player only."""
+    if len(kinds) == 2:
+        outer_l = 2.45 if kinds[0] == "tetris" else 0.4
+        outer_r = 2.7 if kinds[1] == "tetris" else 0.4
+        bay = 4.6
+        total = outer_l + 6.0 + bay + 6.0 + outer_r
+    else:
+        outer_l, bay, total = 2.0, 0.0, 11.4
+    # vertically: header (wrapped name, garbage tray), 13 rows, score footer
+    cell = max(12.0, min(w / (total + (0.4 if len(kinds) == 2 else 0.6)), h / 17.0))
+    left = (w - total * cell) / 2 + outer_l * cell
+    return cell, (h - 16.4 * cell) / 2 + 2.2 * cell, [left + i * (6.0 + bay) * cell for i in range(len(kinds))]
+
+
 class ReplayView(QWidget):
     def __init__(self):
         super().__init__()
@@ -83,16 +101,9 @@ class ReplayView(QWidget):
             return
         mv = d["moves"][self.k]
         n = len(d["players"])
-        w, h = self.width(), self.height()
-        # header: wrapped name + garbage tray; score footer beneath the board
-        cell = max(12.0, min(w / (20.0 if n == 2 else 12.0), h / 17.0))
-        top = (h - 16.4 * cell) / 2 + 2.2 * cell
+        cell, top, xs = replay_geo(self.width(), self.height(), [game_of(d, i) for i in range(n)])
         fw = 6 * cell
         score_y = max(top + H * cell + 9.0, top + (H + 0.24) * cell)
-        # HOLD is always at a field's upper left, NEXT at its upper right
-        total = 19.6 * cell if n == 2 else 11.4 * cell
-        left = (w - total) / 2 + 2.0 * cell
-        xs = [left, left + fw + 5.0 * cell] if n == 2 else [left]
         mover = mv["p"]
         tetris_move = mv.get("k") == "t"
         boards = {mover: rows_from_str(mv["b"]) if tetris_move else board_from_str(mv["b"])}
@@ -129,8 +140,8 @@ class ReplayView(QWidget):
                         if row < H:
                             fp.blob(col, row, colour, 0.95)
                             fp.outline(col, row, theme.INK, max(2.0, cell * 0.08))
-                nx = xs[i] + fw + 0.7 * cell
-                draw_next_queue(p, nx, top, cell, [tuple(mv["q"][1]), tuple(mv["q"][2])], toward=1)
+                nx = xs[i] + fw + NEXT_PAIR_RIGHT * cell if i == 0 else xs[i] - (1.0 + NEXT_PAIR_RIGHT) * cell
+                draw_next_queue(p, nx, top, cell, [tuple(mv["q"][1]), tuple(mv["q"][2])], toward=1 if i == 0 else -1)
         p.end()
 
     def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend, score_y):
@@ -151,14 +162,13 @@ class ReplayView(QWidget):
             cx, cy = x + int(CELLS[piece, rot, k, 0]), y + int(CELLS[piece, rot, k, 1])
             fp.block(cx, cy, piece + 1, 0.95)
             fp.outline(cx, cy, piece + 1, 1.0)
-        nx = x0 + fw + 0.7 * cell
-        p.setPen(theme.INK2)
+        nx, hx = x0 + fw + 0.7 * cell, x0 - 2.0 * cell
+        p.setPen(theme.INK2)                                # both labels first: drawing a piece changes the pen
         p.setFont(font(cell * 0.32, True))
         p.drawText(QRectF(nx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "NEXT")
+        p.drawText(QRectF(hx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "HOLD")
         for k, q in enumerate(mv["q"]):
             piece_preview(p, nx + cell * 0.8, top + cell * (0.9 + 0.9 * k), cell * 0.32, q, 1.0 if k == 0 else 0.75)
-        hx = x0 - 2.0 * cell
-        p.drawText(QRectF(hx - cell * 0.3, top - cell * 0.1, cell * 2.2, cell * 0.5), Qt.AlignCenter, "HOLD")
         held = mv["pc"] if hold else mv["h"]
         if held is not None and held >= 0:
             piece_preview(p, hx + cell * 0.8, top + cell * 0.9, cell * 0.36, held)
