@@ -443,44 +443,55 @@ def draw_chip(p: QPainter, fp: TFieldPainter, cell: float, text: str):
     p.restore()
 
 
-def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):
-    """NEXT (the queue) at the field's upper right (column x ``nx``) and HOLD at its upper left (``hx``)."""
-    c = cell
-    blk = c * 0.36
-    box = QRectF(nx - c * 0.15, top + c * 1.4, c * 1.9, c * 1.25)
+HOLD_LEFT = 2.35         # HOLD starts this far left of a field, in cells (a field is 6 wide)
+NEXT_RIGHT = 0.60        # NEXT stands this far right of it
+
+
+def _side_box(p: QPainter, box, top, c, label, line, line_w):
     p.setPen(theme.INK2)
     p.setFont(font(c * 0.31, True))
-    p.drawText(QRectF(box.left(), top + c * 0.9, box.width(), c * 0.45), Qt.AlignCenter, "NEXT")
-    q = player.queue()
-    if player.piece is None and player.phase != PH_FALL:
-        q = [player.m.piece(player.piece_idx + k) for k in range(len(q))]
-    else:
-        q = player.queue()
+    p.drawText(QRectF(box.left(), top + c * 0.9, box.width(), c * 0.45), Qt.AlignCenter, label)
     grad = QLinearGradient(box.left(), box.top(), box.left(), box.bottom())
     grad.setColorAt(0.0, QColor("#171e2b"))
     grad.setColorAt(1.0, QColor("#101520"))
-    p.setPen(QPen(QColor("#334159"), max(1.4, c * 0.048)))
+    p.setPen(QPen(QColor(line), line_w))
     p.setBrush(grad)
     p.drawRoundedRect(box, c * 0.22, c * 0.22)
-    for k, piece in enumerate(q):
+
+
+def draw_tetris_next(p: QPainter, nx, top, cell, queue):
+    """NEXT at the field's upper right (column x ``nx``), on the VS page and in the Tetris Lab: the next piece boxed, the
+    later ones smaller below it. Returns each piece's area."""
+    c = cell
+    blk = c * 0.36
+    box = QRectF(nx - c * 0.15, top + c * 1.4, c * 1.9, c * 1.25)
+    _side_box(p, box, top, c, "NEXT", "#334159", max(1.4, c * 0.048))
+    areas = []
+    for k, piece in enumerate(queue):
         if k == 0:
             piece_preview(p, box.center().x(), box.center().y(), blk * 1.15, piece)
+            areas.append(box)
         else:
             cy = top + c * 3.35 + (k - 1) * c * 0.95
             piece_preview(p, box.center().x(), cy, blk * 0.85, piece, 0.82)
+            areas.append(QRectF(box.left(), cy - c * 0.475, box.width(), c * 0.95))
+    return areas
+
+
+def draw_tetris_hold(p: QPainter, hx, top, cell, piece, usable=True):
+    """HOLD at the field's upper left (``hx``), dimmed while the piece can't be swapped. Returns its box."""
+    c = cell
     hb = QRectF(hx, top + c * 1.4, c * 1.9, c * 1.25)
-    p.setPen(theme.INK2)
-    p.setFont(font(c * 0.31, True))
-    p.drawText(QRectF(hb.left(), top + c * 0.9, hb.width(), c * 0.45), Qt.AlignCenter, "HOLD")
-    hgrad = QLinearGradient(hb.left(), hb.top(), hb.left(), hb.bottom())
-    hgrad.setColorAt(0.0, QColor("#171e2b"))
-    hgrad.setColorAt(1.0, QColor("#101520"))
-    p.setPen(QPen(QColor("#293448"), max(1.1, c * 0.04)))
-    p.setBrush(hgrad)
-    p.drawRoundedRect(hb, c * 0.22, c * 0.22)
-    if player.hold_piece >= 0:
-        piece_preview(p, hb.center().x(), hb.center().y(), blk * 1.15, player.hold_piece,
-                      1.0 if player.can_hold or player.phase != PH_FALL else 0.4)
+    _side_box(p, hb, top, c, "HOLD", "#293448", max(1.1, c * 0.04))
+    if piece >= 0:
+        piece_preview(p, hb.center().x(), hb.center().y(), c * 0.36 * 1.15, piece, 1.0 if usable else 0.4)
+    return hb
+
+
+def draw_tetris_side(p: QPainter, nx, hx, top, cell, player):
+    """A VS player's NEXT (column x ``nx``) and HOLD (``hx``)."""
+    draw_tetris_next(p, nx, top, cell, player.queue())
+    draw_tetris_hold(p, hx, top, cell, player.hold_piece, player.can_hold or player.phase != PH_FALL)
 
 
 GAUGE_W = 0.34          # width of the attack bar, in cells

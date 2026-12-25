@@ -173,6 +173,50 @@ def test_lab_ui_pages_smoke(tmp_path, qapp):
     qapp.processEvents()
 
 
+def test_labs_place_hold_and_queue_as_on_the_vs_page(tmp_path, qapp, monkeypatch):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+    from chainbot.ui import lab, tboard
+    from chainbot.ui.board import NEXT_PAIR_RIGHT, draw_next_queue
+
+    img = QImage(1600, 1300, QImage.Format_ARGB32)
+    p = QPainter(img)
+    for w, h in ((1100, 950), (620, 700), (460, 520), (1500, 600)):
+        x0, y0, b = lab.tetris_lab_geo(w, h)
+        c = b * 10 / 6                                          # a VS field is 6 cells wide
+        assert abs(c - b / tboard.SCALE) < 1e-9
+        hold = tboard.draw_tetris_hold(p, x0 - tboard.HOLD_LEFT * c, y0 - c, c, 1)
+        nexts = tboard.draw_tetris_next(p, x0 + 6 * c + tboard.NEXT_RIGHT * c, y0 - c, c, [0, 1, 2, 3, 4, 5])
+        assert 0 <= hold.left() and hold.right() < x0 and len(nexts) == 6
+        for r in nexts:
+            assert x0 + 6 * c < r.left() and r.right() <= w and r.bottom() < y0 + 12 * c
+        for cols in range(4, 13):
+            for vis in range(6, 21):
+                px, py, pc = lab.puyo_lab_geo(w, h, cols, vis)
+                boxes = lab.draw_puyo_lab_queue(p, px, py, pc, cols, vis, [(1, 2)] * 6)
+                assert len(boxes) == 6
+                for r in boxes:
+                    assert px + cols * pc < r.left() and r.right() <= w and r.bottom() <= py + (vis + 1) * pc + 0.01
+    x0, y0, c = lab.puyo_lab_geo(1100, 950, 6, 12)
+    assert lab.draw_puyo_lab_queue(p, x0, y0, c, 6, 12, [(1, 2), (3, 4)]) == \
+        draw_next_queue(p, x0 + (6 + NEXT_PAIR_RIGHT) * c, y0, c, [(1, 2), (3, 4)])
+    p.end()
+
+    # the pages draw them there, and no HOLD where it is not allowed
+    drawn = []
+    monkeypatch.setattr(lab, "draw_tetris_hold", lambda p, *a: drawn.append(("hold", a[0])) or QRectF())
+    monkeypatch.setattr(lab, "draw_tetris_next", lambda p, *a: drawn.append(("next", a[0])) or [])
+    page = lab.TetrisLabPage(None, HighScoreStore(tmp_path / "hs.json"))
+    page.timer.stop()
+    page.canvas.resize(900, 900)
+    page.canvas.grab()
+    assert [k for k, _ in drawn] == ["hold", "next"] and drawn[0][1] < page.canvas._geo[0] < drawn[1][1]
+    drawn.clear()
+    page.game.s.hold = False
+    page.canvas.grab()
+    assert [k for k, _ in drawn] == ["next"]
+
+
 def test_every_tetris_lab_hint_style_gives_a_move(tmp_path, qapp):
     import time
     from PySide6.QtCore import Qt

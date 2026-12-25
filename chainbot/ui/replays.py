@@ -130,7 +130,7 @@ class ReplayView(QWidget):
                             fp.blob(col, row, colour, 0.95)
                             fp.outline(col, row, theme.INK, max(2.0, cell * 0.08))
                 nx = xs[i] + fw + 0.7 * cell
-                draw_next_queue(p, nx, top, cell, tuple(mv["q"][1]), tuple(mv["q"][2]), toward=1)
+                draw_next_queue(p, nx, top, cell, [tuple(mv["q"][1]), tuple(mv["q"][2])], toward=1)
         p.end()
 
     def _paint_tetris(self, p, d, mv, i, mover, rows, x0, top, cell, fw, scores, pend, score_y):

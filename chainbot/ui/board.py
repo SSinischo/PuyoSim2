@@ -456,28 +456,45 @@ def draw_pair(p: QPainter, x, y, cell, pair, alpha=1.0):
         fp.blob(0, 1, c, alpha)
 
 
-def draw_next_queue(p: QPainter, nx, top, cell, first, second, toward=1):
-    """The NEXT column: the pair that spawns next, boxed and full size, and the one after it
-    smaller and dimmer, nudged ``toward`` the middle of the screen (+1 right, -1 left)."""
+NEXT_PAIR_RIGHT = 0.65          # the queue stands this far right of a field, in cells
+NEXT_PAIR_PITCH = 1.62          # distance between its smaller pairs
+
+
+def draw_next_queue(p: QPainter, nx, top, cell, pairs, toward=1, now=False):
+    """The NEXT column of the VS page, the replays and the Puyo Lab: the pair that spawns next, boxed and full size, and
+    the later ones smaller and dimmer below it, nudged ``toward`` the middle of the screen (+1 right, -1 left).
+    ``now`` marks the first pair as the one in play (the lab's editor). Returns the pairs' boxes."""
     c = cell
+    if not pairs:
+        return []
     box = QRectF(nx - c * 0.2, top + c * 1.4, c * 1.4, c * 2.4)
-    p.setPen(theme.INK2)
+    p.setPen(theme.ACCENT if now else theme.INK2)
     p.setFont(font(c * 0.31, True))
-    p.drawText(QRectF(box.left(), top + c * 0.9, box.width(), c * 0.45), Qt.AlignCenter, "NEXT")
+    p.drawText(QRectF(box.left(), top + c * 0.9, box.width(), c * 0.45), Qt.AlignCenter, "NOW" if now else "NEXT")
     grad = QLinearGradient(box.left(), box.top(), box.left(), box.bottom())
     grad.setColorAt(0.0, QColor("#171e2b"))
     grad.setColorAt(1.0, QColor("#101520"))
-    p.setPen(QPen(QColor("#334159"), max(1.4, c * 0.048)))
+    p.setPen(QPen(theme.ACCENT if now else QColor("#334159"), max(1.4, c * 0.048)))
     p.setBrush(grad)
     p.drawRoundedRect(box, c * 0.24, c * 0.24)
-    draw_pair(p, nx, top + 1.6 * c, c, first)
+    draw_pair(p, nx, top + 1.6 * c, c, pairs[0])
+    boxes = [box]
     s = 0.64
     sx = nx + (1 - s) * c / 2 + toward * 0.24 * c
-    sub_box = QRectF(sx - c * 0.12, top + c * 4.02, c * s + c * 0.24, c * s * 2 + c * 0.24)
-    p.setPen(QPen(QColor("#232d3f"), max(1.0, c * 0.035)))
-    p.setBrush(with_alpha(QColor("#111622"), 0.85))
-    p.drawRoundedRect(sub_box, c * 0.18, c * 0.18)
-    draw_pair(p, sx, top + 4.14 * c, c * s, second, 0.72)
+    for k, pair in enumerate(pairs[1:]):
+        y = top + c * (4.02 + k * NEXT_PAIR_PITCH)
+        sub_box = QRectF(sx - c * 0.12, y, c * s + c * 0.24, c * s * 2 + c * 0.24)
+        p.setPen(QPen(QColor("#232d3f"), max(1.0, c * 0.035)))
+        p.setBrush(with_alpha(QColor("#111622"), 0.85))
+        p.drawRoundedRect(sub_box, c * 0.18, c * 0.18)
+        draw_pair(p, sx, y + 0.12 * c, c * s, pair, 0.72)
+        boxes.append(sub_box)
+    return boxes
+
+
+def next_queue_height(n: int) -> float:
+    """Height of a queue of n pairs in cells, from the field's hidden row down."""
+    return 3.85 if n <= 1 else 4.02 + (n - 2) * NEXT_PAIR_PITCH + 1.55
 
 
 # Puyo Puyo 2's nuisance tray: the pending total shown greedily with these icons, at most six of them

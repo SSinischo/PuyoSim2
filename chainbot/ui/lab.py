@@ -45,9 +45,9 @@ from ..lab.puyo_lab import (
 )
 from ..lab.tetris_lab import TetrisLabGame, TetrisLabSettings
 from . import theme
-from .board import font, with_alpha, mix_color
+from .board import NEXT_PAIR_RIGHT, draw_next_queue, font, mix_color, next_queue_height, with_alpha
 from .controls import build_keymap, display_name
-from .tboard import TFieldPainter, piece_preview
+from .tboard import HOLD_LEFT, NEXT_RIGHT, SCALE, TFieldPainter, draw_tetris_hold, draw_tetris_next
 from .widgets import Section
 
 
@@ -361,6 +361,28 @@ class LabPage(QWidget):
 
 
 # ============================================================================= PUYO LAB CANVAS & PAGE
+PUYO_SIDE = NEXT_PAIR_RIGHT + 1.3               # room for the queue right of a Puyo field, in cells
+TETRIS_SIDE = (HOLD_LEFT + 0.1) / SCALE         # room for HOLD and NEXT on each side of a Tetris field, in blocks
+
+
+def puyo_lab_geo(w, h, cols, vis):
+    """Left edge, top of the hidden row and cell size of a Puyo Lab field with its queue in a w x h canvas."""
+    cell = max(10.0, min((w - 40) / (cols + PUYO_SIDE), (h - 40) / (vis + 1.6)))
+    return (w - (cols + PUYO_SIDE) * cell) / 2.0, (h - (vis + 1) * cell) / 2.0, cell
+
+
+def tetris_lab_geo(w, h):
+    """Left edge, top of the visible rows and block size of a Tetris Lab field with HOLD and NEXT in a w x h canvas."""
+    b = max(10.0, min((w - 40) / (TW + 2 * TETRIS_SIDE), (h - 36) / (TVIS + 2.0)))
+    return (w - TW * b) / 2.0, (h - TVIS * b) / 2.0 + b * 0.4, b
+
+
+def draw_puyo_lab_queue(p: QPainter, x0, y0, cell, cols, vis, pairs, now=False):
+    """The queue where the VS page has it; smaller only where a low board could not hold all its pairs."""
+    c = cell * min(1.0, vis / (next_queue_height(len(pairs)) - 1.0))
+    return draw_next_queue(p, x0 + cols * cell + NEXT_PAIR_RIGHT * c, y0 + cell - c, c, pairs, now=now)
+
+
 class PuyoLabCanvas(LabCanvas):
     """Variable-size Puyo Lab field + next queue painter with keyboard and mouse-edit input."""
 
@@ -444,11 +466,7 @@ class PuyoLabCanvas(LabCanvas):
         g = self.page.game
         cols, vis = g.cols, g.vis
         rows_h = vis + 1
-        # Room for field + next queue on right
-        cell = max(10.0, min((w - 40) / (cols + 2.6), (h - 40) / (rows_h + 0.6)))
-        total_w = (cols + 2.2) * cell
-        x0 = (w - total_w) / 2.0
-        y0 = (h - rows_h * cell) / 2.0
+        x0, y0, cell = puyo_lab_geo(w, h, cols, vis)
         self._geo = (x0, y0, cell, cols, vis)
 
         def cx(col):
@@ -544,21 +562,8 @@ class PuyoLabCanvas(LabCanvas):
             p.setFont(font(max(11, cell * 0.4), True))
             p.drawText(QRectF(x0, y0, cols * cell, cell), Qt.AlignCenter, f"Incoming: {g.pending}")
 
-        # Next queue panel on the right
-        q_x = x0 + (cols + 0.45) * cell
-        pairs = g.queue_pairs(max(1, g.s.next_visible))
-        q_cell = min(cell, max(14.0, (rect.height() - 16) / (max(2, len(pairs)) * 2.7)))
-        p.setPen(theme.INK2)
-        p.setFont(font(max(10, q_cell * 0.36), True))
-        p.drawText(QRectF(q_x, rect.top(), q_cell * 1.6, q_cell * 0.6), Qt.AlignCenter, "NEXT")
-        for k, (ca, cc) in enumerate(pairs):
-            by = rect.top() + q_cell * 0.65 + k * q_cell * 2.65
-            box = QRectF(q_x, by, q_cell * 1.5, q_cell * 2.35)
-            p.setPen(QPen(theme.ACCENT if (edit and k == 0) else QColor("#334159"), 1.5))
-            p.setBrush(QColor("#141a26"))
-            p.drawRoundedRect(box, 6, 6)
-            self._draw_blob(p, box.center().x(), by + q_cell * 0.62, q_cell * 0.92, cc)
-            self._draw_blob(p, box.center().x(), by + q_cell * 1.68, q_cell * 0.92, ca)
+        # The queue, as on the VS page; the editor's starts with the pair in play
+        draw_puyo_lab_queue(p, x0, y0, cell, cols, vis, g.queue_pairs(max(1, g.s.next_visible)), now=edit)
 
         # Popup / banner
         if g.popup is not None and g.frame - g.popup.get("frame", 0) < 70:
@@ -1059,39 +1064,18 @@ class TetrisLabCanvas(LabCanvas):
 
         g = self.page.game
         pl = g.p
-        b = max(10.0, min((w - 40) / (TW + 9.0), (h - 36) / (TVIS + 2.0)))
-        x0 = (w - TW * b) / 2.0
-        y0 = (h - TVIS * b) / 2.0 + b * 0.4
+        x0, y0, b = tetris_lab_geo(w, h)
         self._geo = (x0, y0, b)
 
         fp = TFieldPainter(p, x0, y0, b)
         fp.background()
         r = fp.rect()
 
-        # Hold box on left
+        # HOLD and NEXT, as on the VS page
+        c = b / SCALE
         if g.s.hold:
-            hbox = QRectF(x0 - b * 4.1, y0, b * 3.5, b * 3.2)
-            p.setPen(QPen(QColor("#334159"), 1.4))
-            p.setBrush(QColor("#141a26"))
-            p.drawRoundedRect(hbox, 7, 7)
-            p.setPen(theme.INK2)
-            p.setFont(font(max(9, b * 0.42), True))
-            p.drawText(QRectF(hbox.left(), hbox.top() + 2, hbox.width(), b * 0.75), Qt.AlignCenter, "HOLD")
-            if pl.hold_piece >= 0:
-                piece_preview(p, hbox.center().x(), hbox.top() + b * 1.95, b * 0.68, pl.hold_piece, 1.0 if pl.can_hold else 0.4)
-
-        # Next queue on right
-        q = pl.queue(g.s.next_count)
-        qx = x0 + TW * b + b * 0.65
-        p.setPen(theme.INK2)
-        p.setFont(font(max(9, b * 0.42), True))
-        p.drawText(QRectF(qx, y0 - b * 0.1, b * 3.5, b * 0.75), Qt.AlignCenter, "NEXT")
-        for i, pt in enumerate(q):
-            qbox = QRectF(qx, y0 + b * 0.7 + i * b * 2.8, b * 3.5, b * 2.45)
-            p.setPen(QPen(theme.ACCENT if i == 0 else QColor("#334159"), 1.4))
-            p.setBrush(QColor("#141a26"))
-            p.drawRoundedRect(qbox, 6, 6)
-            piece_preview(p, qbox.center().x(), qbox.center().y(), b * 0.65, pt, 1.0 if i == 0 else 0.88)
+            draw_tetris_hold(p, x0 - HOLD_LEFT * c, y0 - c, c, pl.hold_piece, pl.can_hold or pl.phase != PH_FALL)
+        draw_tetris_next(p, x0 + TW * b + NEXT_RIGHT * c, y0 - c, c, pl.queue(g.s.next_count))
 
         # Incoming garbage gauge
         if pl.pending > 0:

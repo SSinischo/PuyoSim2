@@ -264,7 +264,7 @@ class GameView(QWidget):
             # next pairs. pair_idx moves on as soon as a piece locks, but the queue only advances
             # once the following piece is actually in play (being steered in the field).
             k0 = pl.pair_idx + (1 if pl.phase == PH_FALL and pl.piece is not None else 0)
-            draw_next_queue(p, next_x[i], top, cell, m.pair(k0), m.pair(k0 + 1), toward=next_toward[i])
+            draw_next_queue(p, next_x[i], top, cell, [m.pair(k0), m.pair(k0 + 1)], toward=next_toward[i])
             del fp
             if s.warn_since[i] is not None:
                 # PPT2: a warning sign beside the Puyo field, on the side facing the Tetris player, once its
