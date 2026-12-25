@@ -242,7 +242,7 @@ BUILTINS = [
                 "Keeps the field very low and looks for perfect clears at every chance.",
                 {"w:perfect_clear": 9000}, builtin=True),
     Personality("tbuiltin-turtle", "Turtle", "defensive",
-                "Low stack, cancels everything that comes in, attacks only with what clearing gives it.",
+                "Defensive with even more weight on cancelling and on clearing before garbage rises.",
                 {"w:garbage_cancel": 220, "w:jeopardy": -90}, builtin=True),
     Personality("tbuiltin-speed", "Speed Demon", "hard",
                 "Plays as fast as its inputs allow and sends on every chance; slips now and then.",

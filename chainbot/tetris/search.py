@@ -151,10 +151,10 @@ class TPreset:
     noise: float = 0.0        # evaluation noise (weaker play)
     blunder: float = 0.0      # chance of a random move
     use_hold: bool = True
-    delay: int = 0            # reaction time: frames it waits before moving each new piece. Sets the pace:
-                              # a top human placed 1.48 pieces/s on the PPT2 replay; Hard plays at about that
-                              # pace, Strong ~1.9/s (against Puyo the pace decides the match: Puyo Strong scored
-                              # 19% / 69% / 88% against Tetris Strong at ~1.9 / 1.4 / 1.1 pieces/s)
+    delay: int = 0            # reaction time: frames it waits before moving each new piece. Sets the pace: a top human
+                              # placed 1.48 pieces/s on the PPT2 replay, line clears included; Hard places about 1.3,
+                              # Strong 1.6. Against Puyo the pace decides the match: Puyo Strong scores 41% against
+                              # Tetris Strong with its 16 frames, 17% with 8 and 2% with none
     style: str = "standard"
     tuned: bool = False       # judge positions by the weights tuned on matches (TUNED)
     weights: dict = field(default_factory=dict)
@@ -202,7 +202,7 @@ PRESETS = {p.key: p for p in [
             style="pc", weights=dict(opener=OPENERS_ON, opener_set=float(1 << topen.NAMES.index("PCO"))
                                      if "PCO" in topen.NAMES else 0.0), book="suited", book_names=("PCO",), **FULL),
     TPreset("aggressive", "Aggressive", "Values every line sent.", style="aggressive", **FULL),
-    TPreset("defensive", "Defensive", "Keeps low and cancels incoming garbage.",
+    TPreset("defensive", "Defensive", "Clears lines as soon as it can, singles included, instead of waiting for T-spins.",
             style="defensive", **FULL),
     TPreset("openers", "Opener master", "Opens every game with a named opener, like a player: picks the one its "
             "first bag suits (TKI, DT Cannon, PCO, MKO, Albatross, C-Spin... from the Hard Drop wiki), places "

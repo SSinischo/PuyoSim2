@@ -81,7 +81,7 @@ All accepted changes were validated in paired head-to-head simulations (swapped 
   - `tsearch:strong` vs Puyo Strong (256 paired games, seeds 100000 & 110000): **172–84 (67.2%) -> 185–71 (72.3%, +5.1pp)**, PCs `0.57 -> 0.72`, attack `43.0 -> 46.7`
   - `tsearch:hard` vs Puyo Strong (64 paired games, seed 112000): **16–48 (25.0%) -> 27–37 (42.2%, +17.2pp)**, PCs `0.27 -> 0.55`
 
-### Puyo vs Tetris Tuning
+### Puyo vs Tetris Tuning (replaced on 25 December 2026, see the second round below)
 - Fixed unreleased-gauge countering bug in `chainbot/ai/search.py`: against Tetris, `o.incoming_final` includes unreleased gauge that `Match.on_pop()` cannot offset, so countering now keys on `o.pending_ready` while keeping `o.incoming_final` for `threat`/`gdrop`/`kill`.
 - Tuned `TETRIS_PIECE_FRAMES = 32`, `TETRIS_ATTACK_PER_PIECE = 0.55`, `VS_TETRIS_WEIGHTS` (`w5=3000, w6=60, w9=30`), and `VS_TETRIS_PRESET` (`absorb_rows=2, fire_score=4500, crowd=50, grow_ratio=1.20, followup=True`), strictly scoped to `opp_kind == "tetris"` (Puyo-vs-Puyo untouched).
 - **Validated results (384 paired games on identical seeds)**:
@@ -254,13 +254,90 @@ A review of the whole program: measured first, changed only where it paid.
   neural bots were told that every match was minutes old. Still never run on a real console.
 
 ### Still open
-- `tune_tetris` has its own small evolution strategy while `tune_puyo` uses the CMA-ES of `tools/evolve.py`.
 - `ai/personality.py` and `tetris/tpersonality.py` share their structure.
+
+## Second round on the search AIs, 24-25 December 2026 (baseline `105a66b`)
+
+Every change had to win matches on pieces it had not been chosen on. +- is one standard error; all matches are paired
+(same pieces, sides swapped or the same opponent) and without a thinking-time limit.
+
+### What changed
+
+1. **Speed** (`5139744`). Both beam searches make the same moves in half the time. In a live game Puyo Strong thinks for
+   28 ms a move instead of 39, Maximum for 48 instead of 82.
+2. **Puyo against Puyo: when to fire** (`80b8eba`). From 13,400 trials in which a coin decided, once a game, between firing
+   and building on. The AI now compares its chain with what building on promises and with the best answer it expects.
+   Hard 56.2 +-1.1%, Strong 55.9 +-1.8% against the version before.
+3. **Puyo against Tetris: three wrong assumptions** (`3bb513c`, `c680a82`), each on the same pieces against Tetris Strong:
+   - What a Tetris player has stored fell on the searched fields at once. It really goes out when their combo ends, mostly
+     after our 2nd to 4th placement (`STORED_FALLS`): 41.8 -> 54.8% of 1,536 games.
+   - Any garbage on its way ended the look-ahead with the visible pairs: +4.0 +-1.8.
+   - It "countered" garbage that was only stored, which nothing can cancel, and counted what waits for the Tetris player
+     twice: +2.9 +-0.7.
+4. **Puyo against Tetris: when to fire** (`c680a82`). In 10,000 games with a coin the rule "4,500 points are enough" cost 17
+   points each time it fired. Without it, and with 30 garbage to spare for a kill while the chain still grows: 57.6 ->
+   66.8% of 2,048 games. A second round of 6,559 trials found nothing left to improve in the rules.
+5. **Puyo against Tetris: all numbers tuned at once** (`16891ef`) on 22,400 pairs of games: 63.6 -> 70.5% of 2,048 games.
+6. **Tetris evaluation tuned on matches** (`7939bae`): 46 weights, 36,400 games: 54.7 +-1.1% of 2,048 games, 54.7 +-1.6% of
+   1,024 at Strong's size. The attempt of 22 December on a solo simulation had won 43%.
+7. **Tetris against Puyo: weights of their own** (`cc2ee9b`, `VS_PUYO`), tuned on 31,400 games against Puyo Strong. On the
+   same new pieces Tetris Strong won 58.2% in place of 48.8% (512 games each), with a small search 36.5% in place of 30.8%
+   (2,048 each); Hard +5.9 +-2.2, the styles -1.4 to +7.8. The weights of point 6 had not helped here (-1.2 +-1.3).
+8. **Puyo against Puyo: weights tuned on matches** (`035b244`, `VS_PUYO_TUNED`): 40,300 games gave a direction worth 51.7
+   +-1.1%; two and a half times as far along it, Hard won 54.2 +-1.1% of 2,048 games and Strong 51.3 +-1.8% of 768.
+   Building alone they make chains 6% smaller (-0.093 +-0.019 on the log2 scale), so solo play keeps the weights found in
+   solo games.
+9. **Clean-up** (`0cb195c`): five switches of the Puyo decision layer that were never turned are plain rules now; same moves in
+   2,380 decisions.
+
+Together: against Tetris Strong, Puyo Strong won 23.8% at the start of the round and wins 41.0% now (+-3.1, 256 games each on
+the same pieces), with both sides stronger. In between the Puyo AI had pulled ahead; point 7 gave the Tetris AI its lead
+back. At Hard and Normal the Puyo AI is ahead: 68.4% (41.8% before) and 62.5% (48.8%).
+
+Against their own versions of the start (`105a66b`): Puyo Hard 60.2 +-2.2% of 512 games, Strong 63.7 +-3.0% of 256, Normal
+52.3 +-3.0% of 256; with a small search Chain builder 60.5 and Opener master 62.9 +-2.2% of 512, Aggressive 49.3 +-1.0% of
+2,816 (no change); Tetris Maximum 59.4 +-4.7% of 128, the other Tetris levels as under point 6.
+
+### Is it still the same scale?
+
+Hard had become stronger and Normal had not, so Puyo level 8 won 84.0% against level 7. The tuned weights now come in
+gradually between Normal and Hard (`Preset.tuned` is a share; they used to switch on at one point, a jump of 139 rating
+points), and the Puyo line is spaced anew from 1,024 games between each pair of near levels: a whole step wins 72-79% (2,048
+new games a step up to 8, 512 and 320 above). The named levels play as before; their numbers are Easy 4.6, Normal 5.8, Hard
+8.5, Strong 9.6. Tetris was left as it is: 96.9, 89.8, 89.8 and 92.2% for levels 7 to 10 (128 games each).
+
+The Tetris styles still differ as intended after point 6 (T-spins, Tetrises, perfect clears, combos and attack per piece in 48
+games each). Defensive and Turtle never had the low stack their texts promised: 8.6 rows on average before, 8.9 now
+against Strong's 7.9, and 21-23% of the garbage cancelled against 32% (96 games each). Other clear values or stronger
+height weights changed little, so the texts now say what they really do.
+
+### How to repeat it
+
+- `tools/tune_matches.py tune|check puyo|tetris [puyo|tetris]` (SPSA, `tools/spsa.py`): both sides get opposite random nudges of
+  every number at once. About 20,000 games find a gain of 5 points; a second round from the result finds little.
+- `tools/compare_versions.py --rev 105a66b <level>`: any level against the start of this round.
+- Trials with a coin find wrong rules: at the decision in question the AI does one or the other at random, once a game, and
+  the results are compared by what was known at that moment. Far more telling than trying rules in matches.
+- To judge one kind of decision, play on from stored positions of that kind (`Match` can be pickled): the answer to a big
+  attack took a tenth of the games that whole matches would have needed.
+
+### Tried and left out
+
+- **Puyo against Puyo:** answering an attack by the chance to match it instead of the mean size (+1.2 +-1.2 of the games in
+  which it has to answer); not answering in full at once while there is time (-2.7 +-0.8); firing early when the attack is
+  further off than the search looks (-1.3 +-0.5); a wider look at the opponent's answer (51.5 +-1.1%); building weights
+  tuned in solo games again (51.0 +-1.0%).
+- **Puyo against Tetris:** garbage landing even later (+1.0 +-1.6) or never (-6.1); sampling attacks nobody has announced
+  (-1.1 to -2.8); the rules for a Puyo opponent (+0.2 +-1.7); firing when the spawn column is 8 high (-0.3); a cap on what a
+  chain is worth: +1.9 at first sight, -0.3 +-0.7 on 4,096 new games.
+- **Tetris:** a search of its own for every first move; wider searches; a learned evaluation; taking every perfect clear;
+  the Puyo player's garbage at its true pace (-1.4) or never landing (-0.5).
+- One look means little: three variants that led by 2 points after 1,000 games had no lead after 2,000 to 4,000 more, and
+  Aggressive looked like 44.3% of 512 games against its old version and is 49.3% of 2,816.
 
 ## Verification & Remaining Optional Next Steps
 
 - **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).
 - **Optional future work**:
   1. **Retrain / fine-tune neural bots on improved teachers**: Retrain Tetris neural bots (`tetris-allrounder-b3e30c`, `t-spin-bot-94ff9b`, `combo-bot-397f6d`) and Puyo neural bots (`fact-bot-9e5cbe`, `survival-820252`) against the stronger teachers via `tools.train_cli`.
-  2. **Tetris weight re-tuning**: the evaluation, not the search size, now limits the Tetris AI (wider and longer searches gained little). Tuning it on a solo survival test did not carry over to matches (see 22 December); tune on matches instead.
-  3. **Puyo decisions**: when to fire is still judged by fixed rules; the variants tried on 22 December did not beat them.
+  2. **Tetris against Puyo at Hard and below**: the Puyo AI wins 62-68% at the same level. The simplest way to shift that is the Tetris AI's reaction time (`TPreset.delay`); the README shows how much it matters.
