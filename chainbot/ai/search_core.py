@@ -23,7 +23,7 @@ DEAD_VAL = -60000.0
 
 
 def default_weights() -> np.ndarray:
-    w = np.zeros(N_WTS, dtype=np.float64)
+    w = np.zeros(N_WTS, dtype=np.float64)      # (15, 21-23 and 32 are free: rules that are always on by now)
     w[0] = 1.0     # chain potential score
     w[1] = 0.80    # potential that still needs 2 blobs
     w[2] = 150.0   # per link of the potential chain
@@ -39,15 +39,11 @@ def default_weights() -> np.ndarray:
     w[12] = 0.0    # latent links: blobs that fall next to their own colour (stairs, sandwich)
     w[13] = 30.0   # corner form (GTR), per matched template cell
     w[14] = 0.15   # decision layer: exact expected chain with the first unseen pair
-    w[15] = 1.0    # decision layer: judge fire-readiness by what the coming pairs can really fire
     w[16] = 4.0    # cells kept in reserve when counting the room left for more pairs
     w[17] = 3000.0 # potential above this many points counts logarithmically (0 = off)
     w[18] = 1.0    # decision layer: a sampled future counts the chain it manages to fire
     w[19] = 0.0    # stairs and sandwich templates, per matched cell
     w[20] = 0.0    # blob count at which the form bonus has faded out (0 = never)
-    w[21] = 1.0    # decision layer: check a kill against what the opponent can build while it resolves
-    w[22] = 1.0    # decision layer: safety factor on the opponent's expected answer
-    w[23] = 1.0    # decision layer: under attack, wait only while the sampled futures promise more
     w[24] = 250.0  # per blob the potential chain pops beyond four per link (fat links, double pops)
     w[25] = 0.0    # value of a line that clears the whole field (all clear), in points; 0 = not sought
     w[26] = 0.0    # opener: value per matched cell of the chosen opener (forms.OPENERS); 0 = none
@@ -57,7 +53,6 @@ def default_weights() -> np.ndarray:
     w[29] = 0.0    # per group of three
     w[30] = 0.0    # per row the potential chain's trigger lies above the floor
     w[31] = 0.0    # per row (+2) a split pair falls: a split costs time
-    w[32] = 0.0    # decision layer: how far a chain fired in a sampled future counts logarithmically
     w[33] = 0.0    # the best chain another colour would trigger (logarithmic, like w[17])
     w[34] = 0.0    # per row the columns stray from a shallow bowl
     w[35] = 350.0  # cost of an unproductive single pop while building

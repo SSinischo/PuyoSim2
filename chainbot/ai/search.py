@@ -59,9 +59,9 @@ def after_chain(board):
 
 WAIT_GAIN = 1.0         # under attack, keep building only if the expected later chain beats this x now
 READY = 0.6             # what a chain that could be fired at once adds to a building move while they are loaded
-# a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames (clears
-# included; measured ~31 frames/piece at Strong's delay=16) and cancels/sends about TETRIS_ATTACK_PER_PIECE
-# lines per piece, NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
+# a falling-block (Tetris) opponent: it places a piece about every TETRIS_PIECE_FRAMES frames between line clears (Strong;
+# 41 frames with them) and cancels/sends about TETRIS_ATTACK_PER_PIECE lines per piece, NUISANCE_PER_LINE nuisance each
+# (Puyo Puyo Tetris 2)
 TETRIS_PIECE_FRAMES = 32
 TETRIS_ATTACK_PER_PIECE = 0.55
 TETRIS_ANSWER_PER_PIECE = 0.67      # ... and this many while a chain of ours falls on them (tuned, see below)
@@ -577,7 +577,7 @@ class SearchSession(Session):
         self.x_chain = np.zeros(22, dtype=np.int32)
         self.x_outs = np.zeros(22)
         self.x_ok = False
-        if self.la < 3 or (self.wts[14] <= 0.0 and self.wts[15] <= 0.0):
+        if self.la < 3:
             return
         n = self.o.colors
         ps = np.zeros((6, 6), dtype=np.int32)
@@ -623,7 +623,7 @@ class SearchSession(Session):
         val = bm.val.copy()
         later = np.where(bm.fdepth >= 1, bm.fire, 0).astype(np.float64)
         if self.wts[18] > 0.0:
-            val = np.where(later > 0, np.maximum(val, self.wts[18] * self._fired_value(later, bm.fchain)), val)
+            val = np.where(later > 0, np.maximum(val, self.wts[18] * later), val)
         ok = val > -1e17
         self.fut_sum[ok] += val[ok]
         self.fut_pot[ok] += bm.pot[ok, 0]
@@ -636,15 +636,6 @@ class SearchSession(Session):
             self.fut_dead += (val <= sc.DEAD_VAL + 1.0) & ok
         self.fut_cnt[ok] += 1
         self.n_fut += 1
-
-    def _fired_value(self, pts, links):
-        """What a chain fired on the way counts for: its points, or (w[32]) partly their logarithm on the scale
-        the evaluation uses for potential, so that one huge chain does not outweigh many good ones."""
-        a, cap = float(self.wts[32]), float(self.wts[17])
-        if a <= 0.0 or cap <= 0.0:
-            return pts
-        lg = np.where(pts > cap, cap * (1.0 + np.log(np.maximum(pts, 1.0) / cap)), pts) + self.wts[2] * links
-        return (1.0 - a) * pts + a * lg
 
     def _futures(self, count):
         """Search `count` more sampled futures, at once on several threads if there are more than one."""
@@ -741,8 +732,7 @@ class SearchSession(Session):
         best_build = max(build, key=lambda m: bval[m]) if build else None
         # what building on promises: the chain the sampled futures still hold or manage to fire, discounted where
         # its trigger depends on pairs that may not come
-        grow = badj if self.wts[11] > 0.0 else bpot
-        exp_pot = max((float(grow[m]) for m in build), default=0.0)
+        exp_pot = max((float(badj[m]) for m in build), default=0.0)
 
         def fire(opt, intent, note):
             m, s, c, d = opt
@@ -772,7 +762,7 @@ class SearchSession(Session):
             log_cap = float(self.wts[17])
             for m in build:
                 ready = self.r_pot[m, 0] * (1.0 if self.r_pot[m, 2] <= 1 else 0.7)
-                if self.x_ok and self.wts[15] > 0.0:
+                if self.x_ok:
                     # what the coming pairs can really fire: the two visible ones for certain,
                     # the first unseen one on average
                     real = max(float(vis.fire[m]) if vis.fdepth[m] >= 1 else 0.0, float(self.x_fire[m]))
@@ -810,7 +800,7 @@ class SearchSession(Session):
                     return fire(big, "counter", f"offsets {inc} incoming, sends {max(0, big[1] // tp - inc)} back")
                 if turns > self.la:
                     waiting = True      # their chain is still running: keep extending ours first
-                    if self.n_fut > 0 and build and (lethal or heavy) and self.wts[23] > 0.0:
+                    if self.n_fut > 0 and build and (lethal or heavy):
                         # Each sampled future says what could be fired before the garbage lands.
                         # Wait only while that is expected to beat what can be fired right now:
                         # a trigger that depends on pairs that may not come is not worth the risk.
@@ -861,7 +851,7 @@ class SearchSession(Session):
         # (what waits for a Tetris player is off the room in their field, opp_need, already)
         pend = int(o.opp_pending) if (versus and p.followup and not self.vs_tetris) else 0
         tight = int(self.hs[2]) >= 10                  # the spawn cell is a pair away from being filled
-        verify = versus and p.verify and self.wts[21] > 0.0 and self.opp_need < 999
+        verify = versus and p.verify and self.opp_need < 999
         promise = max(exp_pot, best_later[1] if best_later else 0)
         judge = verify and not p.fire_score and best_build is not None and not self.vs_tetris
         if judge and best_now is not None and (not waiting or int(self.hs[2]) >= 11):
@@ -879,29 +869,15 @@ class SearchSession(Session):
                 return fire(best_now, "fire", "board is crowded")
 
         # -- kill (with follow-up: the garbage already on its way to them counts too)
-        if versus and p.kill and now and not judge:
-            for opt in sorted(now, key=lambda t: -t[1]):
-                net = opt[1] // tp - inc
-                if net <= 0:
-                    break
-                tail = f" on top of the {pend} already coming" if pend else ""
-                if self.wts[21] > 0.0:
-                    # the opponent keeps building while this chain resolves: it only kills if it
-                    # still buries them after the best chain they can put together in that time
-                    turns = resolve_turns(o, opt[2])
-                    resp = self._opp_response(turns) // tp
-                    spare = TETRIS_SPARE if self.vs_tetris and opt[1] < TETRIS_GROWN * promise else 0
-                    if net + pend - resp >= self.opp_need + spare:
-                        return fire(opt, "kill", f"{net} garbage{tail}; in the {turns} moves it takes to resolve, "
-                                                 f"their best answer is about {resp}")
-                    break
-                if net + pend - self.opp_counter >= self.opp_need:
-                    return fire(opt, "kill", f"{net} garbage{tail} buries the opponent (they can cancel about "
-                                             f"{self.opp_counter})")
-                answer = max(self.opp_counter, self.opp_pot[0] // tp)
-                if net >= 18 and net + pend - answer >= self.opp_need:
-                    return fire(opt, "kill", f"{net} garbage{tail}; even their best chain ({answer}) leaves them buried")
-                break
+        if versus and p.kill and best_now is not None and best_now[1] // tp > inc and not judge:
+            # the opponent keeps building while this chain resolves: it only kills if it still buries them after the
+            # best chain they can put together in that time
+            net, turns = best_now[1] // tp - inc, resolve_turns(o, best_now[2])
+            resp = self._opp_response(turns) // tp
+            spare = TETRIS_SPARE if self.vs_tetris and best_now[1] < TETRIS_GROWN * promise else 0
+            if net + pend - resp >= self.opp_need + spare:
+                return fire(best_now, "kill", f"{net} garbage{f' on top of the {pend} already coming' if pend else ''}; "
+                                              f"in the {turns} moves it takes to resolve, their best answer is about {resp}")
 
         # -- all clear: a chain that empties the field (single pops are building moves and the
         # search already values them)
@@ -930,7 +906,7 @@ class SearchSession(Session):
             if not verify:
                 return True
             turns = resolve_turns(o, opt[2])
-            resp = int(self.wts[22] * self._opp_response(turns)) // tp
+            resp = self._opp_response(turns) // tp
             return opt[1] // tp - inc - resp >= min(self.opp_need, FIRST_STRIKE_MARGIN)
 
         # -- crowded board

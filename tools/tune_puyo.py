@@ -32,9 +32,9 @@ MARKS = (60 * 24, 60 * 30)           # frames at which the biggest chain is take
 # weight index: (scale on a logarithm, None) or (None, step)
 SCALE = {1: (None, 0.10), 2: (0.5, None), 3: (0.8, None), 4: (0.5, None), 5: (0.6, None), 7: (0.6, None),
          8: (0.6, None), 9: (None, 6.0), 13: (0.7, None), 14: (None, 0.12), 16: (None, 2.0), 17: (0.35, None),
-         24: (0.5, None), 29: (None, 40.0), 30: (None, 40.0), 31: (None, 12.0), 32: (None, 0.4), 33: (None, 0.06),
+         24: (0.5, None), 29: (None, 40.0), 30: (None, 40.0), 31: (None, 12.0), 33: (None, 0.06),
          34: (None, 12.0), 35: (0.5, None), 36: (None, 15.0)}
-LIMITS = {1: (0.2, 1.0), 14: (0.0, 9.0), 16: (0.0, 20.0), 31: (0.0, 1e9), 32: (0.0, 1.0), 33: (0.0, 1e9)}
+LIMITS = {1: (0.2, 1.0), 14: (0.0, 9.0), 16: (0.0, 20.0), 31: (0.0, 1e9), 33: (0.0, 1e9)}
 
 
 def move(base, x):
