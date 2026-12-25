@@ -76,9 +76,9 @@ TUNED = dict(
 )
 
 # ... and these against a Puyo player, tuned the same way on 31,400 games against Puyo Strong. On the same pieces Tetris
-# Strong then won 58.2% in place of 48.8% (512 games each) and 36.5% in place of 30.8% with the small search (2,048 each);
-# Hard gained 5.9 points and the styles 3.2 on average (-1.4 to 7.8; 512 each). Single lines cost far more here. TUNED
-# itself won no more against Puyo than the default weights
+# Strong then won 58.2% in place of 48.8% (512 games each) and 36.5% in place of 30.8% with the small search (2,048
+# each); Hard gained 5.9 points and the styles 3.2 on average (-1.4 to 7.8; 512 each). Single lines cost far more here.
+# TUNED itself won no more against Puyo than the default weights
 VS_PUYO = dict(
     height=-66.8, top_half=-104, top_quarter=-438, bumpiness=-20.1, bumpiness_sq=-7.1, row_transitions=-5.5,
     cavity=-192, cavity_sq=-3.1, overhang=-43.4, overhang_sq=-0.9, covered=-18.1, covered_sq=-0.6,
@@ -237,7 +237,8 @@ SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "
                       (4.19, 1.19), (4.57, 1.36), (4.73, 1.42), (4.98, 1.53), (5.27, 1.66), (5.38, 1.74),
                       (5.75, 1.96), (6.23, 2.06), (6.55, 2.11), (7.03, 2.21), (7.51, 2.33), (7.75, 2.51),
                       (8.48, 3), (8.71, 3.22), (8.84, 3.31), (9.11, 3.5), (9.43, 4), (10.00, 5)),
-                     ("tspin", "tetris", "fourwide", "pc", "aggressive", "defensive", "openers"), _restyle, step=420)
+                     ("tspin", "tetris", "fourwide", "pc", "aggressive", "defensive", "openers"), _restyle, step=420,
+                     hard=1490)
 
 
 @dataclass

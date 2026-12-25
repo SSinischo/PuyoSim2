@@ -220,7 +220,7 @@ def _restyle(p, s):
 SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "max"),
                      ((1.00, 0), (1.96, 0.05), (2.33, 0.12), (2.58, 0.25), (3.88, 0.55), (4.61, 1), (4.70, 1.55),
                       (5.83, 2), (6.59, 2.35), (6.92, 2.43), (8.52, 3), (8.97, 3.35), (9.63, 4), (10.00, 5)),
-                     ("aggressive", "builder", "openers"), _restyle, step=190)
+                     ("aggressive", "builder", "openers"), _restyle, step=190, hard=1550)
 
 
 class _Scratch:

@@ -40,9 +40,9 @@ MUTED = theme.INK2_HEX
 #         always shown, explanation)
 CHARTS = {
     "rating": ("Rating", "{:.0f}", None, None, +1, None, True,
-               "Strength from games against the search AI's levels: Hard is 1490, and one step of difficulty on the "
-               f"Play page is {SCALE.step} points for Puyo and {TSCALE.step} for Tetris. Measured each time a new "
-               "version is made."),
+               f"Strength from games against the search AI's levels: Hard is {SCALE.hard} for Puyo and {TSCALE.hard} "
+               f"for Tetris, and one step of difficulty on the Play page is {SCALE.step} points for Puyo and "
+               f"{TSCALE.step} for Tetris. Measured each time a new version is made."),
     "ladder": ("Ladder vs earlier versions", "{:.0f}", None, None, +1, None, False,
                "Each new version adds the margin by which it beat the previous one, so this keeps climbing as "
                "long as versions keep improving on each other (it is not comparable between bots)."),

@@ -125,7 +125,7 @@ def test_the_picker(settings, qapp):
 def test_a_bots_rating_is_the_one_its_results_point_to(scale):
     """Results as expected of a player of some strength give that rating, also when it beats the weak levels always."""
     ratings = {k: scale.rating(k) for k in ("easy", "normal", "hard", "strong")}
-    assert ratings["hard"] == 1490 and sorted(ratings, key=ratings.get) == ["easy", "normal", "hard", "strong"]
+    assert ratings["hard"] == scale.hard and sorted(ratings, key=ratings.get) == ["easy", "normal", "hard", "strong"]
     for true in (1100, 1500, 2000):
         out = {k: dict(n=24, w=24 / (1 + 10 ** ((r - true) / 400))) for k, r in ratings.items()}
         assert abs(levels.fit_rating(out, ratings) - true) < 25

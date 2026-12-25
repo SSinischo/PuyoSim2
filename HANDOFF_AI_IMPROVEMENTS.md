@@ -306,6 +306,10 @@ points), and the Puyo line is spaced anew from 1,024 games between each pair of 
 new games a step up to 8, 512 and 320 above). The named levels play as before; their numbers are Easy 4.6, Normal 5.8, Hard
 8.5, Strong 9.6. Tetris was left as it is: 96.9, 89.8, 89.8 and 92.2% for levels 7 to 10 (128 games each).
 
+Neural bots are rated against these levels. Puyo Hard counts as 1550 points now instead of 1490 (`Scale(hard=...)`):
+Easy, Normal, Hard and Strong then all keep their old rating plus what they gained, within 22 points. At 1490 every Puyo
+bot would have lost about 60 points at its next test, and the rating at which its teacher stops would have moved too.
+
 The Tetris styles still differ as intended after point 6 (T-spins, Tetrises, perfect clears, combos and attack per piece in 48
 games each). Defensive and Turtle never had the low stack their texts promised: 8.6 rows on average before, 8.9 now
 against Strong's 7.9, and 21-23% of the garbage cancelled against 32% (96 games each). Other clear values or stronger

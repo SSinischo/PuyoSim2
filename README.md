@@ -315,8 +315,9 @@ the opponent's remaining room after their best answer.
   Rollback, reset, export and import are on the training screen.
 - **Rating:** the one rating that fits all results against the search AIs best (maximum likelihood). The search AIs
   themselves are rated by the measured step of the difficulty scale (190 points a whole step for Puyo, 420 for Tetris),
-  with Hard at 1490 in both games. Until 22 December the Tetris levels carried the Puyo levels' ratings and strong bots
-  came out 150-225 points too low, so ratings from before are not comparable; they are measured again at the next test.
+  with Hard at 1550 for Puyo and 1490 for Tetris. Puyo's went up by 60 on 25 December 2026 with the stronger Hard, so
+  that a bot which did not change keeps its rating. Tetris bots rated before 22 December came out 150-225 points too low
+  if they were strong, because the Tetris levels then carried the Puyo levels' ratings; the next test corrects that.
 - **Speed:** a learning step of the medium network takes a third of the time it did (Puyo 14 -> 49 steps/s, Tetris 6 ->
   20; RTX 4070 Ti SUPER). The gain comes from 16-bit arithmetic with the channels-last layout and one fixed batch
   size: cuDNN tunes itself for every new size, which took 0.2 s each time.

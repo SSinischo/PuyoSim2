@@ -67,15 +67,17 @@ class Scale:
     position k). knots: (difficulty, position) pairs, straight lines between them, measured so that equal steps of
     difficulty are equal steps of rating. styles: the keys of the playing styles that can be had at any difficulty;
     restyle(level, style) returns the settings a style preset changes on a level preset. step: the rating points
-    of one whole difficulty."""
+    of one whole difficulty. hard: the rating of the Hard level; when Hard gets stronger this goes up with it, so that
+    a neural bot which did not change keeps its rating."""
 
-    def __init__(self, presets, ladder, knots, styles, restyle, step):
+    def __init__(self, presets, ladder, knots, styles, restyle, step, hard):
         self.presets = presets
         self.ladder = ladder
         self.knots = knots
         self.styles = styles
         self.restyle = restyle
         self.step = step
+        self.hard = hard
 
     def at(self, level, style=""):
         """The preset of a difficulty, optionally in a playing style."""
@@ -95,8 +97,8 @@ class Scale:
         return round(_line(self.ladder.index(key), [(pos, level) for level, pos in self.knots]), 1)
 
     def rating(self, key):
-        """The rating of a named level, on the scale neural bots are rated on: Hard is 1490."""
-        return 1490.0 + self.step * (self.number(key) - self.number("hard"))
+        """The rating of a named level, on the scale neural bots are rated on."""
+        return self.hard + self.step * (self.number(key) - self.number("hard"))
 
     def split(self, arg):
         """'6.5' -> ('', 6.5), 'aggressive:4' -> ('aggressive', 4.0); named levels and bare styles give the
