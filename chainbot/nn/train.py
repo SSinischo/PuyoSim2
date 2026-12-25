@@ -66,7 +66,7 @@ TRAIN_PRESETS = {p.key: p for p in [
 TRAIN_PRESETS["planner"] = replace(PRESETS["strong"], key="planner", label="Planner",
                                    about="Strong's judgement on a narrower, efficiency-aware search.",
                                    width=FACT_WIDTH, depth=FACT_DEPTH, futures=TRAIN_FUTURES, think_ms=150,
-                                   tuned=False)       # its weights are the facts' (PRESET_WEIGHTS)
+                                   tuned=0.0)         # its weights are the facts' (PRESET_WEIGHTS)
 PRESET_WEIGHTS = {"planner": fact_weights}
 SEARCH_SCALE["planner"] = 1.0
 

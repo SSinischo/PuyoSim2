@@ -68,13 +68,6 @@ TUNED = {
 }
 
 
-def tuned_weights() -> np.ndarray:
-    w = default_weights()
-    for i, v in TUNED.items():
-        w[i] = v
-    return w
-
-
 @njit(**JIT)
 def potential(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, out):
     """Biggest chain that 1..max_extra blobs of one colour dropped in one reachable column would start.

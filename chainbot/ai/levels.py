@@ -1,8 +1,9 @@
 """Difficulty as a number: the AI levels blended into one continuous scale.
 
 The named levels of a game (Beginner ... Maximum) are points on a line; everything between two of them is a blend of
-their settings: the numbers move over gradually (search size, slips, misjudgement, reaction time), the choice of
-evaluation weights changes half-way. ``Scale`` then spaces the line so that every step of difficulty is about the same gain in strength.
+their settings: the numbers move over gradually (search size, slips, misjudgement, reaction time, Puyo's evaluation
+weights), the choice of Tetris's evaluation weights changes half-way. ``Scale`` then spaces the line so that every step
+of difficulty is about the same gain in strength.
 
 Some settings only come in whole numbers, and one more can be worth more than a whole step (Tetris: hold and a second
 piece of lookahead together about 800 rating points, the first sampled future about 450). Between two of them the AI

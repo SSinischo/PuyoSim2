@@ -1,5 +1,6 @@
 """Every AI always returns a legal move, bounded in time, and failures fall back safely."""
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -350,11 +351,14 @@ def test_the_weights_depend_on_the_opponent():
     from chainbot.ai import personality, search_core as sc
     alone, versus = (m.observe(m.advance()) for m in (Match(n_players=1, seed=1), Match(seed=1)))
     strong = SearchAI("strong")
-    assert list(strong.start(alone).wts) == list(sc.tuned_weights())
+    assert {i: strong.start(alone).wts[i] for i in sc.TUNED} == sc.TUNED
     w = strong.start(versus).wts
-    assert {i: w[i] for i in search.VS_PUYO_TUNED} == search.VS_PUYO_TUNED != {i: v for i, v in sc.TUNED.items()}
-    assert list(strong.weights) == list(sc.tuned_weights())
+    assert {i: w[i] for i in search.VS_PUYO_TUNED} == search.VS_PUYO_TUNED != sc.TUNED
+    assert {i: strong.weights[i] for i in sc.TUNED} == sc.TUNED
     assert list(SearchAI("normal").start(versus).wts) == list(sc.default_weights())
+    # between Normal and Hard the tuned weights come in gradually
+    half = SearchAI(replace(PRESETS["normal"], tuned=0.5)).start(versus).wts
+    assert half[30] == search.VS_PUYO_TUNED[30] / 2 and half[2] == (150 + search.VS_PUYO_TUNED[2]) / 2
     # a personality keeps the weights it sets itself
     tower = next(p for p in personality.BUILTINS if p.name == "Tower Builder").agent()
     w = tower.start(versus).wts

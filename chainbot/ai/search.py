@@ -91,7 +91,7 @@ VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=0, crowd=45,
 # won 54.2 +-1.1% (2,048) and Chain builder 54.6 +-1.6% (1,024, small search); no clear difference for Strong (51.3 +-1.8%
 # of 768), Opener master and Aggressive. Alone they build chains 6% smaller, so solo play keeps the others
 VS_PUYO_TUNED = {1: 1.06, 2: 264.0, 3: 83.0, 4: 3.4, 5: 74.0, 6: 27.2, 7: 197.0, 8: 272.0, 9: 25.2, 13: 20.4, 14: 0.205,
-                 17: 807.0, 18: 1.37, 24: 55.5, 29: 125.0, 30: 313.0, 31: 33.6, 34: 30.7, 35: 699.0, 36: -8.7}
+                 16: 0.0, 17: 807.0, 18: 1.37, 24: 55.5, 29: 125.0, 30: 313.0, 31: 33.6, 34: 30.7, 35: 699.0, 36: -8.7}
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -144,15 +144,19 @@ class Preset:
     nn_bot: str = ""              # optional trained Puyo NN bot ID (BotStore) for hybrid leaf/value guidance
     nn_weight: float = 0.0        # eval points per unit of NN value guidance added to building moves (0 = off)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
-    tuned: bool = False           # judge positions by tuned weights (search_core.TUNED, VS_PUYO_TUNED, VS_TETRIS_TUNED)
+    tuned: float = 0.0            # how far it judges by the tuned weights (search_core.TUNED, VS_PUYO_TUNED,
+                                  # VS_TETRIS_TUNED): 0 = by the earlier ones, 1 = by those alone (Hard and up)
     dither: tuple = ()            # settings raised on a share of the moves: (name, value, share) (levels.py)
 
     def to_dict(self):
         return asdict(self)
 
-    def weights(self) -> np.ndarray:
-        """The evaluation weights this preset starts from."""
-        return sc.tuned_weights() if self.tuned else sc.default_weights()
+    def weights(self, tuned=sc.TUNED) -> np.ndarray:
+        """The evaluation weights this preset starts from; tuned: the set they lean towards."""
+        w = sc.default_weights()
+        for i, v in tuned.items():
+            w[i] = (1.0 - self.tuned) * w[i] + self.tuned * v
+        return w
 
 
 PRESETS = {p.key: p for p in [
@@ -167,34 +171,34 @@ PRESETS = {p.key: p for p in [
            verify=True, resp_width=8, resp_samples=2, garbage_sim=True, tetris_defence=True, opener_value=400.0),
     Preset("hard", "Hard", "Strong's judgement with a small, quick search.",
            lookahead=3, width=24, depth=8, futures=4, think_ms=120, grow_ratio=1.1, crowd=60, verify=True,
-           noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True, tuned=True),
+           noise=120.0, resp_width=10, resp_samples=2, garbage_sim=True, tetris_defence=True, tuned=1.0),
     Preset("strong", "Strong", "Deep search over many futures; builds big and fires on judgement.",
            lookahead=3, width=128, depth=12, futures=12, think_ms=500, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True, tuned=True),
+           garbage_sim=True, tetris_defence=True, tuned=1.0),
     Preset("aggressive", "Aggressive", "Harasses with quick small chains.",
            lookahead=3, width=96, depth=11, futures=10, think_ms=400, fire_score=9000, harass=0.8,
-           grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True, tuned=True),
+           grow_ratio=1.25, crowd=52, verify=True, garbage_sim=True, tetris_defence=True, tuned=1.0),
     Preset("builder", "Chain builder", "Patient: maximises the main chain and fires only when it must.",
            lookahead=3, width=144, depth=12, futures=12, think_ms=600, grow_ratio=1.04, crowd=68, verify=True,
-           garbage_sim=True, tetris_defence=True, tuned=True),
+           garbage_sim=True, tetris_defence=True, tuned=1.0),
     # against Strong: 41-23 (64%). In a live game it thinks for about 90 ms a move, during which the pair already
     # falls: a still bigger search would cost it pace
     Preset("max", "Maximum", "Widest and deepest search; slow.",
            lookahead=3, width=256, depth=13, futures=16, think_ms=900, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True, tuned=True),
+           garbage_sim=True, tetris_defence=True, tuned=1.0),
     # Strong's search with a named opener each game, picked at random from every form in forms.OPENERS (Puyo
     # Nexus boards). Openers change the style, not the strength (against the same difficulty without them, 640
     # games each: 46% at 5, 47-50% from 7 up), so the other levels do not use them
     Preset("openers", "Opener master", "Opens with a different named form every game: "
            "GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
            lookahead=3, width=96, depth=11, futures=10, think_ms=400, grow_ratio=1.08, crowd=64, verify=True,
-           garbage_sim=True, tetris_defence=True, tuned=True,
+           garbage_sim=True, tetris_defence=True, tuned=1.0,
            openers=("New GTR", "Sullen GTR", "Misuken GTR", "Raised GTR", "Yayoi", "Meri", "Fron", "LLR",
                     "L-shaped base", "Kamaitachi", "Kanto", "DT base", "Flat stacking", "Submarine")),
     Preset("cheater", "Cheater", "Desktop only: peeks 12 pairs ahead in the real queue (and the opponent's "
            "queue) for exact chain planning with no guesswork.",
            lookahead=12, width=256, depth=12, futures=0, think_ms=900, grow_ratio=1.04, crowd=64, verify=True,
-           resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True, tuned=True),
+           resp_width=32, resp_samples=1, garbage_sim=True, tetris_defence=True, cheat=True, tuned=1.0),
 ]}
 PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"]
 
@@ -210,11 +214,12 @@ def _restyle(p, s):
                 dither=tuple((k, s.fire_score if k == "fire_score" else v, share) for k, v, share in p.dither))
 
 
-# (difficulty, position between the named levels), from paired games between near positions. Checked on new games
-# (128 a step, no time limit): each whole step wins 72-80% against the step below, about 190 rating points
+# (difficulty, position between the named levels), from paired games between near positions (1,024 a pair from 5.8 up).
+# Checked on new games (2,048 a step up to 8, 512 and 320 above, no time limit): each whole step wins 72-79% against the
+# step below, about 190 rating points
 SCALE = levels.Scale(PRESETS, ("beginner", "easy", "normal", "hard", "strong", "max"),
-                     ((1.00, 0), (2.07, 0.05), (2.49, 0.12), (2.77, 0.25), (4.01, 0.55), (5.04, 1),
-                      (5.14, 1.55), (6.32, 2), (6.96, 2.35), (7.58, 2.5), (8.65, 3), (9.64, 4), (10.00, 5)),
+                     ((1.00, 0), (1.96, 0.05), (2.33, 0.12), (2.58, 0.25), (3.88, 0.55), (4.61, 1), (4.70, 1.55),
+                      (5.83, 2), (6.59, 2.35), (6.92, 2.43), (8.52, 3), (8.97, 3.35), (9.63, 4), (10.00, 5)),
                      ("aggressive", "builder", "openers"), _restyle, step=190)
 
 
@@ -380,8 +385,8 @@ class SearchSession(Session):
         self.vs_tetris = getattr(obs, "opp_kind", None) == "tetris"
         if self.p.tetris_defence and self.vs_tetris:
             self.p = replace(self.p, **VS_TETRIS_PRESET)
-            self._judge_by({**VS_TETRIS_WEIGHTS, **(VS_TETRIS_TUNED if self.p.tuned else {})})
-        elif self.p.tuned and not (self.vs_tetris or obs.solo or obs.score_battle):
+            self._judge_by(VS_TETRIS_TUNED, VS_TETRIS_WEIGHTS)
+        elif not (self.vs_tetris or obs.solo or obs.score_battle):
             self._judge_by(VS_PUYO_TUNED)
         self.max_futures = self.p.futures * (4 if deep else 1) if self.p.depth > self.p.lookahead else 0
         if deep and self.p.futures == 0:
@@ -413,10 +418,12 @@ class SearchSession(Session):
         self.board = np.ascontiguousarray(obs.board, dtype=np.int8)
 
     # ------------------------------------------------------------------ work
-    def _judge_by(self, weights):
-        """These evaluation weights, except where a personality has its own."""
-        base = self.p.weights()
-        self.wts = np.array([weights.get(i, w) if w == base[i] else w for i, w in enumerate(self.wts)])
+    def _judge_by(self, tuned, every_level={}):
+        """The evaluation weights for this opponent, except where a personality has its own."""
+        new = self.p.weights(tuned)
+        for i, v in every_level.items():
+            new[i] = v
+        self.wts = np.where(self.wts == self.p.weights(), new, self.wts)
 
     def step(self):
         if self.stage == 0:
