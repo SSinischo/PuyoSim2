@@ -1,13 +1,12 @@
-"""Tuning the Puyo search AI's building evaluation by simulation.
+"""Tuning the Puyo search AI's building evaluation in solo games.
 
   .venv\\Scripts\\python -m tools.tune_puyo tune --minutes 30     evolve the weights (from the ones in use)
-  .venv\\Scripts\\python -m tools.tune_puyo check --games 128     the result against the weights in use, head to head
+  .venv\\Scripts\\python -m tools.tune_puyo check --games 512     the result against the weights in use, on new pieces
 
 tune: a player builds alone, with a small search, and is scored by the biggest chain it could fire after 24 and
-after 30 seconds, when Strong AIs fire (on a logarithmic scale). Building alone is far less noisy than a match,
-and the owner of the biggest chain wins nine games in ten between search AIs. A result only counts once check
-confirms it: alone nobody sends garbage. The best weights go to data/puyo_tuned_weights.json; to adopt them, copy
-them to search_core.TUNED.
+after 30 seconds, when Strong AIs fire (on a logarithmic scale). That is far less noisy than a match. The best weights
+go to data/puyo_tuned_weights.json; to adopt them, copy them to search_core.TUNED. The AIs judge by those when they play
+alone. In a match they use weights tuned on matches (tools/tune_matches.py), which are worth more there.
 """
 from __future__ import annotations
 
@@ -74,28 +73,6 @@ def build_alone(job):
     return 0.5 * sum(math.log2(1 + v / 70.0) for v in (at[0], max(at)))
 
 
-def versus(job):
-    """1 / 0.5 / 0 for the first weights in one match between two Strong AIs."""
-    wa, wb, seed, swap = job
-    from chainbot.ai import search as S
-    from chainbot.engine import Match
-    S.THREADS = 1
-    p = replace(S.PRESETS["strong"], think_ms=10 ** 7)
-    # the random seed stays with the side: if each AI kept its own, the second game would be the first one mirrored
-    ais = [S.SearchAI(p, seed=2 * seed + swap, weights=wa), S.SearchAI(p, seed=2 * seed + 1 - swap, weights=wb)]
-    if swap:
-        ais.reverse()
-    m = Match(seed=seed)
-    m.max_frames = 60 * 60 * 6
-    while True:
-        i = m.advance()
-        if i is None:
-            break
-        d = ais[i].decide(m.observe(i))
-        m.apply_move(i, d.x, d.rot)
-    return 0.5 if m.winner not in (0, 1) else float((m.winner == 0) != swap)
-
-
 def result_path():
     return data_dir() / "puyo_tuned_weights.json"
 
@@ -104,7 +81,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["tune", "check"])
     ap.add_argument("--minutes", type=float, default=30.0)
-    ap.add_argument("--games", type=int, default=0, help="per candidate (tune, 48) or in total (check, 128)")
+    ap.add_argument("--games", type=int, default=0, help="per candidate (tune, 48) or in total (check, 512)")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     ap.add_argument("--seed", type=int, default=None)
     a = ap.parse_args()
@@ -120,10 +97,11 @@ def main():
             print("weights:", {i: float(f"{w[i]:.3g}") for i in SCALE}, "->", result_path())
         else:
             w = np.array(json.loads(result_path().read_text())["weights"])
-            n = a.games or 128
-            r = list(ex.map(versus, [(w, start, 90_000 + g // 2, g % 2 == 1) for g in range(n)]))
-            print(f"tuned weights against the ones in use: {np.mean(r) * 100:.1f}% over {n} games "
-                  f"(+-{50 / math.sqrt(n):.1f}% standard error)")
+            n = a.games or 512
+            y = np.array(list(ex.map(build_alone, [(v, 5_000_000 + g) for g in range(n) for v in (w, start)]))).reshape(n, 2)
+            gain = y[:, 0] - y[:, 1]
+            print(f"tuned weights {y[:, 0].mean():.3f}, in use {y[:, 1].mean():.3f}, difference {gain.mean():+.3f} "
+                  f"+-{gain.std() / math.sqrt(n):.3f} over {n} games (1.0 = a chain worth twice the points)")
 
 
 if __name__ == "__main__":

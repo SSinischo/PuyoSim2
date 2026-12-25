@@ -60,7 +60,8 @@ def default_weights() -> np.ndarray:
     return w
 
 
-# The building weights Hard and the stronger levels use, found by simulation (tools/tune_puyo.py)
+# The building weights Hard and the stronger levels use, found in solo games (tools/tune_puyo.py). In a match they judge by
+# search.VS_PUYO_TUNED or VS_TETRIS_* instead
 TUNED = {
     1: 1.0, 2: 230.0, 3: 77.0, 4: 2.7, 5: 89.2, 7: 226.0, 8: 193.0, 9: 23.8, 13: 20.1, 14: 0.284,
     16: 0.0, 17: 1080.0, 24: 65.1, 29: 138.0, 30: 170.0, 31: 35.6, 34: 33.0, 35: 708.0, 36: -11.4,

@@ -346,6 +346,21 @@ def test_an_attack_a_tetris_player_has_stored_falls_later_than_a_sent_one():
     assert falls(6, 12) == (1, {1})
 
 
+def test_the_weights_depend_on_the_opponent():
+    from chainbot.ai import personality, search_core as sc
+    alone, versus = (m.observe(m.advance()) for m in (Match(n_players=1, seed=1), Match(seed=1)))
+    strong = SearchAI("strong")
+    assert list(strong.start(alone).wts) == list(sc.tuned_weights())
+    w = strong.start(versus).wts
+    assert {i: w[i] for i in search.VS_PUYO_TUNED} == search.VS_PUYO_TUNED != {i: v for i, v in sc.TUNED.items()}
+    assert list(strong.weights) == list(sc.tuned_weights())
+    assert list(SearchAI("normal").start(versus).wts) == list(sc.default_weights())
+    # a personality keeps the weights it sets itself
+    tower = next(p for p in personality.BUILTINS if p.name == "Tower Builder").agent()
+    w = tower.start(versus).wts
+    assert w[4] == 1 and w[34] == 0 and w[30] == search.VS_PUYO_TUNED[30]
+
+
 def test_firing_against_a_tetris_player():
     """What decides: garbage on its way (not what they have stored), the room in their field, how grown the chain is."""
     from dataclasses import replace

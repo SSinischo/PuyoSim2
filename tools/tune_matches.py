@@ -46,12 +46,13 @@ def plus(step, low=-math.inf):
     return lambda now, v: max(low, now + step * v)
 
 
-# Evaluation weights of the Puyo AI by their number (search_core.TUNED) and the rules for firing (chainbot/ai/search.py)
+# Evaluation weights of the Puyo AI by their number (search_core.default_weights) and the rules for firing
 PUYO = {**{k: times(.25) for k in ("2", "3", "7", "8", "9", "13", "14", "17", "18", "24", "29", "30", "31", "34", "35")},
         "5": times(.4), "6": times(.4), "1": plus(.1), "4": plus(2.0, 0), "16": plus(2.0, 0), "36": plus(6.0)}
 RULES = {"KILL_GROWN": plus(.08), "KILL_AHEAD": plus(.12), "FIRE_AHEAD": plus(.08), "FULL_GROWN": plus(.1),
          "WAIT_GAIN": plus(.12), "READY": plus(.15, 0)}
 NUDGES = {
+    # VS_PUYO_TUNED and the constants of these names in chainbot/ai/search.py
     ("puyo", "puyo"): {**PUYO, **RULES, "grow_ratio": plus(.06), "crowd": plus(3.0)},
     # VS_TETRIS_* and TETRIS_* in chainbot/ai/search.py
     ("puyo", "tetris"): {**PUYO, "8": plus(25.0, 0), "9": plus(10.0), "TETRIS_ANSWER_PER_PIECE": times(.25),
@@ -75,7 +76,7 @@ def in_use(player, opponent):
         p = PRESETS["strong"]
         return dict(zip(WEIGHT_NAMES, (float(v) for v in weight_vector(p.weights, p.style, p.tuned, opponent == "puyo"))))
     from chainbot.ai import search as S
-    p, w = S.PRESETS["strong"], S.PRESETS["strong"].weights()
+    p, w = S.PRESETS["strong"], {**dict(enumerate(S.PRESETS["strong"].weights())), **S.VS_PUYO_TUNED}
     if opponent == "tetris":
         p = replace(p, **S.VS_TETRIS_PRESET)
         w = {**S.VS_TETRIS_WEIGHTS, **S.VS_TETRIS_TUNED}
@@ -100,13 +101,11 @@ class PuyoPlayer:
         numbers = {int(n): v for n, v in settings.items() if n.isdigit()}
         self.values = {n: v for n, v in settings.items() if n.isupper()}
         rules = {n: round(v) if isinstance(getattr(p, n), int) else v for n, v in settings.items() if hasattr(p, n)}
-        w = None
         if opponent == "tetris":
             self.values.update(VS_TETRIS_WEIGHTS=numbers, VS_TETRIS_TUNED={}, VS_TETRIS_PRESET={**S.VS_TETRIS_PRESET, **rules})
         else:
-            p, w = replace(p, **rules), p.weights()
-            w[list(numbers)] = list(numbers.values())
-        self.ai = S.SearchAI(p, seed=seed, weights=w)
+            self.values["VS_PUYO_TUNED"], p = numbers, replace(p, **rules)
+        self.ai = S.SearchAI(p, seed=seed)
 
     def decide(self, obs):
         from chainbot.ai import search as S

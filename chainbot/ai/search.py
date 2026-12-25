@@ -86,6 +86,12 @@ VS_TETRIS_WEIGHTS = {4: 4.5, 5: 1930.0, 6: 64.0, 7: 32.0, 8: 12.0, 9: 45.0}
 VS_TETRIS_TUNED = {1: 0.98, 2: 240.0, 3: 99.0, 13: 17.2, 14: 0.38, 16: 1.1, 17: 1130.0, 18: 1.21, 24: 52.0, 29: 215.0,
                    30: 160.0, 31: 33.0, 34: 25.8, 35: 640.0, 36: -8.6}
 VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=0, crowd=45, grow_ratio=1.15)
+# Against a Puyo player the levels with tuned weights judge by these instead of search_core.TUNED, which was found in solo
+# games. Tuned on 40,300 games of Strong against itself with a small search. On new games against itself without them Hard
+# won 54.2 +-1.1% (2,048) and Chain builder 54.6 +-1.6% (1,024, small search); no clear difference for Strong (51.3 +-1.8%
+# of 768), Opener master and Aggressive. Alone they build chains 6% smaller, so solo play keeps the others
+VS_PUYO_TUNED = {1: 1.06, 2: 264.0, 3: 83.0, 4: 3.4, 5: 74.0, 6: 27.2, 7: 197.0, 8: 272.0, 9: 25.2, 13: 20.4, 14: 0.205,
+                 17: 807.0, 18: 1.37, 24: 55.5, 29: 125.0, 30: 313.0, 31: 33.6, 34: 30.7, 35: 699.0, 36: -8.7}
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -138,7 +144,7 @@ class Preset:
     nn_bot: str = ""              # optional trained Puyo NN bot ID (BotStore) for hybrid leaf/value guidance
     nn_weight: float = 0.0        # eval points per unit of NN value guidance added to building moves (0 = off)
     cheat: bool = False           # desktop only: peek further ahead in the real queue (o.cheat_pairs)
-    tuned: bool = False           # judge positions by the weights found by simulation (search_core.TUNED)
+    tuned: bool = False           # judge positions by tuned weights (search_core.TUNED, VS_PUYO_TUNED, VS_TETRIS_TUNED)
     dither: tuple = ()            # settings raised on a share of the moves: (name, value, share) (levels.py)
 
     def to_dict(self):
@@ -374,11 +380,9 @@ class SearchSession(Session):
         self.vs_tetris = getattr(obs, "opp_kind", None) == "tetris"
         if self.p.tetris_defence and self.vs_tetris:
             self.p = replace(self.p, **VS_TETRIS_PRESET)
-            base = self.p.weights()
-            self.wts = self.wts.copy()
-            for i, v in {**VS_TETRIS_WEIGHTS, **(VS_TETRIS_TUNED if self.p.tuned else {})}.items():
-                if self.wts[i] == base[i]:
-                    self.wts[i] = v
+            self._judge_by({**VS_TETRIS_WEIGHTS, **(VS_TETRIS_TUNED if self.p.tuned else {})})
+        elif self.p.tuned and not (self.vs_tetris or obs.solo or obs.score_battle):
+            self._judge_by(VS_PUYO_TUNED)
         self.max_futures = self.p.futures * (4 if deep else 1) if self.p.depth > self.p.lookahead else 0
         if deep and self.p.futures == 0:
             self.max_futures = 0
@@ -409,6 +413,11 @@ class SearchSession(Session):
         self.board = np.ascontiguousarray(obs.board, dtype=np.int8)
 
     # ------------------------------------------------------------------ work
+    def _judge_by(self, weights):
+        """These evaluation weights, except where a personality has its own."""
+        base = self.p.weights()
+        self.wts = np.array([weights.get(i, w) if w == base[i] else w for i, w in enumerate(self.wts)])
+
     def step(self):
         if self.stage == 0:
             self._root()
