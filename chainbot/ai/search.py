@@ -68,15 +68,18 @@ NUISANCE_PER_LINE = 4
 # combo ends: the chances that it falls after the 2nd, 3rd or 4th placement (measured against Strong: 1st 7%, 2nd 47%,
 # 3rd 21%, later 25%). Letting it all fall at once won 42% of 1,536 games against Tetris, this 55%
 STORED_FALLS = (0.55, 0.25, 0.20)
+# They dig and cancel while a chain falls on them. Below this share of the chain that building on promises, a kill needs
+# this much garbage to spare. From 10,000 games in which a coin decided between firing and building on; with "big enough"
+# (4,500 points) no longer a reason to fire, it won 66.8% of 2,048 games against Tetris in place of 57.6%
+TETRIS_GROWN, TETRIS_SPARE = 0.35, 30
 # Defence against a falling-block (Tetris) player, who is faster and sends many small attacks: build
 # vertically (towers up the sides, edges higher than the centre, tall columns tolerated), keep the spawn
 # column well clear, dig out garbage (w6), allow fast powered 4-6 chains (w24=0), absorb small 1-2 row
-# pokes when low, and fire big 5-6 chains promptly before incoming garbage buries the trigger.
+# pokes when low, and fire what buries them, what cannot grow much more, or what a crowded field needs gone.
 # Applied when the opponent plays Tetris and the preset's tetris_defence is on; a weight a personality
 # has changed itself is kept.
 VS_TETRIS_WEIGHTS = {4: 4.0, 5: 3000.0, 6: 60.0, 7: 40.0, 8: 0.0, 9: 30.0}
-VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=4500, crowd=50, grow_ratio=1.20,
-                        followup=True)
+VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=0, crowd=50, grow_ratio=1.20)
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -362,7 +365,8 @@ class SearchSession(Session):
         self.o = obs
         self.rng = ai.rng
         self.wts = ai.weights
-        if self.p.tetris_defence and getattr(obs, "opp_kind", None) == "tetris":
+        self.vs_tetris = getattr(obs, "opp_kind", None) == "tetris"
+        if self.p.tetris_defence and self.vs_tetris:
             self.p = replace(self.p, **VS_TETRIS_PRESET)
             base = self.p.weights()
             self.wts = self.wts.copy()
@@ -454,7 +458,7 @@ class SearchSession(Session):
         self.gdrop = None
         self.stored = 0
         if p.garbage_sim and not o.solo and not o.score_battle and o.incoming_final > 0:
-            if self.waits_for_stored and getattr(o, "opp_kind", "puyo") == "tetris":
+            if self.waits_for_stored and self.vs_tetris:
                 self.stored = int(o.incoming_final - o.pending)
                 self.gdrop = sc.garbage_schedule(o.pending, o.incoming_final, 1, 1, MAX_DROP)
             else:
@@ -492,7 +496,7 @@ class SearchSession(Session):
         self.opp_need = 999
         self.opp_counter = 0
         self.opp_pot = (0, 0)
-        if not o.solo and not o.score_battle and (p.kill or p.harass > 0) and getattr(o, "opp_kind", "puyo") == "tetris":
+        if not o.solo and not o.score_battle and (p.kill or p.harass > 0) and self.vs_tetris:
             # no Puyo field to read: the nuisance that tops them out comes from the room left in their
             # field; what they can answer quickly is what a few pieces of line clears cancel
             self.opp_need = max(6, int(getattr(o, "opp_room", 0)))
@@ -525,7 +529,7 @@ class SearchSession(Session):
         if turns in self._resp:
             return self._resp[turns]
         o = self.o
-        if getattr(o, "opp_kind", "puyo") == "tetris":
+        if self.vs_tetris:
             # a falling-block player keeps clearing while the chain resolves; its attack cancels ours
             pieces = turns * pace(o)[1] / TETRIS_PIECE_FRAMES
             best = int(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * max(1, o.target_points)
@@ -746,7 +750,8 @@ class SearchSession(Session):
                             source=self.ai.name, candidates=self._cands(bval, build))
 
         versus = not o.solo and not o.score_battle
-        inc = o.incoming_final if versus else 0
+        # garbage our chain has to cancel first. What a Tetris player has stored cannot be cancelled before it is sent
+        inc = 0 if not versus else int(o.pending) if self.vs_tetris else o.incoming_final
         fever = bool(getattr(o, "fever", False))      # garbage waits while placements keep popping
         waiting = False
 
@@ -780,25 +785,23 @@ class SearchSession(Session):
                 return fire(best_now, "kill", "this chain wins the score battle")
 
         # -- incoming garbage: counter or survive
-        # against Tetris, unreleased gauge cannot be offset by popping before it is sent (pending_ready)
-        c_inc = int(o.pending_ready) if getattr(o, "opp_kind", "puyo") == "tetris" else inc
-        if versus and c_inc > 0 and p.counter:
-            rows = min(5, -(-c_inc // 6))
-            lethal = int(self.hs[2]) + rows >= 12 or c_inc >= 30
-            heavy = c_inc >= 12
+        if inc > 0 and p.counter:
+            rows = min(5, -(-inc // 6))
+            lethal = int(self.hs[2]) + rows >= 12 or inc >= 30
+            heavy = inc >= 12
             turns = max(1, self.deadline)
             # absorbing: a small attack on a low field is cheaper to take than to answer with chain
             absorb = not lethal and rows <= p.absorb_rows and int(self.hs[2]) + rows <= 9
-            if (lethal or heavy or c_inc >= 6) and not absorb:
+            if (lethal or heavy or inc >= 6) and not absorb:
                 opts = list(now) + [t for t in later if t[3] < turns] + [t for t in urgent_later if t[3] < turns]
-                full = [t for t in opts if t[1] // tp >= c_inc]
+                full = [t for t in opts if t[1] // tp >= inc]
                 if full:
                     small = min(full, key=lambda t: (t[1], t[3]))
                     big = max(full, key=lambda t: (t[1], -t[3]))
                     keeps = small[3] == 0 and self.r_pot[small[0], 0] >= 0.6 * max(1, self.cur_pot[0])
                     if keeps and small[1] < 0.5 * big[1] and not lethal:
-                        return fire(small, "counter", f"small chain cancels {c_inc} incoming and keeps the main chain")
-                    return fire(big, "counter", f"offsets {c_inc} incoming, sends {max(0, big[1] // tp - c_inc)} back")
+                        return fire(small, "counter", f"small chain cancels {inc} incoming and keeps the main chain")
+                    return fire(big, "counter", f"offsets {inc} incoming, sends {max(0, big[1] // tp - inc)} back")
                 if turns > self.la:
                     waiting = True      # their chain is still running: keep extending ours first
                     if self.n_fut > 0 and build and (lethal or heavy) and self.wts[23] > 0.0:
@@ -820,7 +823,7 @@ class SearchSession(Session):
                         if (big is not None and big[1] // tp > 0 and turns <= p.depth
                                 and big[1] >= WAIT_GAIN * best_wait):
                             return fire(big, "survive" if lethal else "counter",
-                                        f"cannot cancel all {c_inc} incoming; waiting is expected to bring only "
+                                        f"cannot cancel all {inc} incoming; waiting is expected to bring only "
                                         f"{int(best_wait):,} pts before it lands")
                         for m in build:
                             bval[m] = exp_later[m] + 0.02 * bval[m]
@@ -829,14 +832,14 @@ class SearchSession(Session):
                     # Tsu rules: what the chain does not cancel falls right after it, so it has to
                     # take off enough to matter
                     big = max(opts, key=lambda t: (t[1], -t[3]))
-                    if big[1] // tp > 0 and (lethal or big[1] // tp * 2 >= c_inc):
+                    if big[1] // tp > 0 and (lethal or big[1] // tp * 2 >= inc):
                         return fire(big, "survive" if lethal else "counter",
-                                    f"cannot cancel all {c_inc} incoming; reduces it by {big[1] // tp}")
+                                    f"cannot cancel all {inc} incoming; reduces it by {big[1] // tp}")
                     if fever and o.pending_ready > 0 and now and int(self.hs[2]) + rows >= 12:
                         # Fever rules: a placement that pops holds the garbage back for another move;
                         # pop whatever spends least of the chain being built
                         stall = max(now, key=lambda t: (self.r_pot[t[0], 0], -t[1]))
-                        return fire(stall, "survive", f"{c_inc} incoming would bury us; popping holds it back "
+                        return fire(stall, "survive", f"{inc} incoming would bury us; popping holds it back "
                                                       "for another move (Fever rules)")
                 if lethal and not opts and not waiting:
                     # nothing pops: keep the spawn column as low as possible
@@ -846,18 +849,19 @@ class SearchSession(Session):
                         return (int(hs[2]), -float(self.r_eval[m]))
                     m = min(safe, key=danger)
                     return Decision(move=m, intent="survive", plan=[m], work=work, source=self.ai.name,
-                                    note=f"{c_inc} incoming and no chain available; keeping the spawn column low")
+                                    note=f"{inc} incoming and no chain available; keeping the spawn column low")
 
         # -- judging for itself: fire the best chain when it is grown enough for what the opponent can answer
-        pend = int(o.opp_pending) if (versus and p.followup) else 0
+        # (what waits for a Tetris player is off the room in their field, opp_need, already)
+        pend = int(o.opp_pending) if (versus and p.followup and not self.vs_tetris) else 0
         tight = int(self.hs[2]) >= 10                  # the spawn cell is a pair away from being filled
         verify = versus and p.verify and self.wts[21] > 0.0 and self.opp_need < 999
-        judge = verify and not p.fire_score and best_build is not None
+        promise = max(exp_pot, best_later[1] if best_later else 0)
+        judge = verify and not p.fire_score and best_build is not None and not self.vs_tetris
         if judge and best_now is not None and (not waiting or int(self.hs[2]) >= 11):
             score, chain = best_now[1:3]
             net, turns = score - inc * tp, resolve_turns(o, chain)
             answer = self._opp_response(turns)
-            promise = max(exp_pot, best_later[1] if best_later else 0)
             if (p.kill and net >= tp and net // tp + pend - answer // tp >= self.opp_need
                     and (tight or score >= KILL_GROWN * exp_pot or net >= KILL_AHEAD * answer)):
                 return fire(best_now, "kill", f"{net // tp} garbage{f' on top of the {pend} already coming' if pend else ''}; "
@@ -880,7 +884,8 @@ class SearchSession(Session):
                     # still buries them after the best chain they can put together in that time
                     turns = resolve_turns(o, opt[2])
                     resp = self._opp_response(turns) // tp
-                    if net + pend - resp >= self.opp_need:
+                    spare = TETRIS_SPARE if self.vs_tetris and opt[1] < TETRIS_GROWN * promise else 0
+                    if net + pend - resp >= self.opp_need + spare:
                         return fire(opt, "kill", f"{net} garbage{tail}; in the {turns} moves it takes to resolve, "
                                                  f"their best answer is about {resp}")
                     break

@@ -344,3 +344,36 @@ def test_an_attack_a_tetris_player_has_stored_falls_later_than_a_sent_one():
     assert falls(12, 12) == (1, {1})
     assert falls(0, 12) == (2, {2, 3, 4})
     assert falls(6, 12) == (1, {1})
+
+
+def test_firing_against_a_tetris_player():
+    """What decides: garbage on its way (not what they have stored), the room in their field, how grown the chain is."""
+    from dataclasses import replace
+    m = Match(kinds=["puyo", "tetris"], seed=3)
+    m.advance()
+    o = m.observe(0)
+    # a chain ready to fire: red on the left, waiting for the pair in hand
+    b = core.new_board()
+    b[0, :3] = 1
+    b[1, :3] = 2
+    b[1, 3] = 1
+    b[2, 0] = 2
+    o.board, o.pairs = b, [(1, 1), (3, 4), (3, 4)]
+    ai = SearchAI(replace(PRESETS["strong"], width=16, futures=0), seed=1)
+
+    def decide(sent=0, stored=0, room=80, score=None):
+        o.pending, o.incoming_final, o.opp_room = sent, sent + stored, room
+        s = ai.start(o)
+        s.step()
+        if score is not None:            # the same fields with a chain of this size in hand, and 30,000 points promised
+            k = int(np.argmax(s.r_chain))
+            s.r_chain[k], s.r_score[k] = 5, score
+            s.vis.pot[:, 2] = 30000
+        return s._decide()
+
+    assert decide().intent == "build"
+    assert decide(stored=30).intent != "counter"            # nothing to cancel yet
+    assert decide(sent=30, score=2800).intent == "counter"
+    # room for 36, and they cancel about 29 while the chain resolves
+    assert decide(room=36, score=70 * 72).intent == "build"         # would bury them, but only just, and is still growing
+    assert decide(room=36, score=70 * 110).intent == "kill"
