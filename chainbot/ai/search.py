@@ -64,6 +64,10 @@ WAIT_GAIN = 1.0         # under attack, keep building only if the expected later
 TETRIS_PIECE_FRAMES = 32
 TETRIS_ATTACK_PER_PIECE = 0.55
 NUISANCE_PER_LINE = 4
+# An attack a Tetris player has sent falls after our next placement; one still stored on their side goes out when their
+# combo ends: the chances that it falls after the 2nd, 3rd or 4th placement (measured against Strong: 1st 7%, 2nd 47%,
+# 3rd 21%, later 25%). Letting it all fall at once won 42% of 1,536 games against Tetris, this 55%
+STORED_FALLS = (0.55, 0.25, 0.20)
 # Defence against a falling-block (Tetris) player, who is faster and sends many small attacks: build
 # vertically (towers up the sides, edges higher than the centre, tall columns tolerated), keep the spawn
 # column well clear, dig out garbage (w6), allow fast powered 4-6 chains (w24=0), absorb small 1-2 row
@@ -276,11 +280,9 @@ class _Frontier:
         self.path = np.full((width, sc.MAX_DEPTH), -1, dtype=np.int8)
         self.beam = _Beam() if beam is None else beam
         self.n = 0
-        self.depth = 0
         self.width = width
 
     def build(self, board, pairs, depth, wts, colors, gdrop=None, gperm=None):
-        self.depth = depth
         _, self.n = sc.beam_prefix(board, pairs, depth, self.width, wts, colors,
                                    self.beam.val, self.beam.pot, self.beam.path, self.beam.fire,
                                    self.beam.fchain, self.beam.fdepth, self.beam.fpath,
@@ -352,6 +354,8 @@ def _fut_pool() -> ThreadPoolExecutor:
 
 
 class SearchSession(Session):
+    waits_for_stored = True        # an attack stored on a Tetris player's side falls later than one that was sent
+
     def __init__(self, ai, obs, deep=False):
         self.ai = ai
         self.p = levels.this_move(ai.preset, ai.rng)
@@ -374,7 +378,6 @@ class SearchSession(Session):
         self._opp_after = None
         self._front = None
         self._front_ok = False
-        self._fut_bm = _Beam()
         t = getattr(ai, "threads", None)
         self._workers = _default_threads() if t is None else max(1, int(t))
         self.n_fut = 0
@@ -405,11 +408,7 @@ class SearchSession(Session):
         if self.n_fut >= self.max_futures:
             return False
         rem = self.max_futures - self.n_fut
-        batch = min(rem, self._workers)
-        if batch > 1:
-            self._futures_batch(batch)
-        else:
-            self._future()
+        self._futures(min(rem, self._workers))
         self._best = self._decide()
         return self.n_fut < self.max_futures
 
@@ -453,21 +452,28 @@ class SearchSession(Session):
         # so we never overestimate how many moves remain before incoming garbage lands
         def_move = max(1, int(round(pace(o)[1] * 1.25)))
         self.gdrop = None
+        self.stored = 0
         if p.garbage_sim and not o.solo and not o.score_battle and o.incoming_final > 0:
-            self.gdrop = sc.garbage_schedule(o.pending_ready, o.incoming_final, o.opp_eta, def_move,
-                                             MAX_DROP)
-        # garbage on its way: the moves left before it lands bound how far ahead it is worth looking
+            if self.waits_for_stored and getattr(o, "opp_kind", "puyo") == "tetris":
+                self.stored = int(o.incoming_final - o.pending)
+                self.gdrop = sc.garbage_schedule(o.pending, o.incoming_final, 1, 1, MAX_DROP)
+            else:
+                self.gdrop = sc.garbage_schedule(o.pending_ready, o.incoming_final, o.opp_eta, def_move, MAX_DROP)
+        # garbage on its way: the moves left before it lands (0 = none)
         if not o.solo and not o.score_battle and o.incoming_final > 0 and p.counter:
             self.deadline = 1 if o.pending_ready > 0 else 1 + o.opp_eta // def_move
+        # The sampled futures end when that garbage lands if it lands after the visible pairs, because they then tell
+        # what can be fired in time (_decide). Garbage landing sooner just falls on the searched boards: a Tetris player
+        # has some on its way half of the time, and looking only 3 moves ahead then lost 4 games more in 100
+        self.depth = min(p.depth, sc.MAX_DEPTH)
+        if self.deadline > self.la:
+            self.depth = min(self.depth, self.deadline)
         # visible pairs, exactly (and reuse the depth-vis frontier across sampled futures whenever
-        # no random partial-row garbage lands during the visible plies)
+        # no garbage lands at random, in place or time, during the visible plies)
         self.vis = _Beam()
         vis_w = max(p.width, 24 if self.la > 1 else 1)
-        fdepth = min(p.depth, sc.MAX_DEPTH)
-        if self.deadline:
-            fdepth = max(min(fdepth, self.deadline), min(3, fdepth))
-        fvis = min(self.la, fdepth)
-        self._front_ok = (self.max_futures > 0 and fvis > 0 and fdepth > fvis
+        fvis = min(self.la, self.depth)
+        self._front_ok = (self.max_futures > 0 and fvis > 0 and self.depth > fvis and self.stored <= 0
                           and (self.gdrop is None or all(int(self.gdrop[d]) % W == 0 for d in range(fvis))))
         if self._front_ok and fvis == self.la and p.width == vis_w:
             self._front = _Frontier(p.width, beam=self.vis)
@@ -582,8 +588,8 @@ class SearchSession(Session):
             self.x_outs[m] = float(wgt[s >= max(1.0, 0.7 * best)].sum()) if best > 0 else 0.0
         self.x_ok = True
 
-    def _sample_future(self, idx, depth, vis):
-        o = self.o
+    def _sample_future(self, idx, vis):
+        o, depth = self.o, self.depth
         seq = np.zeros((depth, 2), dtype=np.int8)
         for i in range(vis):
             seq[i] = self.pairs[i]
@@ -594,8 +600,12 @@ class SearchSession(Session):
                 self.strata = self.rng.permutation(o.colors * o.colors)
             k = int(self.strata[idx % len(self.strata)])
             seq[vis] = (k // o.colors + 1, k % o.colors + 1)
-        gperm = None if self.gdrop is None else self.rng.permutation(W).astype(np.int8)
-        return seq, gperm
+        gdrop = self.gdrop
+        if self.stored > 0:
+            later = 1 + int(np.searchsorted(np.cumsum(STORED_FALLS[:-1]), self.rng.random(), side="right"))
+            gdrop = sc.garbage_schedule(o.pending, o.incoming_final, later, 1, MAX_DROP)
+        gperm = None if gdrop is None else self.rng.permutation(W).astype(np.int8)
+        return seq, gdrop, gperm
 
     def _record_future(self, bm):
         # A future is worth what its best line leaves standing, or the chain it manages to fire on
@@ -626,46 +636,25 @@ class SearchSession(Session):
         lg = np.where(pts > cap, cap * (1.0 + np.log(np.maximum(pts, 1.0) / cap)), pts) + self.wts[2] * links
         return (1.0 - a) * pts + a * lg
 
-    def _future(self):
-        p, o = self.p, self.o
-        depth = min(p.depth, sc.MAX_DEPTH)
-        if self.deadline:
-            depth = max(min(depth, self.deadline), min(3, depth))
-        vis = min(self.la, depth)                 # pairs this AI knows for certain
-        seq, gperm = self._sample_future(self.n_fut, depth, vis)
-        bm = self._fut_bm
-        if self._front_ok and depth > vis:
-            if self._front is None or self._front.depth != vis:
-                self._front = _Frontier(p.width)
-                self._front.build(self.board, seq[:vis], vis, self.wts, o.colors, self.gdrop)
-            bm.resume(self._front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
-        else:
-            bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
-        self._record_future(bm)
+    def _futures(self, count):
+        """Search `count` more sampled futures, at once on several threads if there are more than one."""
+        width, colors = self.p.width, self.o.colors
+        vis = min(self.la, self.depth)            # pairs this AI knows for certain
+        samples = [self._sample_future(self.n_fut + i, vis) for i in range(count)]
+        if self._front_ok and self._front is None:
+            self._front = _Frontier(width)
+            self._front.build(self.board, samples[0][0][:vis], vis, self.wts, colors, self.gdrop)
 
-    def _futures_batch(self, count):
-        p, o = self.p, self.o
-        depth = min(p.depth, sc.MAX_DEPTH)
-        if self.deadline:
-            depth = max(min(depth, self.deadline), min(3, depth))
-        vis = min(self.la, depth)
-        samples = [self._sample_future(self.n_fut + i, depth, vis) for i in range(count)]
-        use_front = self._front_ok and depth > vis
-        if use_front and (self._front is None or self._front.depth != vis):
-            self._front = _Frontier(p.width)
-            self._front.build(self.board, samples[0][0][:vis], vis, self.wts, o.colors, self.gdrop)
-        front = self._front
-
-        def _run_one(item):
-            seq, gperm = item
+        def search(sample):
+            seq, gdrop, gperm = sample
             bm = _Beam()
-            if use_front:
-                bm.resume(front, seq, vis, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+            if self._front_ok:
+                bm.resume(self._front, seq, vis, self.depth, width, self.wts, colors, gdrop, gperm)
             else:
-                bm.run(self.board, seq, depth, p.width, self.wts, o.colors, self.gdrop, gperm)
+                bm.run(self.board, seq, self.depth, width, self.wts, colors, gdrop, gperm)
             return bm
 
-        for bm in _fut_pool().map(_run_one, samples):
+        for bm in map(search, samples) if count == 1 else _fut_pool().map(search, samples):
             self._record_future(bm)
 
     # ------------------------------------------------------------------ decision

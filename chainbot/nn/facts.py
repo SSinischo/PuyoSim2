@@ -66,6 +66,8 @@ def _g(score, tp):
 
 
 class _FactSession(SearchSession):
+    waits_for_stored = False     # the facts the bots learned on let it fall at once
+
     def _decide(self):           # facts only: the decision layer is not used
         return None
 
@@ -108,7 +110,7 @@ class FactSearch:
             return s.n_fut < s.max_futures
         if s.n_fut >= s.max_futures:
             return False
-        s._future()
+        s._futures(1)
         return s.n_fut < s.max_futures
 
     def run(self):

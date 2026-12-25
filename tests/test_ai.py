@@ -308,5 +308,39 @@ def test_parallel_futures_match_sequential():
     assert d1.move == d4.move and d1.intent == d4.intent and abs(d1.value - d4.value) < 1e-9
 
 
+def test_garbage_about_to_land_does_not_shorten_the_look_ahead():
+    from dataclasses import replace
+    m = Match(seed=3)
+    m.advance()
+    o = m.observe(0)
+    p = replace(PRESETS["strong"], width=8, futures=1)
+
+    def looked(incoming, eta):
+        o.incoming_final, o.opp_eta = incoming, eta
+        s = SearchAI(p, seed=1).start(o)
+        s.step()
+        return s.deadline, s.depth
+
+    assert looked(0, 0) == (0, p.depth)
+    assert looked(6, 0) == (1, p.depth)        # it falls on the searched boards after the next pair
+    assert looked(40, 400) == (7, 7)           # what can be fired before it lands decides whether waiting pays
 
 
+def test_an_attack_a_tetris_player_has_stored_falls_later_than_a_sent_one():
+    from dataclasses import replace
+    m = Match(kinds=["puyo", "tetris"], seed=3)
+    m.advance()
+    o = m.observe(0)
+    p = replace(PRESETS["strong"], width=8, futures=1)
+
+    def falls(pending, incoming):
+        """The placement after which garbage first falls: in the search of the visible pairs, in the futures."""
+        o.pending, o.incoming_final = pending, incoming
+        s = SearchAI(p, seed=1).start(o)
+        s.step()
+        first = lambda drops: int(np.flatnonzero(drops)[0]) + 1
+        return first(s.gdrop), {first(s._sample_future(i, 2)[1]) for i in range(60)}
+
+    assert falls(12, 12) == (1, {1})
+    assert falls(0, 12) == (2, {2, 3, 4})
+    assert falls(6, 12) == (1, {1})
