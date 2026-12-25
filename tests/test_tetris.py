@@ -474,6 +474,7 @@ def test_tuned_weights_and_who_plays_by_them():
     # against a Puyo player it judges by the weights tuned against one
     m = Match(kinds=["tetris", "puyo"], seed=1)
     assert ai.start(m.observe(m.advance())).w is ai.w_puyo
+    assert ai.w_puyo[k("clear1")] == ts.VS_PUYO["clear1"] != ai.w[k("clear1")]
     m = Match(kinds=["tetris", "tetris"], seed=1)
     assert ai.start(m.observe(m.advance())).w is ai.w
 

@@ -75,9 +75,20 @@ TUNED = dict(
     softdrop_base=-33.8, tst_shape=-10.5, combo_keep=47.5, input=-1, centre=-60.4, centre_top=-222, rise=-58.9
 )
 
-# ... and these against a Puyo player: the default ones, because there the tuned set won no more (45.5% against 46.7% of
-# 1,536 games each)
-VS_PUYO = {}
+# ... and these against a Puyo player, tuned the same way on 31,400 games against Puyo Strong. On the same pieces Tetris
+# Strong then won 58.2% in place of 48.8% (512 games each) and 36.5% in place of 30.8% with the small search (2,048 each);
+# Hard gained 5.9 points and the styles 3.2 on average (-1.4 to 7.8; 512 each). Single lines cost far more here. TUNED
+# itself won no more against Puyo than the default weights
+VS_PUYO = dict(
+    height=-66.8, top_half=-104, top_quarter=-438, bumpiness=-20.1, bumpiness_sq=-7.1, row_transitions=-5.5,
+    cavity=-192, cavity_sq=-3.1, overhang=-43.4, overhang_sq=-0.9, covered=-18.1, covered_sq=-0.6,
+    well_depth=56.5, back_to_back=48.3, tslot1=165, tslot2=285, tslot3=374, jeopardy=-15.8, clear1=-251,
+    clear2=-81.8, clear3=-55.9, clear4=379, tspin1=66.6, tspin2=384, tspin3=709, mini1=-123, mini2=-32.9,
+    perfect_clear=1148, b2b_clear=162, combo_garbage=110, wasted_t=-156, attack=2.9, garbage_cancel=39.5,
+    well_col0=23.7, well_col1=25.7, well_col2=10.3, well_col3=54.2, well_col4=47.9, well_col5=9.9,
+    well_col6=63.2, well_col7=0.3, well_col8=-7.3, well_col9=27.7, softdrop_base=-29.3, tst_shape=0.2,
+    combo_keep=39.8, input=-1.5, centre=-59.3, centre_top=-215, rise=-60.9
+)
 
 # playing styles: overrides of the default weights
 STYLES = {
