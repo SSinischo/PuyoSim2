@@ -63,6 +63,7 @@ WAIT_GAIN = 1.0         # under attack, keep building only if the expected later
 # lines per piece, NUISANCE_PER_LINE nuisance each (Puyo Puyo Tetris 2)
 TETRIS_PIECE_FRAMES = 32
 TETRIS_ATTACK_PER_PIECE = 0.55
+TETRIS_ANSWER_PER_PIECE = 0.67      # ... and this many while a chain of ours falls on them (tuned, see below)
 NUISANCE_PER_LINE = 4
 # An attack a Tetris player has sent falls after our next placement; one still stored on their side goes out when their
 # combo ends: the chances that it falls after the 2nd, 3rd or 4th placement (measured against Strong: 1st 7%, 2nd 47%,
@@ -71,15 +72,19 @@ STORED_FALLS = (0.55, 0.25, 0.20)
 # They dig and cancel while a chain falls on them. Below this share of the chain that building on promises, a kill needs
 # this much garbage to spare. From 10,000 games in which a coin decided between firing and building on; with "big enough"
 # (4,500 points) no longer a reason to fire, it won 66.8% of 2,048 games against Tetris in place of 57.6%
-TETRIS_GROWN, TETRIS_SPARE = 0.35, 30
-# Defence against a falling-block (Tetris) player, who is faster and sends many small attacks: build
-# vertically (towers up the sides, edges higher than the centre, tall columns tolerated), keep the spawn
-# column well clear, dig out garbage (w6), allow fast powered 4-6 chains (w24=0), absorb small 1-2 row
-# pokes when low, and fire what buries them, what cannot grow much more, or what a crowded field needs gone.
-# Applied when the opponent plays Tetris and the preset's tetris_defence is on; a weight a personality
-# has changed itself is kept.
-VS_TETRIS_WEIGHTS = {4: 4.0, 5: 3000.0, 6: 60.0, 7: 40.0, 8: 0.0, 9: 30.0}
-VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=0, crowd=50, grow_ratio=1.20)
+TETRIS_GROWN, TETRIS_SPARE = 0.40, 30
+# How a Puyo AI builds and fires against a falling-block (Tetris) player, who is faster and sends many small attacks:
+# towers up the sides with the edges higher than the centre, tall columns tolerated, the spawn column kept well clear
+# (w4-w9), and it fires what buries them, what cannot grow much more, or what a crowded field needs gone.
+# Applied when the opponent plays Tetris and the preset's tetris_defence is on; a weight a personality has changed
+# itself is kept. All of these numbers were tuned at once on 22,400 pairs of games against Tetris Strong
+# (tools/tune_vs_tetris.py) and then won 70.5% of 2,048 other games in place of 63.6%.
+VS_TETRIS_WEIGHTS = {4: 4.5, 5: 1930.0, 6: 64.0, 7: 32.0, 8: 12.0, 9: 45.0}
+# ... and by the levels that use the tuned weights (Hard and up). With them Normal would score 82% against Tetris
+# Normal, far from its place between Easy and Hard
+VS_TETRIS_TUNED = {1: 0.98, 2: 240.0, 3: 99.0, 13: 17.2, 14: 0.38, 16: 1.1, 17: 1130.0, 18: 1.21, 24: 52.0, 29: 215.0,
+                   30: 160.0, 31: 33.0, 34: 25.8, 35: 640.0, 36: -8.6}
+VS_TETRIS_PRESET = dict(garbage_sim=True, absorb_rows=2, fire_score=0, crowd=45, grow_ratio=1.15)
 MAX_DROP = Rules().max_garbage_drop
 
 
@@ -370,7 +375,7 @@ class SearchSession(Session):
             self.p = replace(self.p, **VS_TETRIS_PRESET)
             base = self.p.weights()
             self.wts = self.wts.copy()
-            for i, v in VS_TETRIS_WEIGHTS.items():
+            for i, v in {**VS_TETRIS_WEIGHTS, **(VS_TETRIS_TUNED if self.p.tuned else {})}.items():
                 if self.wts[i] == base[i]:
                     self.wts[i] = v
         self.max_futures = self.p.futures * (4 if deep else 1) if self.p.depth > self.p.lookahead else 0
@@ -532,7 +537,7 @@ class SearchSession(Session):
         if self.vs_tetris:
             # a falling-block player keeps clearing while the chain resolves; its attack cancels ours
             pieces = turns * pace(o)[1] / TETRIS_PIECE_FRAMES
-            best = int(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * max(1, o.target_points)
+            best = int(pieces * TETRIS_ANSWER_PER_PIECE * NUISANCE_PER_LINE) * max(1, o.target_points)
             self._resp[turns] = best
             return best
         ob = self._opp_field()
