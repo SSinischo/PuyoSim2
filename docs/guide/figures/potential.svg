@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 396" width="700" height="396" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>A field with an eleven-link chain waiting for one yellow blob</title>
+<rect width="700" height="396" fill="#ffffff"/>
+<rect x="40" y="8" width="168" height="364" fill="#f8f9fb"/>
+<line x1="40" y1="8" x2="40" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="68" y1="8" x2="68" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="96" y1="8" x2="96" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="124" y1="8" x2="124" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="152" y1="8" x2="152" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="180" y1="8" x2="180" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="208" y1="8" x2="208" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="372" x2="208" y2="372" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="344" x2="208" y2="344" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="316" x2="208" y2="316" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="288" x2="208" y2="288" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="260" x2="208" y2="260" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="232" x2="208" y2="232" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="204" x2="208" y2="204" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="176" x2="208" y2="176" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="148" x2="208" y2="148" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="120" x2="208" y2="120" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="92" x2="208" y2="92" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="64" x2="208" y2="64" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="36" x2="208" y2="36" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="40" y1="8" x2="208" y2="8" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M40.0 8.0 L40.0 372.0 L208.0 372.0 L208.0 8.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="54.0" cy="358.0" r="12.32" fill="#f04854"/>
+<circle cx="54.0" cy="330.0" r="12.32" fill="#f5c531"/>
+<circle cx="54.0" cy="302.0" r="12.32" fill="#f04854"/>
+<circle cx="54.0" cy="274.0" r="12.32" fill="#f04854"/>
+<circle cx="54.0" cy="246.0" r="12.32" fill="#3b8df5"/>
+<circle cx="54.0" cy="218.0" r="12.32" fill="#3b8df5"/>
+<circle cx="54.0" cy="190.0" r="12.32" fill="#f04854"/>
+<circle cx="54.0" cy="162.0" r="12.32" fill="#f04854"/>
+<circle cx="54.0" cy="134.0" r="12.32" fill="#f5c531"/>
+<circle cx="54.0" cy="106.0" r="12.32" fill="#f5c531"/>
+<circle cx="54.0" cy="78.0" r="12.32" fill="#3b8df5"/>
+<circle cx="82.0" cy="358.0" r="12.32" fill="#34c769"/>
+<circle cx="82.0" cy="330.0" r="12.32" fill="#f5c531"/>
+<circle cx="82.0" cy="302.0" r="12.32" fill="#3b8df5"/>
+<circle cx="82.0" cy="274.0" r="12.32" fill="#f04854"/>
+<circle cx="82.0" cy="246.0" r="12.32" fill="#f5c531"/>
+<circle cx="82.0" cy="218.0" r="12.32" fill="#f5c531"/>
+<circle cx="82.0" cy="190.0" r="12.32" fill="#34c769"/>
+<circle cx="82.0" cy="162.0" r="12.32" fill="#34c769"/>
+<circle cx="82.0" cy="134.0" r="12.32" fill="#34c769"/>
+<circle cx="82.0" cy="106.0" r="12.32" fill="#f5c531"/>
+<circle cx="82.0" cy="78.0" r="12.32" fill="#3b8df5"/>
+<circle cx="82.0" cy="50.0" r="12.32" fill="#3b8df5"/>
+<circle cx="110.0" cy="358.0" r="12.32" fill="#34c769"/>
+<circle cx="110.0" cy="330.0" r="12.32" fill="#f5c531"/>
+<circle cx="110.0" cy="302.0" r="12.32" fill="#3b8df5"/>
+<circle cx="110.0" cy="274.0" r="12.32" fill="#3b8df5"/>
+<circle cx="110.0" cy="246.0" r="12.32" fill="#34c769"/>
+<circle cx="110.0" cy="218.0" r="12.32" fill="#f5c531"/>
+<circle cx="138.0" cy="358.0" r="12.32" fill="#34c769"/>
+<circle cx="138.0" cy="330.0" r="12.32" fill="#3b8df5"/>
+<circle cx="138.0" cy="302.0" r="12.32" fill="#f04854"/>
+<circle cx="138.0" cy="274.0" r="12.32" fill="#f5c531"/>
+<circle cx="138.0" cy="246.0" r="12.32" fill="#3b8df5"/>
+<circle cx="138.0" cy="218.0" r="12.32" fill="#f04854"/>
+<circle cx="138.0" cy="190.0" r="12.32" fill="#34c769"/>
+<circle cx="138.0" cy="162.0" r="12.32" fill="#f04854"/>
+<circle cx="138.0" cy="134.0" r="12.32" fill="#f04854"/>
+<circle cx="166.0" cy="358.0" r="12.32" fill="#3b8df5"/>
+<circle cx="166.0" cy="330.0" r="12.32" fill="#34c769"/>
+<circle cx="166.0" cy="302.0" r="12.32" fill="#34c769"/>
+<circle cx="166.0" cy="274.0" r="12.32" fill="#3b8df5"/>
+<circle cx="166.0" cy="246.0" r="12.32" fill="#34c769"/>
+<circle cx="166.0" cy="218.0" r="12.32" fill="#f04854"/>
+<circle cx="166.0" cy="190.0" r="12.32" fill="#f5c531"/>
+<circle cx="166.0" cy="162.0" r="12.32" fill="#f04854"/>
+<circle cx="166.0" cy="134.0" r="12.32" fill="#34c769"/>
+<circle cx="166.0" cy="106.0" r="12.32" fill="#f5c531"/>
+<circle cx="194.0" cy="358.0" r="12.32" fill="#3b8df5"/>
+<circle cx="194.0" cy="330.0" r="12.32" fill="#f04854"/>
+<circle cx="194.0" cy="302.0" r="12.32" fill="#34c769"/>
+<circle cx="194.0" cy="274.0" r="12.32" fill="#3b8df5"/>
+<circle cx="194.0" cy="246.0" r="12.32" fill="#3b8df5"/>
+<circle cx="194.0" cy="218.0" r="12.32" fill="#f5c531"/>
+<circle cx="194.0" cy="190.0" r="12.32" fill="#f5c531"/>
+<circle cx="194.0" cy="162.0" r="12.32" fill="#3b8df5"/>
+<circle cx="194.0" cy="134.0" r="12.32" fill="#f04854"/>
+<circle cx="194.0" cy="106.0" r="12.32" fill="#f04854"/>
+<circle cx="194.0" cy="78.0" r="12.32" fill="#f5c531"/>
+<circle cx="194.0" cy="50.0" r="12.32" fill="#f04854"/>
+<circle cx="110.0" cy="190.0" r="11.76" fill="#f5c531" stroke="#f5c531" stroke-width="2" stroke-dasharray="4 3" fill-opacity="0.33"/>
+<text x="82.0" y="250.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">1</text>
+<text x="82.0" y="222.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">1</text>
+<text x="110.0" y="222.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">1</text>
+<text x="82.0" y="194.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="82.0" y="166.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="82.0" y="138.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="110.0" y="250.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="54.0" y="250.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="54.0" y="222.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="82.0" y="82.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="82.0" y="54.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="54.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="54.0" y="278.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="54.0" y="194.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="54.0" y="166.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="82.0" y="278.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="54.0" y="334.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="54.0" y="138.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="54.0" y="110.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="82.0" y="334.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="82.0" y="110.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="110.0" y="334.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">5</text>
+<text x="54.0" y="82.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="82.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="110.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="110.0" y="278.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="138.0" y="334.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="138.0" y="250.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">7</text>
+<text x="166.0" y="278.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">7</text>
+<text x="194.0" y="278.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">7</text>
+<text x="194.0" y="250.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">7</text>
+<text x="138.0" y="166.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="138.0" y="138.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="166.0" y="334.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="166.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="166.0" y="250.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="166.0" y="166.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="194.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="194.0" y="138.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="194.0" y="110.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="138.0" y="278.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">9</text>
+<text x="166.0" y="194.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">9</text>
+<text x="194.0" y="222.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">9</text>
+<text x="194.0" y="194.8" font-size="12.88" fill="#191919" text-anchor="middle" font-weight="700">9</text>
+<text x="138.0" y="306.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">10</text>
+<text x="138.0" y="222.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">10</text>
+<text x="166.0" y="222.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">10</text>
+<text x="194.0" y="334.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">10</text>
+<text x="82.0" y="362.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<text x="110.0" y="362.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<text x="138.0" y="362.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<text x="138.0" y="194.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<text x="166.0" y="138.8" font-size="12.88" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<path d="M262.0 24.0 L110.0 24.0 L110.0 166.0" fill="none" stroke="#191919" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="110.0,173.0 106.2,166.0 113.8,166.0" fill="#191919"/>
+<text x="270" y="29.0" font-size="14" fill="#191919" font-weight="600">One yellow blob in the third column</text>
+<text x="270" y="49.0" font-size="14" fill="#191919">would fire 11 links worth 61,130 points.</text>
+<text x="270" y="92.0" font-size="13" fill="#666666">The number on a blob is the link in which it pops.</text>
+<text x="270" y="108.9" font-size="13" fill="#666666">Link 1 is the yellow group that the new blob completes.</text>
+<text x="270" y="125.8" font-size="13" fill="#666666">Blobs without a number are left over.</text>
+<text x="270" y="166.0" font-size="13" fill="#666666">On the field as it is, nothing pops at all. The program finds</text>
+<text x="270" y="182.9" font-size="13" fill="#666666">the chain by dropping one or two blobs of every colour into</text>
+<text x="270" y="199.8" font-size="13" fill="#666666">every column and letting the rules do the rest.</text>
+</svg>

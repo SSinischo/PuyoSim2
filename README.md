@@ -15,6 +15,9 @@ It also has a falling-block game (Tetris) with the rules and timing of Puyo Puyo
 each other as they do there: each seat plays Puyo or Tetris, against you or any AI of either game. See
 [Tetris (falling blocks)](#tetris-falling-blocks).
 
+How it all works is explained step by step in the [guide](docs/guide/README.md): 26 short lessons on the rules, the
+searches, the neural bots and the personalities, with the experiments behind them and what did not work.
+
 ## Run
 
 ```
@@ -94,7 +97,7 @@ for "learn from my games". The list shows the newest 300 games.
 `chainbot/ai/forms.py` holds the chain forms it knows by name.
 
 - Simulates every placement with the real rules: chains, scoring, garbage, offsetting. The search runs on a
-  bitboard form of the rules kernel (`ai/bits.py`: a field is 12 machine words) that gives the same results
+  bitboard form of the rules kernel (`ai/bits.py`: a field is 6 machine words) that gives the same results
   3-4 times faster; the tests compare the two.
 - Searches the three visible pairs exactly, then beam-searches several randomly sampled futures and
   averages them, so it prefers moves that work across many pair sequences.
@@ -300,7 +303,7 @@ the opponent's remaining room after their best answer.
   2, 3 or 6 sampled futures. Hints use the deepest setting, so they improve while you wait.
 - **Training pipeline** (stages can be combined, repeated or skipped):
   1. *Learn from you* - imitation of your recorded moves; new games are picked up while training.
-  2. *Bootstrap from the search AI* - imitation of 900 games of the teacher against a mix of
+  2. *Bootstrap from the search AI* - imitation of 600 games of the teacher against a mix of
      opponents including harassers (feature set 1: Hard; with facts: the planner, Strong's judgement
      on the fact search itself).
   3. *Self-play* - against itself, earlier versions, harassers and search presets. Values learn from
@@ -704,6 +707,7 @@ benchmarks take any spec: `--a tsearch:strong --b search:strong`, `--solo tsearc
 | `chainbot/lab/` | the labs' games, challenges and high scores |
 | `chainbot/ui/` | PySide6 screens (`tboard.py` draws Tetris fields) |
 | `tests/` | rules, engine, AI, neural and session tests |
+| `docs/guide/` | how it all works, in 26 lessons, with a glossary |
 
 There is one rules implementation per game. The frame-by-frame engine, the headless simulator used for
 self-play and benchmarks, the search AI and the neural bots all call `core.py` (Puyo) or `tetris/core.py`; the tests also compare

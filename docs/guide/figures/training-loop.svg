@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" width="760" height="330" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>The training loop: imitation, self-play, learning, gate</title>
+<rect width="760" height="330" fill="#ffffff"/>
+<text x="20" y="26.0" font-size="13.5" fill="#191919" font-weight="600">1. Imitation (once)</text>
+<rect x="20" y="44" width="166" height="66" rx="8" fill="#fdf1ea" stroke="#eeb692" stroke-width="1.4"/>
+<text x="103.0" y="74.2" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Games of a teacher</text>
+<text x="103.0" y="92.2" font-size="12.5" fill="#666666" text-anchor="middle">and your own replays</text>
+<rect x="254" y="44" width="166" height="66" rx="8" fill="#eef4fc" stroke="#9dbbe0" stroke-width="1.4"/>
+<text x="337.0" y="74.2" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">First network</text>
+<text x="337.0" y="92.2" font-size="12.5" fill="#666666" text-anchor="middle">plays like the teacher</text>
+<path d="M186.0 77.0 L243.0 77.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="250.0,77.0 243.0,80.8 243.0,73.2" fill="#666666"/>
+<text x="20" y="158.0" font-size="13.5" fill="#191919" font-weight="600">2. Then round and round</text>
+<rect x="254" y="176" width="166" height="66" rx="8" fill="#eef4fc" stroke="#9dbbe0" stroke-width="1.4"/>
+<text x="337.0" y="206.2" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Best network</text>
+<text x="337.0" y="224.2" font-size="12.5" fill="#666666" text-anchor="middle">the current version</text>
+<path d="M337.0 110.0 L337.0 165.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="337.0,172.0 333.1,165.0 340.9,165.0" fill="#666666"/>
+<rect x="20" y="176" width="166" height="66" rx="8" fill="#eef8f5" stroke="#8fd0bf" stroke-width="1.4"/>
+<text x="103.0" y="198.0" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Self-play</text>
+<text x="103.0" y="216.0" font-size="12.5" fill="#666666" text-anchor="middle">against itself, old versions</text>
+<text x="103.0" y="232.5" font-size="12.5" fill="#666666" text-anchor="middle">and search AIs</text>
+<path d="M254.0 200.0 L197.0 200.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="190.0,200.0 197.0,196.2 197.0,203.8" fill="#666666"/>
+<rect x="20" y="272" width="166" height="44" rx="8" fill="#ffffff" stroke="#aab3bf" stroke-width="1.4"/>
+<text x="103.0" y="299.5" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Store of positions</text>
+<path d="M103.0 242.0 L103.0 261.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="103.0,268.0 99.2,261.0 106.8,261.0" fill="#666666"/>
+<rect x="300" y="272" width="174" height="44" rx="8" fill="#eef8f5" stroke="#8fd0bf" stroke-width="1.4"/>
+<text x="387.0" y="299.5" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Learning</text>
+<path d="M186.0 294.0 L289.0 294.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="296.0,294.0 289.0,297.9 289.0,290.1" fill="#666666"/>
+<rect x="560" y="262" width="180" height="60" rx="8" fill="#ffffff" stroke="#aab3bf" stroke-width="1.4"/>
+<text x="650.0" y="289.2" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Candidate</text>
+<text x="650.0" y="307.2" font-size="12.5" fill="#666666" text-anchor="middle">plays the best network</text>
+<path d="M474.0 294.0 L549.0 294.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="556.0,294.0 549.0,297.9 549.0,290.1" fill="#666666"/>
+<rect x="560" y="176" width="180" height="60" rx="8" fill="#fdf1ea" stroke="#eeb692" stroke-width="1.4"/>
+<text x="650.0" y="203.2" font-size="13.5" fill="#191919" text-anchor="middle" font-weight="600">Gate</text>
+<text x="650.0" y="221.2" font-size="12.5" fill="#666666" text-anchor="middle">is it clearly better?</text>
+<path d="M650.0 262.0 L650.0 247.0" fill="none" stroke="#666666" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="650.0,240.0 653.9,247.0 646.1,247.0" fill="#666666"/>
+<path d="M560.0 194.0 L431.0 194.0" fill="none" stroke="#00917a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="424.0,194.0 431.0,190.2 431.0,197.8" fill="#00917a"/>
+<text x="492" y="185.0" font-size="12.5" fill="#191919" text-anchor="middle">yes: new version</text>
+<path d="M560.0 224.0 L446.0 224.0 L446.0 261.0" fill="none" stroke="#8b95a3" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="446.0,268.0 442.1,261.0 449.9,261.0" fill="#8b95a3"/>
+<text x="456" y="243.0" font-size="12.5" fill="#666666">no: learn on</text>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 246" width="760" height="246" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>One chain and the time it gives the opponent</title>
+<rect width="760" height="246" fill="#ffffff"/>
+<line x1="118.0" y1="34" x2="118.0" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="118.0" y="214.0" font-size="12" fill="#666666" text-anchor="middle">0</text>
+<line x1="217.6" y1="34" x2="217.6" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="217.6" y="214.0" font-size="12" fill="#666666" text-anchor="middle">60</text>
+<line x1="317.2" y1="34" x2="317.2" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="317.2" y="214.0" font-size="12" fill="#666666" text-anchor="middle">120</text>
+<line x1="416.8" y1="34" x2="416.8" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="416.8" y="214.0" font-size="12" fill="#666666" text-anchor="middle">180</text>
+<line x1="516.4" y1="34" x2="516.4" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="516.4" y="214.0" font-size="12" fill="#666666" text-anchor="middle">240</text>
+<line x1="616.0" y1="34" x2="616.0" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="616.0" y="214.0" font-size="12" fill="#666666" text-anchor="middle">300</text>
+<line x1="715.6" y1="34" x2="715.6" y2="196" stroke="#e7e7e7" stroke-width="1"/>
+<text x="715.6" y="214.0" font-size="12" fill="#666666" text-anchor="middle">360</text>
+<text x="416.8" y="234.0" font-size="12.5" fill="#666666" text-anchor="middle">frames (60 per second)</text>
+<text x="16" y="72.0" font-size="13" fill="#191919" font-weight="600">Player 0</text>
+<text x="16" y="89.0" font-size="12" fill="#666666">fires a chain</text>
+<text x="16" y="144.0" font-size="13" fill="#191919" font-weight="600">Player 1</text>
+<text x="16" y="161.0" font-size="12" fill="#666666">keeps building</text>
+<rect x="119.0" y="56" width="82.66" height="36" rx="4" fill="#d9dee6"/>
+<text x="160.3" y="79.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">lands</text>
+<rect x="203.66" y="56" width="137.44" height="36" rx="4" fill="#3b8df5"/>
+<text x="272.4" y="79.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">link 1</text>
+<rect x="343.1" y="56" width="137.44" height="36" rx="4" fill="#34c769"/>
+<text x="411.8" y="79.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">link 2</text>
+<rect x="482.54" y="56" width="127.48" height="36" rx="4" fill="#f04854"/>
+<text x="546.3" y="79.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">link 3</text>
+<rect x="119.0" y="128" width="94.28" height="36" rx="4" fill="#cfe2fa"/>
+<text x="166.1" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 1</text>
+<rect x="215.28" y="128" width="87.64" height="36" rx="4" fill="#cfe2fa"/>
+<text x="259.1" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 2</text>
+<rect x="304.92" y="128" width="81.0" height="36" rx="4" fill="#cfe2fa"/>
+<text x="345.4" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 3</text>
+<rect x="387.92" y="128" width="89.3" height="36" rx="4" fill="#cfe2fa"/>
+<text x="432.6" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 4</text>
+<rect x="479.22" y="128" width="82.66" height="36" rx="4" fill="#cfe2fa"/>
+<text x="520.5" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 5</text>
+<rect x="563.88" y="128" width="69.38" height="36" rx="4" fill="#cfe2fa"/>
+<text x="598.6" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle">pair 6</text>
+<rect x="635.26" y="128" width="79.34" height="36" rx="4" fill="#9cb0c9"/>
+<text x="674.9" y="151.0" font-size="12.5" fill="#191919" text-anchor="middle" font-weight="600">garbage</text>
+<path d="M611.0 94.0 L627.2 119.1" fill="none" stroke="#191919" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="630.9,125.0 623.9,121.2 630.4,117.0" fill="#191919"/>
+<text x="636.6" y="112.0" font-size="12.5" fill="#191919">14 garbage</text>
+</svg>

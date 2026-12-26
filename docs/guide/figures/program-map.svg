@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 372" width="760" height="372" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>The parts of the program and what passes between them</title>
+<rect width="760" height="372" fill="#ffffff"/>
+<rect x="12" y="12" width="736" height="268" rx="12" fill="#ffffff" stroke="#c9ced6" stroke-width="1.4"/>
+<text x="28" y="34.0" font-size="13" fill="#666666" font-weight="600">Window: draws the session</text>
+<rect x="30" y="48" width="700" height="214" rx="10" fill="#fafbfc" stroke="#c9ced6" stroke-width="1.4"/>
+<text x="46" y="70.0" font-size="13" fill="#666666" font-weight="600">Session: your keys, hints, undo, replays, the AIs&#x27; button presses</text>
+<rect x="50" y="86" width="226" height="158" rx="8" fill="#eef4fc" stroke="#9dbbe0" stroke-width="1.4"/>
+<text x="163" y="109.0" font-size="14.5" fill="#191919" text-anchor="middle" font-weight="600">Engine</text>
+<text x="163" y="127.0" font-size="12.5" fill="#666666" text-anchor="middle">turns, time, garbage</text>
+<rect x="70" y="144" width="186" height="82" rx="8" fill="#ffffff" stroke="#9dbbe0" stroke-width="1.4"/>
+<text x="163.0" y="174.0" font-size="14" fill="#191919" text-anchor="middle" font-weight="600">Rules</text>
+<text x="163.0" y="192.0" font-size="12.5" fill="#666666" text-anchor="middle">what is legal, what pops,</text>
+<text x="163.0" y="208.5" font-size="12.5" fill="#666666" text-anchor="middle">what it scores</text>
+<rect x="484" y="86" width="226" height="158" rx="8" fill="#fdf1ea" stroke="#eeb692" stroke-width="1.4"/>
+<text x="597" y="109.0" font-size="14.5" fill="#191919" text-anchor="middle" font-weight="600">Player</text>
+<rect x="504" y="122" width="186" height="31" rx="6" fill="#ffffff" stroke="#eeb692" stroke-width="1.2"/>
+<text x="597" y="142.0" font-size="13" fill="#191919" text-anchor="middle">you</text>
+<rect x="504" y="160" width="186" height="31" rx="6" fill="#ffffff" stroke="#eeb692" stroke-width="1.2"/>
+<text x="597" y="180.0" font-size="13" fill="#191919" text-anchor="middle">a search AI</text>
+<rect x="504" y="198" width="186" height="31" rx="6" fill="#ffffff" stroke="#eeb692" stroke-width="1.2"/>
+<text x="597" y="218.0" font-size="13" fill="#191919" text-anchor="middle">a neural bot</text>
+<path d="M280.0 128.0 L473.0 128.0" fill="none" stroke="#257de0" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="480.0,128.0 473.0,131.8 473.0,124.2" fill="#257de0"/>
+<text x="380" y="119.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">observation</text>
+<text x="380" y="146.0" font-size="12" fill="#666666" text-anchor="middle">both fields, visible pieces,</text>
+<text x="380" y="161.6" font-size="12" fill="#666666" text-anchor="middle">garbage on its way, the time</text>
+<path d="M480.0 204.0 L287.0 204.0" fill="none" stroke="#f47230" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="280.0,204.0 287.0,200.2 287.0,207.8" fill="#f47230"/>
+<text x="380" y="195.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">decision</text>
+<text x="380" y="222.0" font-size="12" fill="#666666" text-anchor="middle">column and rotation</text>
+<rect x="218" y="306" width="324" height="54" rx="8" fill="#eef8f5" stroke="#8fd0bf" stroke-width="1.4"/>
+<text x="380.0" y="330.2" font-size="14" fill="#191919" text-anchor="middle" font-weight="600">Tools</text>
+<text x="380.0" y="348.2" font-size="12.5" fill="#666666" text-anchor="middle">thousands of games without a window or a clock</text>
+<path d="M252.0 306.0 L252.0 255.0" fill="none" stroke="#00917a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="252.0,248.0 255.8,255.0 248.2,255.0" fill="#00917a"/>
+<path d="M508.0 306.0 L508.0 255.0" fill="none" stroke="#00917a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="508.0,248.0 511.9,255.0 504.1,255.0" fill="#00917a"/>
+</svg>

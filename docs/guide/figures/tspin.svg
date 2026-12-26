@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 206" width="760" height="206" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>A T-spin double: the T drops in upright, turns under the overhang and clears two rows</title>
+<rect width="760" height="206" fill="#ffffff"/>
+<text x="20" y="24.0" font-size="13.5" fill="#191919" font-weight="600">1. Drop it upright</text>
+<rect x="20" y="37" width="210" height="105" fill="#f8f9fb"/>
+<line x1="20" y1="37" x2="20" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="41" y1="37" x2="41" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="62" y1="37" x2="62" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="83" y1="37" x2="83" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="104" y1="37" x2="104" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="125" y1="37" x2="125" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="146" y1="37" x2="146" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="167" y1="37" x2="167" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="188" y1="37" x2="188" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="209" y1="37" x2="209" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="230" y1="37" x2="230" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="142" x2="230" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="121" x2="230" y2="121" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="100" x2="230" y2="100" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="79" x2="230" y2="79" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="58" x2="230" y2="58" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="20" y1="37" x2="230" y2="37" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M20.0 37.0 L20.0 142.0 L230.0 142.0 L230.0 37.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="21" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="42" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="63" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="84" y="122" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="105" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="126" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="147" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="168" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="189" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="210" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="21" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="42" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="84" y="101" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="105" y="101" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="126" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="147" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="168" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="189" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="210" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="21" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="42" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="63" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="84" y="80" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="126" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="147" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="168" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="189" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="210" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<text x="20" y="166.0" font-size="12.5" fill="#666666">The T comes to rest in the gap.</text>
+<text x="270" y="24.0" font-size="13.5" fill="#191919" font-weight="600">2. Turn it</text>
+<rect x="270" y="37" width="210" height="105" fill="#f8f9fb"/>
+<line x1="270" y1="37" x2="270" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="291" y1="37" x2="291" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="37" x2="312" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="333" y1="37" x2="333" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="354" y1="37" x2="354" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="375" y1="37" x2="375" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="396" y1="37" x2="396" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="417" y1="37" x2="417" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="438" y1="37" x2="438" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="459" y1="37" x2="459" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="480" y1="37" x2="480" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="142" x2="480" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="121" x2="480" y2="121" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="100" x2="480" y2="100" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="79" x2="480" y2="79" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="58" x2="480" y2="58" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="270" y1="37" x2="480" y2="37" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M270.0 37.0 L270.0 142.0 L480.0 142.0 L480.0 37.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="271" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="292" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="313" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="334" y="122" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="355" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="376" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="397" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="418" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="439" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="460" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="271" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="292" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="313" y="101" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="334" y="101" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="355" y="101" width="19" height="19" rx="2" fill="#a962eb"/>
+<rect x="376" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="397" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="418" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="439" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="460" y="101" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="271" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="292" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="313" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="376" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="397" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="418" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="439" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="460" y="80" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<text x="270" y="166.0" font-size="12.5" fill="#666666">It slides under the overhang.</text>
+<text x="520" y="24.0" font-size="13.5" fill="#191919" font-weight="600">3. Two rows clear</text>
+<rect x="520" y="37" width="210" height="105" fill="#f8f9fb"/>
+<line x1="520" y1="37" x2="520" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="541" y1="37" x2="541" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="562" y1="37" x2="562" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="583" y1="37" x2="583" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="604" y1="37" x2="604" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="625" y1="37" x2="625" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="646" y1="37" x2="646" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="667" y1="37" x2="667" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="688" y1="37" x2="688" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="709" y1="37" x2="709" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="730" y1="37" x2="730" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="142" x2="730" y2="142" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="121" x2="730" y2="121" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="100" x2="730" y2="100" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="79" x2="730" y2="79" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="58" x2="730" y2="58" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="520" y1="37" x2="730" y2="37" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M520.0 37.0 L520.0 142.0 L730.0 142.0 L730.0 37.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="521" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="542" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="563" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="626" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="647" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="668" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="689" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<rect x="710" y="122" width="19" height="19" rx="2" fill="#9aa6b8"/>
+<text x="520" y="166.0" font-size="12.5" fill="#666666">A T-spin double: four rows of attack.</text>
+<text x="20" y="190.0" font-size="12.5" fill="#666666">From above, nothing can reach the left cell of the T, because a block covers it. Only the turn gets there.</text>
+</svg>

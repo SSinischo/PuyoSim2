@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 236" width="760" height="236" font-family="system-ui, &#x27;Segoe UI&#x27;, Roboto, Helvetica, Arial, sans-serif" role="img">
+<title>A three-link chain, step by step</title>
+<rect width="760" height="236" fill="#ffffff"/>
+<text x="16" y="22.0" font-size="13" fill="#191919" font-weight="600">The pair lands</text>
+<rect x="16" y="40" width="138" height="138" fill="#f8f9fb"/>
+<line x1="16" y1="40" x2="16" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="39" y1="40" x2="39" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="62" y1="40" x2="62" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="85" y1="40" x2="85" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="108" y1="40" x2="108" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="131" y1="40" x2="131" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="154" y1="40" x2="154" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="178" x2="154" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="155" x2="154" y2="155" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="132" x2="154" y2="132" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="109" x2="154" y2="109" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="86" x2="154" y2="86" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="63" x2="154" y2="63" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="16" y1="40" x2="154" y2="40" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M16.0 40.0 L16.0 178.0 L154.0 178.0 L154.0 40.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="27.5" cy="166.5" r="10.12" fill="#f04854"/>
+<circle cx="27.5" cy="143.5" r="10.12" fill="#f04854"/>
+<circle cx="27.5" cy="120.5" r="10.12" fill="#f04854"/>
+<circle cx="50.5" cy="166.5" r="10.12" fill="#34c769"/>
+<circle cx="50.5" cy="143.5" r="10.12" fill="#34c769"/>
+<circle cx="50.5" cy="120.5" r="10.12" fill="#34c769"/>
+<circle cx="50.5" cy="97.5" r="10.12" fill="#f04854"/>
+<circle cx="73.5" cy="166.5" r="10.12" fill="#3b8df5"/>
+<circle cx="73.5" cy="143.5" r="10.12" fill="#3b8df5"/>
+<circle cx="73.5" cy="120.5" r="10.12" fill="#3b8df5"/>
+<circle cx="73.5" cy="97.5" r="10.12" fill="#34c769"/>
+<circle cx="96.5" cy="166.5" r="9.66" fill="#3b8df5" stroke="#3b8df5" stroke-width="2" stroke-dasharray="4 3" fill-opacity="0.33"/>
+<circle cx="96.5" cy="143.5" r="9.66" fill="#f5c531" stroke="#f5c531" stroke-width="2" stroke-dasharray="4 3" fill-opacity="0.33"/>
+<rect x="164" y="40" width="138" height="138" fill="#f8f9fb"/>
+<line x1="164" y1="40" x2="164" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="187" y1="40" x2="187" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="210" y1="40" x2="210" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="233" y1="40" x2="233" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="256" y1="40" x2="256" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="279" y1="40" x2="279" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="302" y1="40" x2="302" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="178" x2="302" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="155" x2="302" y2="155" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="132" x2="302" y2="132" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="109" x2="302" y2="109" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="86" x2="302" y2="86" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="63" x2="302" y2="63" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="164" y1="40" x2="302" y2="40" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M164.0 40.0 L164.0 178.0 L302.0 178.0 L302.0 40.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="175.5" cy="166.5" r="10.12" fill="#f04854"/>
+<circle cx="175.5" cy="143.5" r="10.12" fill="#f04854"/>
+<circle cx="175.5" cy="120.5" r="10.12" fill="#f04854"/>
+<circle cx="198.5" cy="166.5" r="10.12" fill="#34c769"/>
+<circle cx="198.5" cy="143.5" r="10.12" fill="#34c769"/>
+<circle cx="198.5" cy="120.5" r="10.12" fill="#34c769"/>
+<circle cx="198.5" cy="97.5" r="10.12" fill="#f04854"/>
+<circle cx="221.5" cy="166.5" r="10.12" fill="#3b8df5"/>
+<circle cx="221.5" cy="143.5" r="10.12" fill="#3b8df5"/>
+<circle cx="221.5" cy="120.5" r="10.12" fill="#3b8df5"/>
+<circle cx="221.5" cy="97.5" r="10.12" fill="#34c769"/>
+<circle cx="244.5" cy="166.5" r="10.12" fill="#3b8df5"/>
+<circle cx="244.5" cy="143.5" r="10.12" fill="#f5c531"/>
+<circle cx="221.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="221.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="221.5" cy="143.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="221.5" cy="143.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="221.5" cy="120.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="221.5" cy="120.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="244.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="244.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<text x="164" y="22.0" font-size="13" fill="#191919" font-weight="600">Link 1: blue</text>
+<text x="164" y="199.0" font-size="12.5" fill="#666666">40 points</text>
+<rect x="312" y="40" width="138" height="138" fill="#f8f9fb"/>
+<line x1="312" y1="40" x2="312" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="335" y1="40" x2="335" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="358" y1="40" x2="358" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="381" y1="40" x2="381" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="404" y1="40" x2="404" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="427" y1="40" x2="427" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="450" y1="40" x2="450" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="178" x2="450" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="155" x2="450" y2="155" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="132" x2="450" y2="132" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="109" x2="450" y2="109" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="86" x2="450" y2="86" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="63" x2="450" y2="63" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="312" y1="40" x2="450" y2="40" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M312.0 40.0 L312.0 178.0 L450.0 178.0 L450.0 40.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="323.5" cy="166.5" r="10.12" fill="#f04854"/>
+<circle cx="323.5" cy="143.5" r="10.12" fill="#f04854"/>
+<circle cx="323.5" cy="120.5" r="10.12" fill="#f04854"/>
+<circle cx="346.5" cy="166.5" r="10.12" fill="#34c769"/>
+<circle cx="346.5" cy="143.5" r="10.12" fill="#34c769"/>
+<circle cx="346.5" cy="120.5" r="10.12" fill="#34c769"/>
+<circle cx="346.5" cy="97.5" r="10.12" fill="#f04854"/>
+<circle cx="369.5" cy="166.5" r="10.12" fill="#34c769"/>
+<circle cx="392.5" cy="166.5" r="10.12" fill="#f5c531"/>
+<circle cx="346.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="346.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="346.5" cy="143.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="346.5" cy="143.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="346.5" cy="120.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="346.5" cy="120.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="369.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="369.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<text x="312" y="22.0" font-size="13" fill="#191919" font-weight="600">Link 2: green</text>
+<text x="312" y="199.0" font-size="12.5" fill="#666666">320 points</text>
+<rect x="460" y="40" width="138" height="138" fill="#f8f9fb"/>
+<line x1="460" y1="40" x2="460" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="483" y1="40" x2="483" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="506" y1="40" x2="506" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="529" y1="40" x2="529" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="552" y1="40" x2="552" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="575" y1="40" x2="575" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="40" x2="598" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="178" x2="598" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="155" x2="598" y2="155" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="132" x2="598" y2="132" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="109" x2="598" y2="109" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="86" x2="598" y2="86" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="63" x2="598" y2="63" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="460" y1="40" x2="598" y2="40" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M460.0 40.0 L460.0 178.0 L598.0 178.0 L598.0 40.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="471.5" cy="166.5" r="10.12" fill="#f04854"/>
+<circle cx="471.5" cy="143.5" r="10.12" fill="#f04854"/>
+<circle cx="471.5" cy="120.5" r="10.12" fill="#f04854"/>
+<circle cx="494.5" cy="166.5" r="10.12" fill="#f04854"/>
+<circle cx="540.5" cy="166.5" r="10.12" fill="#f5c531"/>
+<circle cx="471.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="471.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="471.5" cy="143.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="471.5" cy="143.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="471.5" cy="120.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="471.5" cy="120.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<circle cx="494.5" cy="166.5" r="9.2" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+<circle cx="494.5" cy="166.5" r="10.81" fill="none" stroke="#191919" stroke-width="1.8"/>
+<text x="460" y="22.0" font-size="13" fill="#191919" font-weight="600">Link 3: red</text>
+<text x="460" y="199.0" font-size="12.5" fill="#666666">640 points</text>
+<rect x="608" y="40" width="138" height="138" fill="#f8f9fb"/>
+<line x1="608" y1="40" x2="608" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="631" y1="40" x2="631" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="654" y1="40" x2="654" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="677" y1="40" x2="677" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="700" y1="40" x2="700" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="723" y1="40" x2="723" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="746" y1="40" x2="746" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="178" x2="746" y2="178" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="155" x2="746" y2="155" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="132" x2="746" y2="132" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="109" x2="746" y2="109" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="86" x2="746" y2="86" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="63" x2="746" y2="63" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="608" y1="40" x2="746" y2="40" stroke="#e7e7e7" stroke-width="1"/>
+<path d="M608.0 40.0 L608.0 178.0 L746.0 178.0 L746.0 40.0" fill="none" stroke="#7d8794" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="688.5" cy="166.5" r="10.12" fill="#f5c531"/>
+<text x="608" y="22.0" font-size="13" fill="#191919" font-weight="600">The end</text>
+<text x="608" y="199.0" font-size="12.5" fill="#666666">together 1,000</text>
+<text x="16" y="199.0" font-size="12.5" fill="#666666">yellow on top of blue</text>
+<text x="16" y="223.0" font-size="12.5" fill="#666666">Outlined blobs pop. Whatever was on top of them falls, and that makes the next group.</text>
+</svg>
