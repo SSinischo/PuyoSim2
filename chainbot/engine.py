@@ -13,6 +13,11 @@ import numpy as np
 from . import core
 from .rules import (W, H, VIS, SPAWN_X, SPAWN_Y, Rules, Timing, make_sequence, move_index)
 
+# A Puyo player's turn. FALL ends when the pair locks, every other phase after a fixed time (Player._advance):
+#
+#   SPAWN -> FALL -> SETTLE -> (a group of four? POP -> DROP, and look again) -> (GARBAGE) -> SPAWN
+#
+# One lap through POP and DROP is one link of a chain. SPAWN with the spawn cell filled -> DEAD.
 PH_SPAWN, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, PH_DEAD = range(7)
 DX = (0, 1, 0, -1)
 DY = (1, 0, -1, 0)
@@ -399,6 +404,9 @@ class Match:
         return self.rules.target_at(self.frame)
 
     # -- garbage exchange
+    # Garbage for a Puyo player waits in two places: `incoming` grows link by link while the opponent's chain runs and
+    # cannot fall yet; when that chain ends it moves to `pending`, which falls after the player's next placement
+    # (_check_pop). Their own pops cancel from both, first from `pending`; only what is left over is sent.
     def on_pop(self, p, score):
         r = self.rules
         pts = score + p.leftover
@@ -683,6 +691,7 @@ class Match:
             for p in ps:
                 if p.alive and p.waiting():
                     return p.idx
+            # nobody has to choose: nothing changes before the earliest end of a phase, so jump there
             t = min(p.phase_end for p in ps if p.alive)
             self.frame = int(max(self.frame, t))
             for p in ps:

@@ -222,6 +222,14 @@ def potential_by_colour(b, hs, ncolors, max_extra, grp, wb, mark, fall, info, ou
     return best_v
 
 
+# What the best chain is worth on average when k random blobs are still to come (_expected_fire_s), as tables over the
+# number of colours n and k. Sort the colours by the chain they would fire, v1 >= v2 >= ... The best one is worth v_i
+# exactly when colour i comes up and none of the i - 1 better colours does:
+#
+#   P(best is v_i) = P(none of the first i - 1 comes) - P(none of the first i comes) = ((n-i+1)/n)^k - ((n-i)/n)^k
+#
+# _EXP_W[n, k, i - 1] is that probability. _EXP_RHO[n, k] is P(a colour comes at least twice | it comes at all), the
+# share by which a chain that still needs two blobs counts. (docs/guide, lesson 9)
 _EXP_MAX_K = 24
 _EXP_RHO = np.zeros((6, _EXP_MAX_K + 1), dtype=np.float64)
 _EXP_W = np.zeros((6, _EXP_MAX_K + 1, 6), dtype=np.float64)
@@ -563,7 +571,8 @@ def _potential_bits(b, hs, nc, tmp, out, pc):
                 n = popc(sa) + popc(sb) + 2
                 if n < 4:
                     continue
-            # the first link is known: take its blobs off the field (the dropped ones were never put there)
+            # the blobs complete a group. The first link is known: take its blobs off the field (the dropped ones were
+            # never put there), let the rest fall and run the chain from its second link
             for i in range(NW):
                 tmp[i] = b[i]
             if (ga | gb) != U0:
@@ -620,7 +629,11 @@ def _all_clear_bits(b, hs, nc, tmp):
 
 @njit(**LEAF)
 def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals, ib):
-    """Static value of a settled field, in score points (see evaluate). tmp (NT words) and ib (a field) are scratch."""
+    """Static value of a settled field, in score points (see evaluate). tmp (NT words) and ib (a field) are scratch.
+
+    A weighted sum of features: the chain waiting on the field first, then what makes it easy to extend (known forms,
+    connections, the shape of the stack). default_weights says what each weight is for; lesson 8 of docs/guide why."""
+    # -- the chain that one or two more blobs would start
     ga, gb = garbage(b)
     best_v, best_pop = _potential_bits(b, hs, ncolors, tmp, pot, pc)
     # blobs the potential chain pops beyond four per link: fat links and double pops spend blobs
@@ -651,6 +664,9 @@ def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals, ib):
             e = _expected_fire_s(pc, ncolors, wts[1], k, vals)
             main = (1.0 - wts[11]) * main + wts[11] * e
     pot[5] = int(main)
+    # Points grow with the square of the chain's length, so in points every further link would be worth more than the last
+    # and a big chain would drown the other terms. Above w[17] they count on a logarithm (value and slope are continuous
+    # there), on which every further link is worth a little less
     if wts[17] > 0.0 and main > wts[17]:
         main = wts[17] * (1.0 + np.log(main / wts[17]))
     v = wts[0] * main + wts[2] * pot[1] - wts[24] * waste
@@ -672,6 +688,7 @@ def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals, ib):
             if wts[17] > 0.0 and s2 > wts[17]:
                 s2 = wts[17] * (1.0 + np.log(s2 / wts[17]))
             v += wts[33] * s2
+    # -- forms worth building towards
     if wts[25] > 0.0 and 0 < blobs <= 24:
         # a small field that one trigger would clear completely: an all clear within reach
         v += 0.5 * wts[25] * _all_clear_bits(b, hs, ncolors, tmp)
@@ -694,6 +711,7 @@ def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals, ib):
             fs = fs * fade if fade > 0.0 else 0.0
         pot[7] = int(f0 * 100 + f1 * 100)
         v += fs
+    # -- connections: neighbours of one colour, groups of three; garbage in the way
     below, below2, left, left2 = same_colour(b)
     links = popc(below) + popc(below2) + popc(left) + popc(left2)
     if wts[29] != 0.0:
@@ -702,6 +720,7 @@ def _eval_bits(b, hs, wts, ncolors, tmp, pot, pc, vals, ib):
         v += wts[29] * (popc(mid) + popc(mid2))
     garb = popc(ga & VLO) + popc(gb & VHI)
     v += wts[3] * links - wts[6] * garb
+    # -- the shape of the stack: even, low in the middle where the pairs appear, no deep wells
     bump = 0
     mx = 0
     for x in range(W):
@@ -822,7 +841,15 @@ def _beam_steps(cur, n_cur, pairs, start_d, end_d, width, wts, ncolors, out, gdr
 @njit(**LEAF)
 def _beam_loop(cur, nxt, n_cur, pairs, start_d, end_d, width, wts, ncolors, out, gdrop, gperm, cand, table, t_idx, order,
                tmpv, in_beam, best, scratch):
-    """_beam_steps on working memory it is given. Fields are bitboards (bits.py)."""
+    """_beam_steps on working memory it is given. Fields are bitboards (bits.py).
+
+    One turn of the outer loop is one ply, that is one pair (docs/guide, lesson 6):
+      1. every line x every legal placement: put the pair on a copy of the field and run the chain
+      2. a chain of two or more ends the line; the biggest is remembered for its first move (out_fire)
+      3. otherwise the garbage due now falls and the field is evaluated. A field met before in this ply is found in a
+         hash table and not evaluated again
+      4. for each first move its best continuation is noted (out_val, out_pot, out_path)
+      5. the best `width` different fields are the lines of the next ply"""
     out_val, out_pot, out_path, out_fire, out_fchain, out_fdepth, out_fpath = out
     cand_b, cand_val, cand_par, cand_move, cand_acc, cand_acb, cand_pot, cand_hash, ev_of = cand
     hs0, hs, legal, tmp, pot, pc, vals, ib = scratch
@@ -971,7 +998,8 @@ def _beam_loop(cur, nxt, n_cur, pairs, start_d, end_d, width, wts, ncolors, out,
                     elif out_val[fm] > DEAD_VAL and out_val[fm] >= worst:
                         # pruned at an earlier ply: never outrank a move that survived to ply d
                         out_val[fm] = worst - 1.0
-        # the best `width` different fields go on
+        # the best `width` different fields go on. Many candidates are the same field, so look at twice as many first
+        # and at more only if that was not enough
         want = 2 * width
         while True:
             thr = kth_largest(cand_val, n_cand, want, tmpv)

@@ -475,6 +475,9 @@ class TSearchSession(Session):
         return ext
 
     def step(self):
+        """One unit of work. The first call tries what needs no search (a perfect clear solved to its end, the opening
+        book, the 4-wide rule) and settles the move if one applies; otherwise it searches the known pieces. Every
+        later call adds sampled futures."""
         o = self.o
         if self.stage == 0 and self.ai.follow.building == "PCO":
             # the opener's point is the perfect clear after its setup, which the book's boards do not always lead to
@@ -523,6 +526,8 @@ class TSearchSession(Session):
         return self.decision
 
     def _decide(self):
+        """The first move with the best average over everything searched so far (or one nearly as good, or a weak
+        level's slip), with its intent and the note that explains it."""
         o = self.o
         p = self.p
         if not self.first:

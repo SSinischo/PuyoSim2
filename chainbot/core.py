@@ -125,8 +125,8 @@ def group_size_at(b, x, y, grp):
     if c <= 0 or c == GARBAGE or y >= VIS:
         return 0
     n = 1
-    grp[0] = (x << 4) | y
-    b[x, y] = -c
+    grp[0] = (x << 4) | y      # grp is the queue of the flood fill and, at the end, the list of the group's cells
+    b[x, y] = -c               # a visited cell carries the negative colour, so no second array has to be cleared
     i = 0
     while i < n:
         g = grp[i]
@@ -158,6 +158,7 @@ def group_size_at(b, x, y, grp):
 @njit(**LEAF)
 def _find_pops_g(b, mark, chain_no, grp):
     """find_pops reusing caller's grp scratch array (no heap allocation)."""
+    # mark: 1 = pops, 2 = garbage cleared by a pop beside it, 3 = looked at, group too small (only in here)
     total = 0
     cmask = 0
     gbonus = 0
@@ -210,6 +211,7 @@ def _find_pops_g(b, mark, chain_no, grp):
     for c in range(1, 6):
         if cmask & (1 << c):
             ncol += 1
+    # a link scores 10 x blobs x (chain power + colour bonus + group bonuses), the bracket between 1 and 999
     bonus = CHAIN_POWER[min(chain_no - 1, 23)] + COLOR_BONUS[ncol] + gbonus
     if bonus < 1:
         bonus = 1
@@ -357,14 +359,14 @@ def legal_moves(hs, same, out):
     Conservative reachability: every column between the spawn column and both blobs' columns
     must leave the top visible row free. Same-colour pairs skip the mirrored duplicates.
     """
-    lo = 2
+    lo = 2                              # walk outwards from the spawn column until a full column blocks the way
     while lo > 0 and hs[lo - 1] <= 11:
         lo -= 1
     hi = 2
     while hi < W - 1 and hs[hi + 1] <= 11:
         hi += 1
     n = 0
-    for m in range(22):
+    for m in range(22):                 # out follows rules.MOVE_X / MOVE_ROT: 0-5, 6-10, 11-16, 17-21 by rotation
         out[m] = 0
     if hs[2] > 11:
         return 0

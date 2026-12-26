@@ -21,7 +21,9 @@ DITHER = {"lookahead", "depth", "futures", "extend", "use_hold",                
 
 
 def blend(a, b, f):
-    """The preset a share ``f`` (0-1) of the way from preset ``a`` to preset ``b``."""
+    """The preset a share ``f`` (0-1) of the way from preset ``a`` to preset ``b``.
+
+    Depth 3 to 5, a tenth of the way: depth 3 and the dither entry ("depth", 4, 0.2), so 4 plies on 20% of the moves."""
     out, dither = {}, []
     for fd in fields(a):
         x, y = getattr(a, fd.name), getattr(b, fd.name)

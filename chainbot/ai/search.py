@@ -374,6 +374,8 @@ def _fut_pool() -> ThreadPoolExecutor:
 
 
 class SearchSession(Session):
+    """One decision, in steps: the visible pairs first (_root), then sampled futures (_futures), each time followed by
+    _decide. So best() has an answer at any time, and a better one the longer it was given."""
     waits_for_stored = True        # an attack stored on a Tetris player's side falls later than one that was sent
 
     def __init__(self, ai, obs, deep=False):
@@ -419,7 +421,8 @@ class SearchSession(Session):
 
     # ------------------------------------------------------------------ work
     def _judge_by(self, tuned, every_level={}):
-        """The evaluation weights for this opponent, except where a personality has its own."""
+        """The evaluation weights for this opponent, except where a personality has its own (a weight that is not the
+        preset's any more was set by one)."""
         new = self.p.weights(tuned)
         for i, v in every_level.items():
             new[i] = v
@@ -448,6 +451,8 @@ class SearchSession(Session):
         return d
 
     def _root(self):
+        """Everything that can be known exactly: the result of each placement, the garbage on its way and when it lands,
+        the beam search over the visible pairs, what the first unseen pair could fire, and the opponent's field."""
         o, p = self.o, self.p
         colors = o.colors
         s = _Scratch()
@@ -615,6 +620,8 @@ class SearchSession(Session):
         self.x_ok = True
 
     def _sample_future(self, idx, vis):
+        """One way the game could go on: (the visible pairs and random ones after them, the garbage falling after each
+        placement, the order in which a partial row fills the columns)."""
         o, depth = self.o, self.depth
         seq = np.zeros((depth, 2), dtype=np.int8)
         for i in range(vis):
@@ -676,6 +683,15 @@ class SearchSession(Session):
 
     # ------------------------------------------------------------------ decision
     def _decide(self) -> Decision:
+        """The move for everything searched so far. The first rule that applies decides, in this order:
+
+          a careless slip (weak levels); a chain that wins a score battle; garbage on its way (counter it, survive it
+          or wait); the levels that judge for themselves: kill, fire a grown chain, fire on a crowded field; the same
+          for the others and against Tetris players: kill, all clear, early crush, crowded field, chain big enough;
+          a small attack; and if nothing speaks for firing, the best building move.
+
+        Before the rules come the options: `now` are the chains this pair can fire, `later` those of the next visible
+        pairs, bval what each building move is worth. Lesson 10 of docs/guide goes through it."""
         o, p = self.o, self.p
         tp = max(1, o.target_points)
         legal = [m for m in range(22) if self.r_legal[m]]
@@ -700,7 +716,8 @@ class SearchSession(Session):
         best_now = max(now, key=lambda t: t[1]) if now else None
         best_later = max(later, key=lambda t: t[1]) if later else None
 
-        # building values
+        # building values: the mean over the sampled futures, or a mix with the mean of their worst / best third
+        # (conditional value at risk) for personalities that avoid or seek risk
         risk = max(-1.0, min(1.0, float(p.risk_aversion)))
         if self.n_fut > 0:
             cnt = np.maximum(self.fut_cnt, 1)

@@ -33,6 +33,9 @@ VEC = 30 + S
 
 
 class Block(nn.Module):
+    """Two 3x3 convolutions with a shortcut around them. The vector (pairs, game state, search facts) is added to
+    every cell between the two, so that the same board can be read differently when, say, garbage is on its way."""
+
     def __init__(self, ch):
         super().__init__()
         self.c1 = nn.Conv2d(ch, ch, 3, padding=1, bias=False)

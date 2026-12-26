@@ -60,7 +60,11 @@ def rows_from_cols(c, b):
 
 @njit(**LEAF)
 def fit_words(c, piece, pad, blk):
-    """blk[r, x + XO]: the rows at which the piece does NOT fit with its centre in column x."""
+    """blk[r, x + XO]: the rows at which the piece does NOT fit with its centre in column x.
+
+    The piece's cell at (dx, dy) is blocked at centre row y if row y + dy of column x + dx is filled. Row y of
+    pad[dy + 2] is row y + dy of the field (walls and floor count as filled), so all rows are tested with one OR
+    per cell."""
     n = W + 2 * PAD
     for i in range(n):
         pad[2, i] = ONES
@@ -87,7 +91,12 @@ def fit_words(c, piece, pad, blk):
 def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, queue, inq):
     """Every placement reachable from the spawn with shifts, rotations (with kicks) and drops to the floor,
     as in core.movegen; one entry per set of cells covered and spin kind. od = 1 if turning at the spawn, a
-    shift along the spawn row and a hard drop reach it. Returns the count (0 = the spawn is blocked)."""
+    shift along the spawn row and a hard drop reach it. Returns the count (0 = the spawn is blocked).
+
+    A breadth-first search over (rotation, column, row) that treats all rows of a (rotation, column) pair as one
+    word: R[r, i] holds the rows reached, pend[r, i] those whose neighbours are still to be visited, and the queue
+    the pairs with something pending. For a T, F0 / F1 / F2 keep how a position was entered (shift or drop /
+    rotation / rotation by the last kick), which decides the kind of T-spin (docs/guide, lesson 14)."""
     fit_words(c, piece, pad, blk)
     sx = SPAWN_X
     sy = SPAWN_Y
@@ -148,7 +157,7 @@ def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, q
                     tail += 1
                     if tail == qn:
                         tail = 0
-        # drop to the floor
+        # drop to the floor: a position lands on the highest blocked row below it
         m = N
         t = U0
         while m != U0:
@@ -176,7 +185,7 @@ def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, q
                         tail = 0
         if piece == O:
             continue
-        # rotations: the first kick test that fits is taken
+        # rotations: the first kick test that fits is taken (rem: the rows that have not turned yet)
         for d in range(2):
             r2 = (r + 1) & 3 if d == 0 else (r + 3) & 3
             rem = N
@@ -223,6 +232,7 @@ def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, q
                 while 0 <= i < NXI and blk[r, i] & bs == U0:
                     pend[r, i] = U1 << U(64 - clz(blk[r, i] & low))
                     i += d
+    # a piece rests where it does not fit one row lower
     if is_t:
         for r in range(4):
             for i in range(1, NXI - 1):
@@ -233,6 +243,8 @@ def moves(c, piece, minis, ox, oy, orr, os, od, pad, blk, R, F0, F1, F2, pend, q
                 a = F0[r, i] & rest
                 p1 = F1[r, i] & rest
                 p2 = F2[r, i] & rest
+                # the 3-corner rule for all rows at once: which corners of the T's box are filled (top / bottom,
+                # left / right); front = both corners on the side it points to
                 cl = pad[2, x - 1 + PAD]
                 cr = pad[2, x + 1 + PAD]
                 tl = cl >> U1
@@ -305,7 +317,8 @@ def fits_cols(c, piece, rot, x, y):
 
 @njit(**LEAF)
 def lock_cols(c, piece, rot, x, y):
-    """Place a piece and clear full rows. Returns the lines cleared."""
+    """Place a piece and clear full rows (set in all ten columns; pext closes the gaps they leave). Returns the
+    lines cleared."""
     for k in range(4):
         c[x + _DX[piece, rot, k]] |= U1 << U(y + _DY[piece, rot, k])
     full = c[0] & c[1] & c[2] & c[3] & c[4] & c[5] & c[6] & c[7] & c[8] & c[9]
@@ -418,7 +431,8 @@ def _tslots_cols(c, hs):
 
 @njit(**LEAF)
 def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
-    """search_core._eval_hs on columns: the transient value of a position."""
+    """search_core._eval_hs on columns: the transient value of a position (docs/guide, lesson 15)."""
+    # heights: the whole field, the spawn columns (ch), and danger with the garbage still to come (eff)
     maxh = 0
     for x in range(W):
         h = 64 - clz(c[x])
@@ -453,6 +467,7 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
         v += w[W_JEOPARDY] * (eff - TOP_HALF) * (eff - TOP_HALF)
     if grise > 0:
         v += w[W_RISE] * grise
+    # well: the lowest column; its depth = the run of rows above it that are full everywhere else
     well = 0
     for x in range(1, W):
         if hs[x] < hs[well]:
@@ -470,6 +485,7 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
     v += w[W_WELL_DEPTH] * depth
     if depth > 0:
         v += w[W_WELL_COL0 + well]
+    # bumpiness, skipping the well
     bump = 0
     bsq = 0
     prev = -1
@@ -482,11 +498,14 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
             bsq += d * d
         prev = hs[x]
     v += w[W_BUMP] * bump + w[W_BUMP_SQ] * bsq
+    # row transitions: changes between filled and empty along the rows; the walls count as filled
     M = (U1 << U(maxh)) - U1
     rt = popc(~c[0] & M) + popc(~c[W - 1] & M)
     for x in range(W - 1):
         rt += popc(c[x] ^ c[x + 1])
     v += w[W_ROW_TRANS] * rt
+    # holes: overhangs (a neighbour column is low enough to slide in from) and cavities (closed), and the filled
+    # cells in the six rows above each hole
     cav = 0
     ovh = 0
     cov = 0
@@ -512,6 +531,7 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
     v += w[W_CAVITY] * cav + w[W_CAVITY_SQ] * cav * cav
     v += w[W_OVERHANG] * ovh + w[W_OVERHANG_SQ] * ovh * ovh
     v += w[W_COVERED] * cov + w[W_COVERED_SQ] * covsq
+    # T-slots, worth something only when a T is coming
     if t_avail > 0:
         tsd, tst, tst3 = _tslots_cols(c, hs)
         ts = 3 if (tst3 == 3 or tst == 3) else tsd
@@ -523,6 +543,7 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
             v += w[W_TSLOT2]
         elif ts == 3:
             v += w[W_TSLOT3]
+    # a wide well (combo style): rows filled everywhere outside it, above any garbage at its floor
     wide_rows = 0
     if ww > 0 and w[W_WIDE_WELL] != 0.0:
         out = ONES
@@ -549,6 +570,7 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
                 k += popc(c[x] >> U(floor))
             if k > 3:
                 v += w[W_WIDE_INSIDE] * (k - 3)
+    # a running combo is worth more the more rows are left to feed it
     if combo > 0 and w[W_COMBO_KEEP] > 0.0:
         if ww > 0 and w[W_WIDE_WELL] != 0.0:
             fuel = wide_rows if wide_rows < 10 else 10
@@ -562,7 +584,8 @@ def eval_cols(c, hs, w, t_avail, incoming, grise, combo):
 
 
 # ----------------------------------------------------------------------------- beam
-# integer state of a node
+# integer state of a node: held piece, back-to-back, combo, next piece; garbage due and rows already risen; lines
+# sent; against a Puyo player the gauge and the garbage still on its way; and the first move its line starts with
 N_HOLD, N_B2B, N_COMBO, N_Q, N_REM, N_GRISE, N_SENT, N_GAUGE, N_UNREADY, N_FIRST = range(10)
 N_INT = 10
 
@@ -607,7 +630,17 @@ def _beam_loop(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_h
                noise, first_mv, first_val, first_gap, nfirst, op_allow, op_req, op_id, fresh0, op_on, opp_eff, pvt_on,
                eta_plies, opp_puyo_h, opp_puyo_pend, att_mult, kids, new, best, found, gen, scratch):
     """beam on working memory it is given: the children of a ply (kids), the frontier they make (new), selection
-    (best), the placements of a piece (found) and move generation (gen)."""
+    (best), the placements of a piece (found) and move generation (gen).
+
+    One ply, for every node of the frontier:
+    1. place the current piece in every reachable way, then the held one (or the next, if nothing is held);
+    2. rw = what the placement earns at once: lines, spins, combo, back-to-back, attack, openers, time;
+    3. garbage: the attack cancels what is due (N_REM), then what is still on its way (N_UNREADY); the rest is sent,
+       or charges the gauge against a Puyo player. Garbage left over rises, at most 7 rows a piece. Nobody knows
+       its hole yet, so the field stays as it is and N_GRISE counts how much higher everything stands;
+    4. value = rewards along the line + eval_cols of the field after it + back-to-back;
+    5. the best `width` different children of all nodes are the next frontier.
+    (docs/guide, lesson 16)"""
     k_val, k_acc, k_int, k_par, k_mv, k_mask = kids    # k_mv: hold, x, y, rot, spin, piece
     nb2, ni2, na2, na2_val, nm2, np2 = new
     table, order, tmpv, dval, kept = best
@@ -860,7 +893,7 @@ def _beam_loop(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_h
         reached = d + 1
         # keep the best `width` unique children (by field, hold, back-to-back, combo, queue position, garbage)
         n_new = 0
-        want = 3 * width
+        want = 3 * width                             # spare ones for the duplicates; if that is not enough, more
         while True:
             thr = kth_largest(k_val, nk, want, tmpv)
             m = 0
@@ -918,6 +951,7 @@ def _beam_loop(nb, ni, nacc, nmask, npath, n_cur, d0, d1, pieces, npieces, can_h
             if n_new >= width or m >= nk:
                 break
             want *= 4
+        # each first move's value after this ply (thr: the worst line still in the beam)
         thr = 1e18
         for k in range(n_new):
             if na2_val[k] < thr:

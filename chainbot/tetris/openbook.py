@@ -305,6 +305,9 @@ class Stage:
         return self.opener + (f" · {lab}" if lab else "") + side
 
     def prepare(self):
+        """The looks the stage can have while it is built. Rows that fill clear at once, so there is one variant per
+        subset of the drawing's full rows: with those gone, what the field must hold (the X cells and the slots
+        that had a cell in them) and the slots that may be in or still open."""
         self.spin = {} if getattr(self, "plain_t", False) else spin_slots(self.fixed, self.slots)
         allm = self.fixed
         for _, m in self.slots:
@@ -470,6 +473,7 @@ def plan_stage(placer, b: np.ndarray, left: dict, stage: Stage, pieces, hold, ca
     from .engine import TMove
     memo = {}
 
+    # depth-first over the known pieces: each goes into an open slot of its type, or is held for the next one
     def go(b, left, qi, hold, first):
         if not left:
             return COMPLETE, [], (b, qi, hold)

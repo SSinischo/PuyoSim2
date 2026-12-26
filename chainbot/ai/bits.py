@@ -18,6 +18,13 @@ from ..rules import W, H, CHAIN_POWER, COLOR_BONUS, GROUP_BONUS
 
 U = np.uint64
 NW = 6                                   # words per field
+# Where a cell lives. Each bit of the cells' values has two words with 16 bits per column:
+#
+#   b[0], b[2], b[4]:  | column 3 | column 2 | column 1 | column 0 |     in a column, row 0 is the lowest bit
+#   b[1], b[3], b[5]:  |    -     |    -     | column 5 | column 4 |
+#
+# So one row up is << 1 and one column to the right << 16; from column 3 to column 4 the bits change words (>> 48).
+# A colour is a pattern over the three planes: green = 2 = 010 has its cells in b[2:4] only. (docs/guide, lesson 11)
 U0, U1, U16, U32, U48 = U(0), U(1), U(16), U(32), U(48)
 LANE = U(0xFFFF)
 VLO, VHI = U(0x0FFF0FFF0FFF0FFF), U(0x0FFF0FFF)      # visible rows
@@ -25,6 +32,7 @@ VLO, VHI = U(0x0FFF0FFF0FFF0FFF), U(0x0FFF0FFF)      # visible rows
 
 # ----------------------------------------------------------------------------- machine instructions
 def _software_pext(a, m):
+    """Extract: the bits of a that m selects, pushed together at the low end."""
     r = U0
     k = U0
     while m != U0:
@@ -37,6 +45,7 @@ def _software_pext(a, m):
 
 
 def _software_pdep(a, m):
+    """Deposit, the inverse: the low bits of a, dealt out to the positions set in m."""
     r = U0
     k = U0
     while m != U0:
@@ -138,7 +147,8 @@ def mix(a, b):
 # ----------------------------------------------------------------------------- the best of many
 @njit(**LEAF)
 def kth_largest(vals, n, k, tmp):
-    """A threshold that at least min(n, k) of vals[:n] reach (quickselect on a copy)."""
+    """A threshold that at least min(n, k) of vals[:n] reach (quickselect on a copy). A beam keeps a few hundred of
+    several thousand candidates: finding the cut takes linear time, sorting them all would not."""
     if n <= k:
         return -1e300
     for i in range(n):
@@ -267,6 +277,8 @@ def same_colour(b):
     a0, b0, a1, b1, a2, b2 = b[0], b[1], b[2], b[3], b[4], b[5]
     ca = (a0 | a1 | a2) & ~(a1 & a2) & VLO                       # coloured (garbage is 6), visible
     cb = (b0 | b1 | b2) & ~(b1 & b2) & VHI
+    # x ^ (x << 1) is set where a cell's bit differs from the one below it: two cells have the same colour when that
+    # is clear in all three planes. The same with << 16 for the cell to the left
     u = ca & (ca << U1) & ~((a0 ^ (a0 << U1)) | (a1 ^ (a1 << U1)) | (a2 ^ (a2 << U1)))
     v = cb & (cb << U1) & ~((b0 ^ (b0 << U1)) | (b1 ^ (b1 << U1)) | (b2 ^ (b2 << U1)))
     r = ca & (ca << U16) & ~((a0 ^ (a0 << U16)) | (a1 ^ (a1 << U16)) | (a2 ^ (a2 << U16)))
@@ -286,8 +298,10 @@ def linked(lo, hi, u, v, r, s):
 @njit(**LEAF)
 def two_or_three(u, v, r, s):
     """(blobs with two or more neighbours of their own colour, blobs with three or more), two words each."""
-    d, e = u >> U1, v >> U1
-    l, m = (r >> U16) | (s << U48), s >> U16
+    d, e = u >> U1, v >> U1                      # u: linked to the blob below, d: to the one above
+    l, m = (r >> U16) | (s << U48), s >> U16     # r: linked to the left, l: to the right
+    # both / either of the vertical links (va, vo) and of the horizontal ones (ha, ho); w and k are the second words.
+    # Two or more links: both of one direction, or one of each. Three or more: both of one and one of the other
     va, vo, ha, ho = u & d, u | d, r & l, r | l
     wa, wo, ka, ko = v & e, v | e, s & m, s | m
     return va | ha | (vo & ho), wa | ka | (wo & ko), (va & ho) | (ha & vo), (wa & ko) | (ka & wo)
@@ -340,6 +354,8 @@ def lanes_hi(k):
 @njit(**LEAF)
 def settle(b, rlo, rhi):
     """Take the cells rlo / rhi off the field and let everything above them fall."""
+    # k: the cells that stay, d: where they end up, every column filled from the bottom. Extracting a plane at k lines
+    # up its bits in column and row order; depositing them at d deals each column its own bits back, without the holes
     if rlo != U0:
         k = (b[0] | b[2] | b[4]) & ~rlo
         d = lanes_lo(k)
@@ -362,7 +378,9 @@ def chain(b, start):
     popped = 0
     while True:
         # In a group of four or more either a blob has three neighbours or two neighbouring blobs have two each;
-        # every other blob of the group touches one of those
+        # every other blob of the group touches one of those. (Without a blob of three the group is a path or a ring,
+        # and a path of four has two blobs in its middle. Three blobs can never look like that: a grid has no
+        # triangles.) So three passes over whole fields find every popping blob, and no flood fill is needed
         u, v, r, s = same_colour(b)
         ta, tb, qa, qb = two_or_three(u, v, r, s)
         if (ta | tb) == U0:
