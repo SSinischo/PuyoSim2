@@ -77,9 +77,9 @@ for p in m.players:
 ```
 
 ```text
-winner: player 0 after 33 seconds of game time
-25 pairs placed, longest chain 8
-23 pairs placed, longest chain 4
+winner: player 0 after 38 seconds of game time
+30 pairs placed, longest chain 4
+31 pairs placed, longest chain 2
 ```
 
 `"5"` and `"3"` are difficulties on a scale from 1 to 10 ([lesson 19](19-difficulty.md)). The same seeds give the same

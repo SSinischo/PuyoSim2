@@ -47,7 +47,7 @@ def test_all_clear_value_steers_the_search():
     assert sc.all_clear_reach(b.copy(), hs, 4, *scr) == 0.0     # a stray blob that would stay
 
 
-def _three_chain(seed=1):
+def _three_chain(seed=2):
     """Column 0, bottom to top: C B A A A B B B C C C. One more A beside the As starts a 3-chain
     (at least 14 garbage); column 1 holds a filler so the A lands beside them."""
     m = Match(seed=seed)

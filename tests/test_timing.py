@@ -121,6 +121,7 @@ def test_garbage_and_drop_durations_follow_the_tables():
     p = m.players[0]
     run_until(m, lambda p: p.phase == PH_FALL)
     a = p.piece.ca
+    p.piece.cc = a % 4 + 1                            # the partner must not pop with the axis
     other = next(k for k in (1, 2, 3, 4) if k not in (p.piece.ca, p.piece.cc))
     p.board[0, 0:3] = a                               # the axis completes four; three blobs above it
     p.board[1, 0:3] = other

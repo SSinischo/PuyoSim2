@@ -71,8 +71,9 @@ thousands of points. It is also what makes the game hard for a search: the rewar
 - **Margin time**: after 96 seconds a garbage blob gets cheaper every 16 seconds (70, 52, 35, 26, 17, 13, 8 points…), so
   long games end ([target_at](../../chainbot/rules.py#L69)).
 - **All clear**: emptying your field adds 2,100 points, 30 garbage, to your next chain.
-- Both players get the **same sequence of pairs**. It is shuffled so that all four colours come equally often over the
-  whole sequence, and the first two pairs use only three colours ([make_sequence](../../chainbot/rules.py#L261)).
+- Both players get the **same sequence of pairs**. It is shuffled so that all four colours come about equally often
+  over the whole sequence. The first two pairs use only three colours: they are drawn separately and written over the
+  start of the sequence, as the real games do it ([make_sequence](../../chainbot/rules.py#L261)).
 
 ## Try it
 

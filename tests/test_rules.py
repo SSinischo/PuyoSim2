@@ -183,7 +183,7 @@ def test_compiled_kernel_matches_python_reference(rng, scratch):
         assert (a == c).all()
 
 
-def test_sequence_is_seeded_balanced_and_opens_with_three_colours():
+def test_sequence_is_seeded_nearly_balanced_and_opens_with_three_colours():
     a = make_sequence(42, 4)
     b = make_sequence(42, 4)
     c = make_sequence(43, 4)
@@ -191,10 +191,23 @@ def test_sequence_is_seeded_balanced_and_opens_with_three_colours():
     assert a.min() >= 1 and a.max() <= 4
     assert len(set(a[:2].reshape(-1).tolist())) <= 3
     counts = np.bincount(a.reshape(-1), minlength=5)[1:]
-    assert counts.max() - counts.min() <= 1
+    assert counts.max() - counts.min() <= 8       # the opening overwrites four puyos of a balanced pool
     for colors in (3, 5):
         s = make_sequence(7, colors)
         assert s.max() <= colors and len(set(s[:2].reshape(-1).tolist())) <= 3
+
+
+def test_the_pairs_after_the_opening_are_not_skewed_by_it():
+    # the colour left out of the opening used to be moved into the third pair (77% of its first puyo)
+    seqs = np.stack([make_sequence(seed, 4)[:4] for seed in range(4000)])
+    left_out = [set(range(1, 5)) - set(s[:2].reshape(-1).tolist()) for s in seqs]
+    for pair in (2, 3):
+        for half in (0, 1):
+            share = np.bincount(seqs[:, pair, half], minlength=5)[1:] / len(seqs)
+            assert np.abs(share - 0.25).max() < 0.03
+            # where the opening shows all three of its colours, the fourth is no more likely than any other
+            hits = [int(s[pair, half]) in out for s, out in zip(seqs, left_out) if len(out) == 1]
+            assert abs(np.mean(hits) - 0.25) < 0.04
 
 
 def test_margin_time_reduces_target_points():

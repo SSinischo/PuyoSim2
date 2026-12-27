@@ -326,7 +326,7 @@ def test_export_import_roundtrip(tmp_path):
 
 def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAINBOT_DATA", str(tmp_path))
-    m = Match(seed=3)
+    m = Match(seed=8)
     info = [dict(kind="human", name="You"), dict(kind="search", name="Search AI")]
     rec = Recorder(m, info)
     agents = [SearchAI("easy", seed=1), SearchAI("beginner", seed=2)]

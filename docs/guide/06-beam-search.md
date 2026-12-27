@@ -80,14 +80,14 @@ for width in (1, 4, 16, 64, 256):
 ```
 
 ```text
-width   1: 2.9 links after 12 pairs,    228 fields searched
-width   4: 3.3 links after 12 pairs,    855 fields searched
-width  16: 3.8 links after 12 pairs,  3,344 fields searched
-width  64: 4.5 links after 12 pairs, 12,546 fields searched
-width 256: 5.0 links after 12 pairs, 48,728 fields searched
+width   1: 2.5 links after 12 pairs,    232 fields searched
+width   4: 3.3 links after 12 pairs,    871 fields searched
+width  16: 4.0 links after 12 pairs,  3,405 fields searched
+width  64: 4.5 links after 12 pairs, 12,810 fields searched
+width 256: 4.9 links after 12 pairs, 49,640 fields searched
 ```
 
-Four times the width brings about half a link more, every time. The gain grows only with the logarithm of the work,
+Each fourfold step in width brings about half a link more, a bit more at the narrow end. The gain grows only with the logarithm of the work,
 which is typical for such searches. That is why making the search twice as fast ([lesson 12](12-making-it-fast.md)) is
 welcome but no miracle.
 

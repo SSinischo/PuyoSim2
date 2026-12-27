@@ -259,19 +259,19 @@ class Timing:
 
 
 def make_sequence(seed: int | None, colors: int, length: int = 128, first3: int = 2) -> np.ndarray:
-    """Balanced, seedable pair sequence shared by both players. Shape (length, 2), values 1..colors."""
+    """Seedable pair sequence shared by both players. Shape (length, 2), values 1..colors.
+
+    Every colour comes equally often, and with more than three colours the first `first3` pairs use only
+    three of them. As in the games since Puyo Puyo!! 20th Anniversary, those pairs are copied from a
+    3-colour pool of their own and overwrite what was there: the pairs after them are not affected."""
     rng = np.random.default_rng(seed)
     n = length * 2
     pool = np.array([(i % colors) + 1 for i in range(n)], dtype=np.int8)
     rng.shuffle(pool)
     k = min(n, first3 * 2)
     if colors > 3 and k > 0:
-        allowed = set((rng.permutation(colors)[:3] + 1).tolist())
-        j = k
-        for i in range(k):
-            if int(pool[i]) not in allowed:
-                while int(pool[j]) not in allowed:
-                    j += 1
-                pool[i], pool[j] = pool[j], pool[i]
-                j += 1
+        three = rng.permutation(colors)[:3] + 1
+        opening = np.array([three[i % 3] for i in range(n)], dtype=np.int8)
+        rng.shuffle(opening)
+        pool[:k] = opening[:k]
     return pool.reshape(length, 2)

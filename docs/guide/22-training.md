@@ -161,14 +161,14 @@ for shuffle in (False, True):
 ```text
 2400 examples, colours as they are
   untrained: 5% like the teacher
-  after 100 steps: error 2.00, 26% like the teacher
-  after 200 steps: error 1.12, 21% like the teacher
-  after 300 steps: error 0.92, 22% like the teacher
+  after 100 steps: error 1.53, 28% like the teacher
+  after 200 steps: error 1.52, 30% like the teacher
+  after 300 steps: error 1.18, 28% like the teacher
 2400 examples, colours shuffled
   untrained: 5% like the teacher
-  after 100 steps: error 2.42, 27% like the teacher
-  after 200 steps: error 2.01, 28% like the teacher
-  after 300 steps: error 2.45, 35% like the teacher
+  after 100 steps: error 1.93, 34% like the teacher
+  after 200 steps: error 2.02, 34% like the teacher
+  after 300 steps: error 1.99, 36% like the teacher
 ```
 
 Without shuffling, the error on the training examples falls quickly, but on new games the network does not get any

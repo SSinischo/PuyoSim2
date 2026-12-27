@@ -129,8 +129,8 @@ for threads in (1, 8):
 after (1, 2):     22 orders of moves,    22 different fields
 after (2, 3):    484 orders of moves,   460 different fields
 after (1, 4): 10,648 orders of moves, 9,808 different fields
-1 thread(s): move 0, value 5316.422895, plan [0, 0, 0]
-8 thread(s): move 0, value 5316.422895, plan [0, 0, 0]
+1 thread(s): move 0, value 5182.898949, plan [0, 0, 0]
+8 thread(s): move 0, value 5182.898949, plan [0, 0, 0]
 ```
 
 And the time (yours will differ):

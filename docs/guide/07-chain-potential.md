@@ -92,14 +92,14 @@ for pair in range(1, 60):
 ```
 
 ```text
-pair  4: score   32, waiting:  1 links,     40 points
-pair  8: score   65, waiting:  3 links,  1,400 points
-pair 12: score   86, waiting:  5 links,  5,900 points
-pair 16: score  118, waiting:  5 links,  6,620 points
-pair 20: score  142, waiting:  7 links, 16,020 points
-pair 24: score  169, waiting:  9 links, 30,820 points
-pair 28: score  187, waiting: 11 links, 59,320 points
-pair 31: fire! score 72,842
+pair  4: score   38, waiting:  1 links,     40 points
+pair  8: score   79, waiting:  2 links,    540 points
+pair 12: score  111, waiting:  3 links,  1,180 points
+pair 16: score  139, waiting:  5 links,  6,580 points
+pair 20: score  161, waiting:  8 links, 23,320 points
+pair 24: score  176, waiting:  9 links, 30,900 points
+pair 28: score  226, waiting: 10 links, 44,640 points
+pair 31: fire! score 60,413
 ```
 
 ## Check yourself

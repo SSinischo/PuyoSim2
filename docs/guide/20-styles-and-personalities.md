@@ -97,7 +97,7 @@ from chainbot.session import make_agent
 players = {"strong": "search:strong", "tower": "custom:builtin-tower", "gtr": "custom:builtin-gtr", "flat": "custom:builtin-flat"}
 pictures = []
 for spec in players.values():
-    m = Match(kinds=["puyo"], seed=7)
+    m = Match(kinds=["puyo"], seed=1)
     ai = make_agent(spec)
     ai.rng = np.random.default_rng(1)                       # the same dice for everybody
     for _ in range(20):
@@ -113,23 +113,23 @@ for rows in zip(*pictures):
 ```
 
 ```text
-strong   tower    gtr      flat
-......   Y.....   ......   ......
-......   B.....   ......   ......
+strong   tower    gtr      flat  
 ......   G.....   ......   ......
-......   Y.....   ......   G.....
-YG...R   YR....   ....G.   RG....
-YY...G   YGGR..   ..RYB.   YBBY..
-RR.BBG   GRGB..   YBGGGR   YGYB..
-RG.RYB   RRYB..   BBRRYY   YGGY.B
-GBBYGG   GGYR..   YGRGGY   GYRYRR
-GBYBRY   GBYGRB   YYGYGB   GGRYGR
-GYGGRY   YBBYYY   RGRYBB   RRYBBB
-RYYGRY   YRRGGG   GGRRYY   GGRYYG
+......   R.....   ......   ......
+......   YY....   ......   R.....
+Y.....   RB....   ....RR   R....B
+RR....   YB....   Y..YBR   G....Y
+YR..G.   YY....   B..BGY   YG...R
+RB..YR   RR....   R..BGY   YR...R
+RBYBGR   RYB..B   R..BYG   YR...R
+YYBYBB   YGGRRY   B..YYG   RYY..Y
+YRRGYB   YYBBBR   BGYRRY   RRY.BY
+RYRBYY   RGGYYR   RRYRYY   YYG.BR
+RRBBGG   RRBBBR   RBBBRR   RRYGGB
 ```
 
-The GTR is in the bottom right corner of the third field: two yellow, on them two blue with a yellow beside, and one
-more blue on top.
+The GTR is in the bottom right corner of the third field: two red, on them two yellow with a red beside, and one
+more yellow on top.
 
 ## Check yourself
 

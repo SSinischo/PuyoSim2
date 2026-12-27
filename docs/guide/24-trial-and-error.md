@@ -139,11 +139,11 @@ for n in sorted(lands):
 ```
 
 ```text
-after placement 1           23%
-after placement 2           55%
-after placement 3           15%
-after placement 4            4%
-after placement 5 or later   3%
+after placement 1           18%
+after placement 2           68%
+after placement 3           10%
+after placement 4            3%
+after placement 5 or later   1%
 ```
 
 The old model said "always after the first".
