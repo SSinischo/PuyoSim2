@@ -326,7 +326,7 @@ def test_export_import_roundtrip(tmp_path):
 
 def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAINBOT_DATA", str(tmp_path))
-    m = Match(seed=8)
+    m = Match(seed=3)
     info = [dict(kind="human", name="You"), dict(kind="search", name="Search AI")]
     rec = Recorder(m, info)
     agents = [SearchAI("easy", seed=1), SearchAI("beginner", seed=2)]
@@ -342,9 +342,11 @@ def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     path = rec.save(replays_dir(tmp_path))
     assert path is not None and list_replays(replays_dir(tmp_path)) == [path]
     data = load_replay(path)
-    assert data["winner"] == m.winner and len(data["moves"]) == m.players[0].moves + m.players[1].moves
+    # the game can end while the last recorded placement is still falling: it is in the replay, but never locked
+    n = [sum(mv["p"] == i for mv in data["moves"]) for i in (0, 1)]
+    assert data["winner"] == m.winner and 0 <= sum(n) - m.players[0].moves - m.players[1].moves <= 1
     samples = list(replay_samples(data, kinds=("human",)))
-    assert len(samples) == m.players[0].moves
+    assert len(samples) == n[0]
     obs, mi, z, mn = samples[0]
     assert z in (1.0, -1.0, 0.0) and 0 <= mi < 22 and not obs.board.any()
 
@@ -353,7 +355,7 @@ def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     bot = store.create("Student", TINY, settings=dict(budget_games=8, learn_search=False, selfplay=False,
                                                        learn_user=True))["id"]
     tr = Trainer(tmp_path, bot, FAST)
-    assert tr.load_user_data() == m.players[0].moves and tr.user.n == m.players[0].moves
+    assert tr.load_user_data() == n[0] and tr.user.n == n[0]
     assert tr.load_user_data() == 0                    # files are only read once
     assert (tr.user.column("wp") == 1.0).all()         # the human's moves are copied
 
@@ -375,7 +377,8 @@ def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     rec2.finish(m2)
     other.data.update(winner=m2.winner)
     rec2.save(replays_dir(tmp_path))
-    other.save(replays_dir(tmp_path))                  # a different seed: a different file name
+    other.save(replays_dir(tmp_path))
+    assert len(list_replays(replays_dir(tmp_path))) == 3
     n_h = sum(1 for mv in rec2.data["moves"] if mv["p"] == 0)     # recorded moves (the last may not lock)
     n_b = sum(1 for mv in rec2.data["moves"] if mv["p"] == 1)
     before = tr.user.n
@@ -387,6 +390,20 @@ def test_replays_record_and_feed_imitation(tmp_path, monkeypatch):
     if tr.user.n >= 64:
         tr.run()
         assert store.load_meta(bot)["steps"] > 0
+
+
+def test_a_replay_never_overwrites_another(tmp_path):
+    """File names are time and seed: two games with the same seed can end in the same second."""
+    recs = []
+    for name in ("first", "second", "third"):
+        m = Match(seed=7)
+        rec = Recorder(m, [dict(kind="human", name=name), dict(kind="search", name="AI")])
+        m.advance()
+        rec.add(0, m.observe(0), 2, 0)
+        recs.append(rec)
+    paths = [rec.save(tmp_path) for rec in recs]
+    assert len(set(paths)) == 3 and set(list_replays(tmp_path)) == set(paths)
+    assert [load_replay(p)["players"][0]["name"] for p in paths] == ["first", "second", "third"]
 
 
 def test_efficiency_term_penalises_wasted_blobs():

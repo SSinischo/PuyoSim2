@@ -87,9 +87,9 @@ width  64: 4.5 links after 12 pairs, 12,810 fields searched
 width 256: 4.9 links after 12 pairs, 49,640 fields searched
 ```
 
-Each fourfold step in width brings about half a link more, a bit more at the narrow end. The gain grows only with the logarithm of the work,
-which is typical for such searches. That is why making the search twice as fast ([lesson 12](12-making-it-fast.md)) is
-welcome but no miracle.
+Each fourfold step in width brings about half a link more, a bit more at the narrow end. The gain grows only with the
+logarithm of the work, which is typical for such searches. That is why making the search twice as fast
+([lesson 12](12-making-it-fast.md)) is welcome but no miracle.
 
 ## Check yourself
 

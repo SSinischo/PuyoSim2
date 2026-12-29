@@ -98,8 +98,11 @@ class Recorder:
         if not self.data["moves"]:
             return None
         directory.mkdir(parents=True, exist_ok=True)
-        name = time.strftime("%Y%m%d-%H%M%S") + f"-{self.data['seed'] % 10000:04d}.json.gz"
-        path = directory / name
+        name = time.strftime("%Y%m%d-%H%M%S") + f"-{self.data['seed'] % 10000:04d}"
+        path, k = directory / f"{name}.json.gz", 1
+        while path.exists():                      # another game with this seed ended in the same second
+            k += 1
+            path = directory / f"{name}-{k}.json.gz"
         save_replay(self.data, path)
         return path
 

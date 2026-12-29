@@ -47,10 +47,12 @@ def test_all_clear_value_steers_the_search():
     assert sc.all_clear_reach(b.copy(), hs, 4, *scr) == 0.0     # a stray blob that would stay
 
 
-def _three_chain(seed=2):
+def _three_chain():
     """Column 0, bottom to top: C B A A A B B B C C C. One more A beside the As starts a 3-chain
-    (at least 14 garbage); column 1 holds a filler so the A lands beside them."""
-    m = Match(seed=seed)
+    (at least 14 garbage); column 1 holds a filler so the A lands beside them. The visible pairs are
+    fixed: they decide how well the opponent could answer."""
+    m = Match(seed=1)
+    m.seq[:3] = [(3, 1), (4, 4), (4, 1)]
     m.advance()
     a = m.players[0]
     ca, cc = m.pair(0)
@@ -79,7 +81,7 @@ def test_absorbing_takes_a_small_attack_instead_of_countering():
 def test_follow_up_counts_garbage_already_on_its_way():
     """The opponent needs 24 more garbage to be buried and 20 of ours is already on its way: the
     3-chain does not kill on its own, but does with follow-up on."""
-    m = _three_chain(seed=3)
+    m = _three_chain()
     opp = m.players[1]
     opp.board[:, :8] = 6                         # 8 rows of garbage: 24 more fill the spawn column
     opp.incoming = 20
@@ -102,6 +104,14 @@ def test_early_crush_fires_only_when_it_disables_the_opponent():
     assert _with("strong").decide(obs).intent == "build"
     d = _with("strong", crush_moves=30, crush_garbage=10).decide(obs)
     assert d.intent == "harass" and "early crush" in d.note and d.chain == 3, d
+    # with these pairs the opponent could answer with a small chain, and too little would be left: no crush
+    m = _three_chain()
+    m.seq[:3] = [(1, 4), (2, 2), (1, 2)]
+    m.players[0].board[0, :11] = [3, 2, 1, 1, 1, 2, 2, 2, 3, 3, 3]
+    m.players[0].board[1, :2] = 4
+    m.players[1].board[:, :8] = 6
+    d = _with("strong", crush_moves=30, crush_garbage=10).decide(m.observe(0))
+    assert "early crush" not in d.note, d
 
 
 def test_personalities_round_trip_and_play(tmp_path):
