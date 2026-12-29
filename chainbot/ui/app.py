@@ -393,15 +393,20 @@ class MainWindow(QMainWindow):
     def on_tab(self, i):
         w = self.tabs.widget(i)
         if w is self.play:
-            self.play.view.setFocus()
+            self.focus_board()
         else:
             if self.play.session is not None and not self.play.session.paused and self.play.session.human is not None \
                     and not self.play.session.match.over:
                 self.play.toggle_pause()          # do not let a human game run unattended
-            if w is self.puyo_lab:
-                self.puyo_lab.canvas.setFocus()
-            elif w is self.tetris_lab:
-                self.tetris_lab.canvas.setFocus()
+            self.focus_board()
+
+    def focus_board(self):
+        """Give the keys to the game of the page that is open."""
+        w = self.tabs.currentWidget()
+        if w is self.play:
+            self.play.view.setFocus()
+        elif w in (self.puyo_lab, self.tetris_lab):
+            w.canvas.setFocus()
 
     def open_bot(self, bot_id):
         """Show a bot on the Bots & Training page."""
@@ -435,7 +440,7 @@ class MainWindow(QMainWindow):
                 self.play.session.reload_key_repeat()
             for page in (self.puyo_lab, self.tetris_lab):
                 page.reload_controls()
-        self.play.view.setFocus()
+        self.focus_board()
 
     def update_controls_button(self):
         self.b_controls.setText("Controls" + self.play.key_hint("help"))
@@ -448,7 +453,7 @@ class MainWindow(QMainWindow):
             for page in (self.play, self.puyo_lab, self.tetris_lab):
                 page.reload_controls()
             self.update_controls_button()
-        self.play.view.setFocus()
+        self.focus_board()
 
     def closeEvent(self, e):
         self.settings["window"] = [self.width(), self.height()]

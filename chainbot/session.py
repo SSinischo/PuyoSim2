@@ -113,6 +113,14 @@ def _puyo_pop_origin(board, mark):
     return float(col), float(row), int(primary)
 
 
+def countdown_step(left: int, since_go: int):
+    """What a countdown shows with `left` frames to go, or `since_go` frames after its end: the text and the
+    progress 0..1 within that step, or None once GO! is gone."""
+    if left > 0:
+        return str((left - 1) // 60 + 1), 1.0 - ((left - 1) % 60 + 1) / 60.0
+    return ("GO!", since_go / GO_FRAMES) if since_go < GO_FRAMES else None
+
+
 class HumanInput:
     """Keyboard state -> per-frame inputs, with delayed auto-repeat for held left/right."""
 
@@ -311,12 +319,7 @@ class GameSession:
 
     def countdown_text(self):
         """('3' / '2' / '1' / 'GO!', progress 0..1 within that step) while it shows, else None."""
-        if self.countdown > 0:
-            left = self.countdown - 1
-            return str(left // 60 + 1), 1.0 - (left % 60 + 1) / 60.0
-        if self.countdown_total and self.match.frame < GO_FRAMES:
-            return "GO!", self.match.frame / GO_FRAMES
-        return None
+        return countdown_step(self.countdown, self.match.frame if self.countdown_total else GO_FRAMES)
 
     def hint_decision(self):
         return self.hint_job.decision if self.hint_job is not None else None

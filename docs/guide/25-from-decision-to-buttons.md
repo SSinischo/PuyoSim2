@@ -10,10 +10,10 @@ whatever the AIs are thinking about.
 
 ## One frame
 
-A timer in the window fires every 16 ms ([on_frame](../../chainbot/ui/play.py#L1082)). It measures how much time has
+A timer in the window fires every 16 ms ([on_frame](../../chainbot/ui/play.py#L1067)). It measures how much time has
 really passed and converts it into whole frames. If the computer is slow, pictures are skipped, never rule steps. (Only
 after a gap of more than a tenth of a second does the game wait instead of catching up.) Each frame is one call of
-[GameSession.tick](../../chainbot/session.py#L469):
+[GameSession.tick](../../chainbot/session.py#L472):
 
 1. Every [AIController](../../chainbot/ai/controller.py#L134) sets the keys of its player for this frame.
 2. Your keyboard sets yours, with the delayed auto-repeat for held keys.

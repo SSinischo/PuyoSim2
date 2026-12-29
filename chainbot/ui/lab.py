@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF
-from PySide6.QtGui import QKeySequence, QPainter, QColor, QPen, QLinearGradient, QRadialGradient
+from PySide6.QtGui import QKeySequence, QPainter, QShortcut, QColor, QPen, QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QFormLayout, QPushButton, QComboBox,
     QSpinBox, QCheckBox, QLabel, QScrollArea, QDialog, QDialogButtonBox, QTextBrowser,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from ..engine import Match, PH_FALL, PH_POP, DX
 from ..rules import MOVE_X, MOVE_ROT
 from ..ai.search import SearchAI, PRESETS as PUYO_PRESETS
-from ..session import HumanInput
+from ..session import HumanInput, countdown_step, COUNTDOWN_FRAMES, GO_FRAMES
 from ..settings import DEFAULTS, PLAY_ACTIONS
 from ..tetris import core as tc, openbook
 from ..tetris.rules import W as TW, VIS as TVIS, PIECE_NAMES, CELLS, TetrisTiming
@@ -45,7 +45,7 @@ from ..lab.puyo_lab import (
 )
 from ..lab.tetris_lab import TetrisLabGame, TetrisLabSettings
 from . import theme
-from .board import NEXT_PAIR_RIGHT, draw_next_queue, font, mix_color, next_queue_height, with_alpha
+from .board import NEXT_PAIR_RIGHT, draw_countdown, draw_next_queue, font, mix_color, next_queue_height, with_alpha
 from .controls import build_keymap, display_name
 from .tboard import HOLD_LEFT, NEXT_RIGHT, SCALE, TFieldPainter, draw_tetris_hold, draw_tetris_next
 from .widgets import Section
@@ -105,6 +105,7 @@ def _show_summary_dialog(
     record: RecordResult | None,
     on_retry,
     on_free,
+    retry_keys=(),
 ):
     dlg = QDialog(parent)
     dlg.setWindowTitle(f"{title} — Summary")
@@ -140,6 +141,8 @@ def _show_summary_dialog(
     row.addWidget(b_close)
     lay.addLayout(row)
     b_retry.clicked.connect(lambda: (dlg.accept(), on_retry()))
+    for code in retry_keys:
+        QShortcut(QKeySequence(code), dlg, b_retry.click)
     b_free.clicked.connect(lambda: (dlg.accept(), on_free()))
     b_close.clicked.connect(dlg.reject)
     dlg.exec()
@@ -199,6 +202,9 @@ class LabPage(QWidget):
         self._hint_pool = ThreadPoolExecutor(1)
         self._last_t = time.perf_counter()
         self._behind_ms = 0.0                          # time the game still has to catch up with
+        self.countdown = 0                             # frames of "3, 2, 1" left; the game stands still meanwhile
+        self._since_go = GO_FRAMES                     # frames since the countdown ended ("GO!" shows at first)
+        self._not_started = True                       # no countdown yet and no piece placed in this game
 
     def _start_clock(self):
         self.timer = QTimer(self)
@@ -254,6 +260,16 @@ class LabPage(QWidget):
             self.canvas.update()
         return True
 
+    def keyPressEvent(self, e):
+        """Keys that the focused part of the side panel has no use for: "new game" works from there too."""
+        if not e.isAutoRepeat() and self.keymap.get(int(e.key())) == "new_game":
+            self.new_game()
+            return
+        super().keyPressEvent(e)
+
+    def _new_game_keys(self) -> list:
+        return [code for code, action in self.keymap.items() if action == "new_game"]
+
     def _feed_keys(self, inp, in_play: bool):
         """The keys of one frame. Paused, "down" counts once per press (it moves or drops the piece at once)."""
         if in_play:
@@ -277,9 +293,18 @@ class LabPage(QWidget):
         moves = self._moves()
         while self._behind_ms >= FRAME_MS:
             self._behind_ms -= FRAME_MS
+            if self.countdown > 0:
+                self.countdown -= 1
+                self._not_started = self.countdown > 0
+                self._since_go = 0
+                self.keys.queue.clear()                 # taps during the countdown don't carry into the game
+                self._down_pressed = False
+                continue
+            self._since_go = min(self._since_go + 1, GO_FRAMES)
             self._feed_keys(*self._inputs())
             self.game.update(FRAME_MS)
         if self._moves() != moves:
+            self._not_started = False
             self._refresh_after_move()
         elif self.game.ch.active:
             self._update_ch_hud()
@@ -287,6 +312,16 @@ class LabPage(QWidget):
             self._compute_hint()
         self._take_hint()
         self.canvas.update()
+
+    def _start_countdown(self):
+        """3, 2, 1 before a new game that runs by itself (live or a challenge). In the other modes the piece waits
+        for the player anyway; a game that is still untouched then gets its countdown when it goes live."""
+        wanted = self.game.s.mode == "live" and self._not_started and self._moves() == 0
+        self.countdown = COUNTDOWN_FRAMES if wanted else 0
+        self._since_go = GO_FRAMES
+
+    def countdown_text(self):
+        return countdown_step(self.countdown, self._since_go)
 
     # ------------------------------------------------------------------ hints
     def _compute_hint(self):
@@ -312,6 +347,8 @@ class LabPage(QWidget):
             traceback.print_exc()                       # no hint for this piece, but the reason must not be lost
 
     def play_bot_move(self):
+        if self.countdown > 0:
+            return
         if self.current_hint is None:
             if self._hint_job is None:
                 self._ask_hint()
@@ -323,13 +360,18 @@ class LabPage(QWidget):
 
     # ------------------------------------------------------------------ games and challenges
     def set_mode(self, m: str):
+        before = self.game.s.mode
         self.game.set_mode(m)
+        if self.game.s.mode != before:
+            self._start_countdown()
         self.refresh_all()
         self.canvas.setFocus()
 
     def new_game(self):
         self.game.new_game()
         self.keys.reset()
+        self._not_started = True
+        self._start_countdown()
         self._compute_hint()
         self.refresh_all()
         self.canvas.setFocus()
@@ -578,6 +620,9 @@ class PuyoLabCanvas(LabCanvas):
             p.setPen(theme.GOOD if (g.ch.active and g.ch.won) else theme.BAD)
             p.setFont(font(max(18, cell * 0.75), True))
             p.drawText(rect, Qt.AlignCenter, msg)
+        cd = self.page.countdown_text()
+        if cd is not None:
+            draw_countdown(p, rect, rect.width() / 6, *cd)      # as large as on the VS page, whatever the board size
         p.end()
 
 
@@ -935,7 +980,7 @@ class PuyoLabPage(LabPage):
         _show_summary_dialog(
             self, title=puyo_challenge_name(c), won=st.won, reason=st.reason, metric=meta.metric,
             value=val, elapsed_ms=st.elapsed_ms, mod_label=mod_label, stats_html=stats,
-            record=st.record, on_retry=self.new_game, on_free=self._exit_challenge,
+            record=st.record, on_retry=self.new_game, on_free=self._exit_challenge, retry_keys=self._new_game_keys(),
         )
         self.refresh_all()
 
@@ -1141,6 +1186,9 @@ class TetrisLabCanvas(LabCanvas):
             p.setPen(theme.GOOD if (g.ch.active and g.ch.won) else theme.BAD)
             p.setFont(font(max(16, b * 0.95), True))
             p.drawText(r, Qt.AlignCenter, msg)
+        cd = self.page.countdown_text()
+        if cd is not None:
+            draw_countdown(p, r, c, *cd)
         p.end()
 
 
@@ -1520,7 +1568,7 @@ class TetrisLabPage(LabPage):
         _show_summary_dialog(
             self, title=tetris_challenge_name(c), won=st.won, reason=st.reason, metric=meta.metric,
             value=val, elapsed_ms=st.elapsed_ms, mod_label=mod_label, stats_html=stats,
-            record=st.record, on_retry=self.new_game, on_free=self._exit_challenge,
+            record=st.record, on_retry=self.new_game, on_free=self._exit_challenge, retry_keys=self._new_game_keys(),
         )
         self.refresh_all()
 

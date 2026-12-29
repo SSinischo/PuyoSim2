@@ -68,7 +68,8 @@ missing blobs go, and says how many of the equally likely next pairs would fire 
 "7/16 pairs").
 
 **Labs (Puyo Lab, Tetris Lab).** One field to practise on. It can run in real time, be paused (place the piece at
-leisure) or be edited, with undo and redo in every mode. Hints come from any AI and are worked out in the background,
+leisure) or be edited, with undo and redo in every mode. A game in real time and every challenge start with the same
+3, 2, 1 as on the Play page, and F2 starts a new one from anywhere on the page. Hints come from any AI and are worked out in the background,
 so they never hold up the game. Each lab has timed challenges with high scores (Puyo: Score Rush, Chain Crucible, Pop
 Blitz, Chain Ladder, Fever Frenzy, Garbage Gauntlet; Tetris: 40-Line Flash, Ultra Surge, Line Harvest, Cheese Carver,
 Spin Doctor, Combo Tower, Marathon Ascent), and the Tetris Lab has an opening trainer. The labs use the keys and the

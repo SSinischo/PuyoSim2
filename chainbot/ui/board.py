@@ -762,6 +762,22 @@ def draw_styled_text(p: QPainter, cx: float, cy: float, text: str, f: QFont, fil
     p.restore()
 
 
+def draw_countdown(p: QPainter, rect: QRectF, cell: float, text: str, prog: float):
+    """One step of the countdown ("3", "2", "1", "GO!") over a field; prog runs from 0 to 1 within the step."""
+    go = text == "GO!"
+    scale = 1.3 - 0.3 * min(1.0, prog * 4)            # each number lands big, then settles
+    alpha = 1.0 if prog < 0.7 else max(0.0, 1.0 - (prog - 0.7) / 0.3)
+    if not go:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 110))
+        p.drawRoundedRect(rect.adjusted(-4, -4, 4, 4), 8, 8)
+    p.setFont(font(cell * (1.55 if go else 2.8) * scale, True))
+    p.setPen(QColor(0, 0, 0, int(150 * alpha)))
+    p.drawText(rect.translated(3, 3), Qt.AlignCenter, text)
+    p.setPen(with_alpha(theme.GOOD if go else theme.WARN, alpha))
+    p.drawText(rect, Qt.AlignCenter, text)
+
+
 def puyo_popup_state(fp: FieldPainter, popup, frame: int):
     """Compute Puyo popup geometry, color, scale, and alpha for ``frame`` (or None if expired)."""
     if isinstance(popup, dict):

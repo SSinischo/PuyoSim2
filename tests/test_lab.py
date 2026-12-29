@@ -343,6 +343,7 @@ def test_lab_clock_runs_at_60_frames_whatever_the_timer_does(tmp_path, qapp):
         page = PuyoLabPage(None, HighScoreStore(tmp_path / "hs.json"))
         page.timer.stop()
         page.set_mode("live")
+        page.countdown = 0
         start = page.game.frame
         t = 0.0
         while t < 1000.0:
@@ -351,6 +352,101 @@ def test_lab_clock_runs_at_60_frames_whatever_the_timer_does(tmp_path, qapp):
         counts.append((page.game.frame - start) * 1000.0 / t)
         page.close()
     assert all(58.5 <= c <= 60.5 for c in counts), counts
+
+
+def test_labs_count_down_before_a_game_in_real_time(tmp_path, qapp):
+    from PySide6.QtCore import Qt
+    from chainbot.session import COUNTDOWN_FRAMES, GO_FRAMES
+    from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
+
+    def run(page, frames):
+        for _ in range(frames):
+            page.advance(FRAME + 1e-6)
+
+    for cls, pick in ((PuyoLabPage, "score_rush"), (TetrisLabPage, "ultra_surge")):
+        page = cls(None, HighScoreStore(tmp_path / "hs.json"))
+        page.timer.stop()
+        page.canvas.resize(700, 800)
+        frame = (lambda: page.game.frame) if cls is PuyoLabPage else (lambda: page.game.m.frame)
+        piece = (lambda: page.game.piece) if cls is PuyoLabPage else (lambda: page.game.p.piece)
+        try:
+            assert page.countdown_text() is None                # paused: the piece waits anyway
+            page.set_mode("live")
+            assert page.countdown_text() == ("3", 0.0)
+            start, x = frame(), piece().x
+            run(page, 70)
+            assert page.countdown_text()[0] == "2" and frame() == start
+            page.canvas.grab()
+            page.play_bot_move()                                # neither the AI nor a tap gets in early
+            page.on_key(Qt.Key_A, True)
+            page.on_key(Qt.Key_A, False)
+            page.on_key(Qt.Key_W, True)
+            run(page, COUNTDOWN_FRAMES - 70)
+            assert page.countdown_text() == ("GO!", 0.0) and frame() == start
+            page.canvas.grab()
+            run(page, GO_FRAMES)
+            assert page.countdown_text() is None and frame() == start + GO_FRAMES
+            assert page._moves() == 0 and piece().x == x
+            # a pause in the middle of a game is not a new start
+            page.set_mode("paused")
+            page.set_mode("live")
+            assert page.countdown == 0
+            # a restart is, also during the countdown; leaving live ends it
+            page.on_key(Qt.Key_F2, True)
+            run(page, 30)
+            page.on_key(Qt.Key_F2, True)
+            assert page.countdown == COUNTDOWN_FRAMES
+            page.set_mode("paused")
+            assert page.countdown_text() is None
+            # the clock of a challenge starts with the game
+            page.cb_ch.setCurrentIndex(page.cb_ch.findData(pick))
+            page._start_challenge()
+            left = page.game.ch.remaining_ms
+            run(page, COUNTDOWN_FRAMES)
+            assert page.game.ch.remaining_ms == left and page.game.ch.elapsed_ms == 0
+            run(page, 2)
+            assert page.game.ch.remaining_ms < left
+        finally:
+            page.close()
+
+
+def test_new_game_key_works_wherever_the_focus_is(tmp_path, qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QScrollArea
+    from chainbot.ui.lab import PuyoLabPage, TetrisLabPage
+    for cls in (PuyoLabPage, TetrisLabPage):
+        page = cls(None, HighScoreStore(tmp_path / "hs.json"))
+        page.timer.stop()
+        try:
+            page.show()
+            for w in (page.canvas, page.sp_ch_time, page.info_view, page.findChild(QScrollArea)):
+                before = page.game.seed if cls is PuyoLabPage else page.game.m
+                QTest.keyClick(w, Qt.Key_F2)
+                assert (page.game.seed if cls is PuyoLabPage else page.game.m) != before, type(w).__name__
+        finally:
+            page.close()
+
+
+def test_new_game_key_plays_a_finished_challenge_again(qapp):
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
+    from chainbot.ui import lab
+    parent, calls = QWidget(), []
+
+    def press():
+        dlg = QApplication.activeModalWidget()
+        QTest.keyClick(dlg, Qt.Key_F2)
+        if dlg.isVisible():
+            dlg.reject()                                        # (do not hang the tests)
+
+    QTimer.singleShot(50, press)
+    lab._show_summary_dialog(
+        parent, title="T", won=True, reason="", metric="score", value=1.0, elapsed_ms=1.0, mod_label="", stats_html="",
+        record=None, on_retry=lambda: calls.append("retry"), on_free=lambda: calls.append("free"),
+        retry_keys=[int(Qt.Key_F2), int(Qt.Key_R)])
+    assert calls == ["retry"]
 
 
 def test_lab_keys_follow_the_controls_and_repeat(tmp_path, qapp):

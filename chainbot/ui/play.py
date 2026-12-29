@@ -21,7 +21,7 @@ from ..tetris import openbook
 from .tboard import (draw_tetris_player, draw_tetris_side, draw_gauge, draw_warning, tplan_cells, tetris_stats_line,
                      GAUGE_W)
 from . import theme
-from .board import (draw_player, draw_next_queue, draw_garbage_indicator,
+from .board import (draw_player, draw_next_queue, draw_countdown, draw_garbage_indicator,
                     draw_name_header, draw_score_footer, plan_cells, font)
 from .controls import build_keymap, normalize, display_name
 from .garbagefx import draw_shots, source_point
@@ -283,23 +283,8 @@ class GameView(QWidget):
                        lambda i: QPointF(xs[i] + tray_x * 0.35, top - 0.625 * cell), cell)
         cd = s.countdown_text()
         if cd is not None:
-            text, prog = cd
-            go = text == "GO!"
-            scale = 1.3 - 0.3 * min(1.0, prog * 4)            # each number lands big, then settles
-            alpha = 1.0 if prog < 0.7 else max(0.0, 1.0 - (prog - 0.7) / 0.3)
             for x0 in xs:
-                r = QRectF(x0, top + cell, field_w, VIS * cell)
-                if not go:
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(0, 0, 0, 110))
-                    p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), 8, 8)
-                p.setFont(font(cell * (1.55 if go else 2.8) * scale, True))
-                p.setPen(QColor(0, 0, 0, int(150 * alpha)))
-                p.drawText(r.translated(3, 3), Qt.AlignCenter, text)
-                c = QColor(theme.GOOD if go else theme.WARN)
-                c.setAlphaF(alpha)
-                p.setPen(c)
-                p.drawText(r, Qt.AlignCenter, text)
+                draw_countdown(p, QRectF(x0, top + cell, field_w, VIS * cell), cell, *cd)
         # centre / side HUD: clean match clock pill + active status badges only
         secs = m.frame // 60
         clock_text = f"{secs // 60}:{secs % 60:02d}"
