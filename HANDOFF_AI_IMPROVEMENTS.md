@@ -339,6 +339,30 @@ height weights changed little, so the texts now say what they really do.
 - One look means little: three variants that led by 2 points after 1,000 games had no lead after 2,000 to 4,000 more, and
   Aggressive looked like 44.3% of 512 games against its old version and is 49.3% of 2,816.
 
+## Opening pairs dealt as in the real games (2026-12-27, reviewed 2026-12-28)
+
+The first two pairs show at most three colours. `make_sequence` used to get there by moving the fourth colour into the next
+places, so the third pair brought it far too often (77% and 53% of its two puyos instead of 25%). Now the opening is copied
+from a shuffled three-colour pool, as in the games since 20th Anniversary. A seed therefore deals other opening pairs than
+before; replays are not affected, because they store the fields and pairs themselves.
+
+The AIs were tuned with the old dealing. It makes no measurable difference to them, so nothing was tuned or rated again. Old
+against new dealing on the same seeds:
+
+| | Old | New | Difference |
+|---|---|---|---|
+| Level 4 against 3 (240 games each) | 79.6% | 80.0% | +0.4 +-3.5 |
+| Level 5 against 4 | 75.0% | 72.5% | -2.5 +-4.0 |
+| Level 6 against 5 | 77.5% | 80.0% | +2.5 +-3.9 |
+| Level 7 against 6 | 74.2% | 74.2% | 0.0 +-3.8 |
+| Hard, first big chain alone (200 games) | 9.89 links | 10.03 | +0.14 +-0.25 |
+| Strong, first big chain alone (80 games) | 10.86 links | 10.85 | -0.01 +-0.46 |
+| All-Clear Hunter, all clear in its first 12 pairs against Hard (200 games) | 15.5% | 16.0% | +0.5 +-3.6 |
+| Fact Bot against level 6.5 (620 games) | 66.1% | 67.9% | +1.8 +-2.6 |
+| Survival Bot against level 6.5 (370 games) | 67.8% | 66.2% | -1.6 +-3.6 |
+
+One look means little here too: after 120 games Fact Bot seemed to have lost 15.0 +-5.5 points; 500 new games gave +5.8 +-3.0.
+
 ## Verification & Remaining Optional Next Steps
 
 - **Full test suite**: All tests pass (`.venv\Scripts\python.exe -m pytest -q`).
