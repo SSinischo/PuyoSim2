@@ -161,3 +161,31 @@ def test_replays_show_the_whole_queue_and_hold_of_whoever_moves(kinds, qapp, mon
             # nothing, labels included, runs into the sides of the view
             edge = {img.pixelColor(x, y).name() for x in (0, img.width() - 1) for y in range(img.height())}
             assert edge == {QColor(theme.BG).name()}, (kinds, mover, w, h)
+
+
+def test_no_animations_reaches_the_play_page_and_the_labs(win, qapp):
+    from PySide6.QtGui import QPixmap
+    from chainbot.ui.app import SettingsDialog
+    d = SettingsDialog(win, win.settings)
+    assert not d.no_anim.isChecked()                                           # off by default
+    d.no_anim.setChecked(True)
+    assert d.apply() is True and win.settings["no_animations"] is True
+    assert win.settings.timing().pop == 47                                     # the saved timing keeps its values
+    win.play.new_game()
+    s = win.play.session
+    assert s.match.timing.instant and s.match.ttiming.instant
+    s.popups[0] = {"text": "5-chain!", "frame": 0, "chain": 5, "col": None, "row": None, "color": None, "shown": 0.0}
+    win.play.view.resize(900, 700)
+    win.play.view.render(QPixmap(900, 700))
+    lab = win.puyo_lab
+    lab.reload_animations()
+    win.tetris_lab.reload_animations()
+    assert lab.game.timing.instant and win.tetris_lab.game.m.ttiming.instant
+    d = SettingsDialog(win, win.settings)
+    d.defaults()
+    assert d.apply() is True and win.settings["no_animations"] is False
+    lab.game.s.challenge.id = "score_rush"                                     # a running challenge starts again
+    lab.new_game()
+    lab.game.moves = 3
+    lab.reload_animations()
+    assert not lab.game.timing.instant and lab.game.moves == 0 and lab.game.ch.active

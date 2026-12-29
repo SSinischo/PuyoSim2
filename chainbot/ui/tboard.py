@@ -14,7 +14,7 @@ from ..tetris import core as tc
 from ..tetris.engine import PH_FALL, PH_CLEAR
 from ..tetris.rules import W, H, VIS, CELLS, GARBAGE_COLOR, TS_NONE, TS_MINI, TS_FULL
 from . import theme
-from .board import font, with_alpha, draw_styled_text
+from .board import font, with_alpha, draw_styled_text, popup_frame
 
 SCALE = 12.0 / 20.0          # block size relative to a Puyo cell
 HIDDEN_SHOWN = 1.5           # rows above the field shown dimmed (where pieces spawn)
@@ -413,7 +413,7 @@ def draw_tetris_player(p: QPainter, x0, top, cell, player, frame, ghost=None, po
         for cx_, cy_ in pc.cells():
             fp.block(cx_, cy_, pc.type + 1)
     if popup:
-        draw_tetris_popup(p, fp, cell, popup, frame)
+        draw_tetris_popup(p, fp, cell, popup, popup_frame(popup, frame, player.m.ttiming.instant))
     if result:
         r = fp.rect()
         p.setPen(Qt.NoPen)

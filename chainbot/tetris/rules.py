@@ -13,7 +13,7 @@ nuisance with the game's table. Puyo attacks on a Tetris player were measured fr
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, fields
+from dataclasses import dataclass, asdict, fields, replace
 
 import numpy as np
 
@@ -203,7 +203,13 @@ class TetrisTiming:
     attack_travel: int = 40             # frames an attack on a Puyo player is on its way before it can fall
                                         # (PPT2 replay: it reaches the tray 20 frames at 30 fps after the send,
                                         # and a pair placed meanwhile drops none of it)
+    instant: bool = False               # no animations: set by without_animations(), never saved
     model: str = TETRIS_TIMING_MODEL
+
+    def without_animations(self) -> "TetrisTiming":
+        """The same controls and fall speed, but lines clear, garbage rises and the next piece appears in the frame
+        a piece locks (Match.tick), and attacks on a Puyo player arrive at once."""
+        return replace(self, instant=True, are=0, clear_delay=(0,) * len(self.clear_delay), pc_delay=0, attack_travel=0)
 
     def clear_frames(self, lines: int, pc: bool = False) -> int:
         if lines <= 0:

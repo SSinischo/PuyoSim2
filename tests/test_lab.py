@@ -519,3 +519,35 @@ def test_an_opener_build_that_needed_an_undo_is_not_clean(tmp_path):
     assert game.opener.status == "off_book" and game.opener.mistakes == 1
     game.undo()
     assert game.opener.status == "building" and game.opener.mistakes == 1
+
+
+def test_no_animations_in_the_labs(tmp_path):
+    """The next piece is there in the frame after a lock at the latest, in challenges too, and records are kept apart."""
+    import numpy as np
+    from chainbot.engine import PH_FALL
+    hs = HighScoreStore(tmp_path / "hs.json")
+    for challenge in ("free", "score_rush"):
+        g = PuyoLabGame(PuyoLabSettings(mode="live", no_animations=True), hs)
+        g.s.challenge.id = challenge
+        g.new_game(5)
+        a = g.piece.ca
+        g.piece.cc = a % 4 + 1
+        g.board[0, 0:3] = a
+        g.piece.x, g.piece.rot = 0, 0
+        g.inp.hard = True
+        g.update(1000 / 60)
+        assert g.chains == [1] and g.phase == PH_FALL and g.piece is not None and g.pair_idx == 1
+    t = TetrisLabGame(TetrisLabSettings(mode="paused", no_animations=True), hs)
+    t.new_game(5)
+    t.p.inp.hard = True
+    t.update(1000 / 60)
+    assert t.p.moves == 1 and t.p.phase == PH_FALL and t.p.piece is not None
+    t.set_no_animations(False)
+    t.undo()                                            # a restored game follows the setting as it is now
+    assert t.m.ttiming.are == 7
+
+    puyo = dict(cols=6, rows=12, colors=4, first3=2, target_points=70, fever=False, fall_interval=16)
+    cfg = PuyoChallengeConfig(id="score_rush", time_limit=120)
+    mods, label, key = puyo_modifier_scope(cfg, **puyo)
+    fast, flabel, fkey = puyo_modifier_scope(cfg, **puyo, no_animations=True)
+    assert "no_animations" not in mods and key != fkey and flabel == label + " · No animations"

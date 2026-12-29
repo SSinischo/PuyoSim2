@@ -130,3 +130,81 @@ def test_garbage_and_drop_durations_follow_the_tables():
     assert p.phase_end - p.phase_start == 47
     run_until(m, lambda p: p.phase == PH_DROP)
     assert p.phase_end - p.phase_start == 2 * 4 + 31            # the partner drops four rows, then the pause
+
+# ----------------------------------------------------------------------------- no animations
+def instant_match(**kw):
+    from chainbot.tetris.rules import TetrisTiming
+    return Match(timing=Timing().without_animations(), ttiming=TetrisTiming().without_animations(), **kw)
+
+
+def test_without_animations_a_whole_chain_resolves_in_the_frame_of_the_lock():
+    """Same score, garbage and field as at the normal pace; the next pair is there at once."""
+    done = []
+    for m in (Match(seed=5), instant_match(seed=5)):
+        p, q = m.players
+        run_until(m, lambda p: p.phase == PH_FALL)
+        a = p.piece.ca
+        c = next(k for k in (1, 2, 3, 4) if k not in (a, p.piece.cc))
+        p.piece.cc = c
+        # the axis completes four a; the three c on top of them then fall next to one more c: a 2-chain
+        p.board[0, 0:3] = a
+        p.board[1, 0] = p.board[1, 1] = c
+        p.board[2, 0] = c
+        p.piece.x, p.piece.rot = 0, 0
+        run_until(m, lambda p: p.moves == 1, down=True)
+        locked = m.frame
+        run_until(m, lambda p: p.phase == PH_FALL)
+        done.append((m.frame - locked, p.chains, p.score, p.sent, q.pending + q.incoming, p.board.tolist(), p.pair_idx))
+    slow, fast = done
+    assert slow[1] == [2] and slow[1:] == fast[1:]
+    assert fast[0] == 0 and slow[0] > 2 * 82
+
+
+def test_without_animations_lines_clear_and_garbage_lands_at_once():
+    from chainbot.tetris import core as tc
+    from chainbot.tetris.rules import W as TW
+    m = instant_match(seed=3, kinds=("tetris", "puyo"))
+    t, p = m.players
+    m.tick()
+    assert t.phase == PH_FALL and p.phase == PH_FALL
+    t.receive(2, 1, ready=True)
+    t.board[0] = (1 << TW) - 1 - (1 << 4)                  # one column short of a line
+    t.piece.type, t.piece.rot, t.piece.x = 0, 0, t.piece.x
+    t.inp.hard = True
+    m.tick()
+    t.inp.clear()
+    assert t.moves == 1 and t.phase == PH_FALL and t.piece is not None        # the next piece is in play
+    assert t.received == 2 and int(t.board[0]) not in (0, (1 << TW) - 1)      # the garbage rose with it
+    p.pending = 6
+    p.piece.x, p.piece.rot = 5, 0
+    for _ in range(60):
+        p.inp.down = p.moves == 0
+        m.tick()
+    assert p.moves == 1 and p.phase == PH_FALL and p.pending == 0 and int((p.board == 6).sum()) == 6
+
+
+def test_without_animations_every_ai_plays_on():
+    """The faster pace reaches the AIs through the observation; no level may stumble over it."""
+    from chainbot.ai.search import SearchAI
+    from chainbot.engine import play_headless
+    from chainbot.tetris.rules import TetrisTiming
+    from chainbot.tetris.search import TetrisSearchAI
+    kw = dict(timing=Timing().without_animations(), ttiming=TetrisTiming().without_animations(), seed=11, max_frames=1200)
+    for a, b, kinds in ((SearchAI("normal"), SearchAI("hard"), ("puyo", "puyo")),
+                        (TetrisSearchAI("normal"), SearchAI("hard"), ("tetris", "puyo")),
+                        (TetrisSearchAI("normal"), TetrisSearchAI("normal"), ("tetris", "tetris"))):
+        m = play_headless([a, b], kinds=kinds, **kw)
+        assert min(p.moves for p in m.players) > 5
+
+
+def test_the_normal_pace_is_untouched_and_the_setting_is_off_by_default(tmp_path):
+    from chainbot.settings import Settings
+    s = Settings(tmp_path / "s.json")
+    assert s["no_animations"] is False and [t.instant for t in s.game_timing()] == [False, False]
+    s["no_animations"] = True
+    t, tt = s.game_timing()
+    assert (t.settle_frames(5), t.pop, t.drop_frames(5), t.garbage_frames([(0, 9)]), t.next_delay) == (0, 0, 0, 0, 0)
+    assert (tt.are, tt.clear_frames(4), tt.clear_frames(1, True), tt.attack_travel) == (0, 0, 0, 0)
+    assert (t.fall_interval, t.lock_delay, tt.gravity) == (16, 32, 36.0)          # pieces fall as before
+    assert t.link_frames() == 1                                                    # 0 would read as "not known"
+    assert s.timing() == Timing()                                                  # what is saved keeps its animations

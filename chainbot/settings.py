@@ -51,6 +51,7 @@ DEFAULTS = {
     "t_hint_source": "tsearch:strong",  # hints for a human playing falling blocks
     "rules": Rules().to_dict(),
     "timing": Timing().to_dict(),
+    "no_animations": False,           # pops, clears, falls and the next piece take no time (see game_timing)
     "seed": "",                       # blank = random
     "speed": 1.0,                     # game speed multiplier
     "untimed": False,                 # no gravity for the human; the game waits
@@ -209,6 +210,12 @@ class Settings:
 
     def ttiming(self) -> TetrisTiming:
         return TetrisTiming.from_dict(self.d["ttiming"])
+
+    def game_timing(self) -> tuple:
+        """(Puyo timing, Tetris timing) a game is played with: the saved ones, without their animations if those are
+        off. timing() and ttiming() are what the user set and what is saved."""
+        t, tt = self.timing(), self.ttiming()
+        return (t.without_animations(), tt.without_animations()) if self.d["no_animations"] else (t, tt)
 
     def game(self, seat: int) -> str:
         g = self.d.get(f"p{seat}_game", "puyo")

@@ -69,6 +69,7 @@ class TetrisLabSettings:
     lock_delay: int = 30
     move_resets: int = 15
     clear_speed: float = 1.0
+    no_animations: bool = False   # clears and the next piece take no time (challenges too)
     tspin_minis: bool = True
     b2b_bonus: int = 1
     combo_table: str = "ppt"
@@ -192,12 +193,17 @@ class TetrisLabGame:
 
     def ttiming(self) -> TetrisTiming:
         grav = marathon_gravity(self.ch.level or 1) if self.s.challenge.id == "marathon_ascent" else self.s.gravity
-        return TetrisTiming(
+        t = TetrisTiming(
             gravity=grav,
             soft_drop=self.s.soft_drop,
             lock_delay=self.s.lock_delay,
             move_resets=self.s.move_resets,
         )
+        return t.without_animations() if self.s.no_animations else t
+
+    def set_no_animations(self, on: bool):
+        self.s.no_animations = bool(on)
+        self.m.ttiming = self.ttiming()
 
     def _pick_opener_seed(self, target: str) -> int:
         base = int(np.random.default_rng().integers(1, 2**31 - 1))
@@ -398,6 +404,7 @@ class TetrisLabGame:
 
     def _restore(self, snap: dict):
         self.m = copy.deepcopy(snap["m"])
+        self.m.ttiming = self.ttiming()             # (the settings may have changed since)
         self.history = copy.deepcopy(snap["history"])
         self.popup = None
         self.p.inp.clear()
@@ -475,8 +482,9 @@ class TetrisLabGame:
             return
         if self.p.phase == PH_FALL:
             self.tick_frame()
-            return
-        sp = 1.0 if self.is_challenge else self.s.clear_speed
+            if not self.s.no_animations:
+                return
+        sp = 0.0 if self.s.no_animations else 1.0 if self.is_challenge else self.s.clear_speed
         if sp <= 0:
             for _ in range(500):
                 if self.m.over or self.p.phase == PH_FALL:
@@ -678,7 +686,7 @@ class TetrisLabGame:
             mods, mod_label, _ = tetris_modifier_scope(
                 c, randomizer=self.s.randomizer, hold=self.s.hold, next_count=self.s.next_count,
                 gravity=self.s.gravity, tspin_minis=self.s.tspin_minis, b2b_bonus=self.s.b2b_bonus,
-                combo_table=self.s.combo_table,
+                combo_table=self.s.combo_table, no_animations=self.s.no_animations,
             )
             pps = p.moves / (ch.elapsed_ms / 1000.0) if ch.elapsed_ms > 500 else 0.0
             summary = f"{p.lines}L · {p.moves} pcs · {pps:.2f} PPS"

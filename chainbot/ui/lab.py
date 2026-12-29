@@ -205,6 +205,8 @@ class LabPage(QWidget):
         self.countdown = 0                             # frames of "3, 2, 1" left; the game stands still meanwhile
         self._since_go = GO_FRAMES                     # frames since the countdown ended ("GO!" shows at first)
         self._not_started = True                       # no countdown yet and no piece placed in this game
+        if main_win is not None:
+            self.game.set_no_animations(main_win.settings["no_animations"])
 
     def _start_clock(self):
         self.timer = QTimer(self)
@@ -222,6 +224,17 @@ class LabPage(QWidget):
         s = self.main_win.settings if self.main_win is not None else None
         self.keymap = build_keymap(s.d.get("controls") if s is not None else None)
         self.keys = HumanInput(*self._key_repeat(s if s is not None else DEFAULTS))
+
+    def reload_animations(self):
+        """Take over "No animations" of the Settings window. Free play goes on; a running challenge starts again,
+        because its record counts for the pace it was played at."""
+        on = bool(self.main_win.settings["no_animations"]) if self.main_win is not None else False
+        if on == self.game.s.no_animations:
+            return
+        self.game.set_no_animations(on)
+        if self._challenge_running():
+            self.new_game()
+        self.refresh_all()
 
     def keys_help(self) -> str:
         def key(action):
@@ -966,6 +979,7 @@ class PuyoLabPage(LabPage):
             c, cols=self.game.cols, rows=self.game.vis, colors=self.game.s.colors,
             first3=self.game.s.first3, target_points=self.game.s.target_points,
             fever=self.game.s.fever, fall_interval=self.game.s.fall_interval,
+            no_animations=self.game.s.no_animations,
         )
         val = float(self.game.score)
         if c.id == "chain_crucible":
@@ -995,6 +1009,7 @@ class PuyoLabPage(LabPage):
         _, _, key = puyo_modifier_scope(
             c, cols=g.cols, rows=g.vis, colors=g.s.colors, first3=g.s.first3,
             target_points=g.s.target_points, fever=g.s.fever, fall_interval=g.s.fall_interval,
+            no_animations=g.s.no_animations,
         )
         best = self.store.get_best(key)
         is_cd = meta.timed or (c.id == "chain_ladder" and c.ladder_style == "timed")
@@ -1050,6 +1065,7 @@ class PuyoLabPage(LabPage):
             _, mod_label, key = puyo_modifier_scope(
                 c, cols=g.cols, rows=g.vis, colors=g.s.colors, first3=g.s.first3,
                 target_points=g.s.target_points, fever=g.s.fever, fall_interval=g.s.fall_interval,
+                no_animations=g.s.no_animations,
             )
             bucket = self.store.get_bucket(key)
             parts.append("<hr/>")
@@ -1551,7 +1567,7 @@ class TetrisLabPage(LabPage):
         _, mod_label, _ = tetris_modifier_scope(
             c, randomizer=self.game.s.randomizer, hold=self.game.s.hold, next_count=self.game.s.next_count,
             gravity=self.game.s.gravity, tspin_minis=self.game.s.tspin_minis, b2b_bonus=self.game.s.b2b_bonus,
-            combo_table=self.game.s.combo_table,
+            combo_table=self.game.s.combo_table, no_animations=self.game.s.no_animations,
         )
         p = self.game.p
         val = float(p.score)
@@ -1583,6 +1599,7 @@ class TetrisLabPage(LabPage):
         _, _, key = tetris_modifier_scope(
             c, randomizer=g.s.randomizer, hold=g.s.hold, next_count=g.s.next_count,
             gravity=g.s.gravity, tspin_minis=g.s.tspin_minis, b2b_bonus=g.s.b2b_bonus, combo_table=g.s.combo_table,
+            no_animations=g.s.no_animations,
         )
         best = self.store.get_best(key)
         clk = format_time_ms(g.ch.remaining_ms) if meta.timed else format_time_ms(g.ch.elapsed_ms)
@@ -1637,6 +1654,7 @@ class TetrisLabPage(LabPage):
             _, mod_label, key = tetris_modifier_scope(
                 c, randomizer=g.s.randomizer, hold=g.s.hold, next_count=g.s.next_count,
                 gravity=g.s.gravity, tspin_minis=g.s.tspin_minis, b2b_bonus=g.s.b2b_bonus, combo_table=g.s.combo_table,
+                no_animations=g.s.no_animations,
             )
             bucket = self.store.get_bucket(key)
             parts.append("<hr/>")

@@ -28,6 +28,7 @@ SHOT_ARRIVE = SHOT_CHARGE + SHOT_FLY
 SHOT_LAND = SHOT_ARRIVE + 12        # the tray changes (its icons slide in to the centre and out again)
 SHOT_END = SHOT_ARRIVE + 30
 TRAY_SLIDE = 12                     # frames of a tray change: old icons slide in, the new ones slide out
+STILL_POPUP = 45                    # without animations: how long "5-chain!" or "TETRIS" stands there
 
 
 def make_agent(spec: str, store=None, device="auto", game=None):
@@ -197,8 +198,8 @@ class GameSession:
         self.kinds = kinds
         self.mode = "versus" if n == 2 else "solo"
         rules = settings.rules()
-        timing = settings.timing()
-        ttiming = settings.ttiming()
+        timing, ttiming = settings.game_timing()
+        self.no_animations = timing.instant
         self.match = Match(rules, timing, n_players=n, seed=settings.seed() if seed is None else seed,
                            record_locks=True, kinds=kinds, trules=settings.trules(), ttiming=ttiming)
         self.human = specs.index(HUMAN) if HUMAN in specs else None
@@ -568,6 +569,8 @@ class GameSession:
 
     def advance_fx(self, frames: float):
         self.fx_now += frames
+        if self.no_animations:
+            self.popups = [p if p is None or self.fx_now - p["shown"] < STILL_POPUP else None for p in self.popups]
         if self.shots:
             self.shots = [s for s in self.shots if self.fx_now - s["t0"] < SHOT_END]
         from .tetris.rules import GAUGE_WARN
@@ -582,7 +585,7 @@ class GameSession:
         for i in range(len(self.match.players)):
             now = self.tray_shown(i)
             if now != self.tray_last[i]:
-                if sum(now) != sum(self.tray_last[i]):
+                if sum(now) != sum(self.tray_last[i]) and not self.no_animations:
                     self.tray_change[i] = (self.fx_now, self.tray_last[i])
                 self.tray_last[i] = now
 
@@ -669,7 +672,9 @@ class GameSession:
                     self._log(idx, 1, f"topped out ({data})")
             elif kind == "chain":
                 n, score = data
-                col, row, color = _puyo_pop_origin(m.players[idx].board, m.players[idx].mark)
+                # (without animations the chain is over by now: there is no popping group left to show it at)
+                col, row, color = (None, None, None) if self.no_animations else \
+                    _puyo_pop_origin(m.players[idx].board, m.players[idx].mark)
                 sources[idx] = (col, row)
                 self.popups[idx] = {
                     "text": f"{n}-chain!" if n > 1 else "1-chain",
@@ -701,7 +706,11 @@ class GameSession:
                     human_spawn = True
             elif kind == "over":
                 self._finish()
-        if sources and before is not None and len(m.players) == 2:
+        if self.no_animations:
+            for p in self.popups:
+                if p is not None:
+                    p.setdefault("shown", self.fx_now)
+        elif sources and before is not None and len(m.players) == 2:
             after = [sum(self.tray(i)) for i in range(2)]
             for src, where in sources.items():
                 opp = 1 - src

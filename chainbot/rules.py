@@ -1,7 +1,7 @@
 """Rule constants, configurable rule set, timing table and the pair sequence."""
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, fields
+from dataclasses import dataclass, asdict, fields, replace
 
 import numpy as np
 
@@ -175,12 +175,18 @@ class Timing:
     drop_per_row: int = 2
     garbage_fall: int = 24       # simple formula: garbage falling
     ai_input_interval: int = 3   # frames between AI inputs
+    instant: bool = False        # no animations: set by without_animations(), never saved
     model: str = TIMING_MODEL
+
+    def without_animations(self) -> "Timing":
+        """The same controls and fall speed, but nothing after a pair locks takes any time: splits, pops, falls,
+        garbage and the next pair all happen in the frame of the lock (Match.tick)."""
+        return replace(self, instant=True, bounce=0, pop=0, land_wait=0, next_delay=0)
 
     # -- durations used by the engine
     def split_fall_frames(self, split_rows: int) -> int:
         """The part of the settle phase in which a split puyo is still falling."""
-        if split_rows <= 0:
+        if split_rows <= 0 or self.instant:
             return 0
         if not self.use_tables:
             frames = self.settle_base + self.drop_per_row * split_rows
@@ -191,6 +197,8 @@ class Timing:
     def settle_frames(self, split_rows: int) -> int:
         """After a pair locks: one puyo may drop split_rows on its own, then the bounce.
         A split settles split_speed times faster (the whole phase, so its animation speeds up too)."""
+        if self.instant:
+            return 0
         if not self.use_tables:
             frames = self.settle_base + self.drop_per_row * split_rows
         else:
@@ -202,6 +210,8 @@ class Timing:
 
     def drop_fall_frames(self, rows: int) -> int:
         """After a pop: how long the puyos above take to fall into the holes (the longest fall decides)."""
+        if self.instant:
+            return 0
         if not self.use_tables:
             return self.drop_base + self.drop_per_row * rows
         if self.chain_fall > 0:
@@ -216,6 +226,8 @@ class Timing:
 
     def garbage_frames(self, falls) -> int:
         """Garbage landing; falls = [(column, cells fallen)]."""
+        if self.instant:
+            return 0
         if not self.use_tables:
             return self.garbage_fall
         frames = max((garbage_fall_frames(c, n) for c, n in falls), default=0)
@@ -224,8 +236,9 @@ class Timing:
         return frames
 
     def link_frames(self, rows: int = 2) -> int:
-        """Rough length of one chain link: the pop, a typical fall and the pause after it."""
-        return self.pop + self.drop_frames(rows)
+        """Rough length of one chain link: the pop, a typical fall and the pause after it (at least 1: the AIs read
+        0 as "not known")."""
+        return max(1, self.pop + self.drop_frames(rows))
 
     def move_frames(self) -> int:
         """Rough length of one placement for a quick player: two inputs, a soft drop of six rows,

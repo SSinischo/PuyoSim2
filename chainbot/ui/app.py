@@ -187,6 +187,16 @@ class SettingsDialog(QDialog):
         row(f, "Key repeat delay", self.das, "Frames a held left/right key waits before repeating.")
         row(f, "Key repeat rate", self.arr, "Frames between repeats of a held left/right key.")
 
+        g_anim = Section("Animations")
+        f = QFormLayout(g_anim)
+        self.no_anim = QCheckBox("No animations")
+        self.no_anim.setChecked(bool(settings["no_animations"]))
+        self.no_anim.setToolTip("Chains pop, lines clear, garbage lands and the next piece appears at once, on the Play "
+                                "page and in the labs.\nPieces still fall at the speed set for them. The AIs are not "
+                                "adjusted for the faster pace, and the labs\nkeep separate high scores for it."
+                                + restart)
+        f.addRow(self.no_anim)
+
         g_misc = Section("Hints, recording and hardware")
         f = QFormLayout(g_misc)
         self.hint_s = QDoubleSpinBox()
@@ -261,6 +271,7 @@ class SettingsDialog(QDialog):
         page = QWidget()
         cols = QHBoxLayout(page)
         cols.addWidget(g_misc)
+        cols.addWidget(g_anim)
         cols.addStretch(1)
         tabs.addTab(page, "General")
         lay = QVBoxLayout(self)
@@ -283,6 +294,7 @@ class SettingsDialog(QDialog):
         self.ai_int.setValue(t.ai_input_interval)
         self.das.setValue(DEFAULTS["das_delay"])
         self.arr.setValue(DEFAULTS["das_repeat"])
+        self.no_anim.setChecked(DEFAULTS["no_animations"])
         self.hint_s.setValue(DEFAULTS["hint_seconds"])
         self.replays.setChecked(True)
         self.device.setCurrentIndex(0)
@@ -296,7 +308,7 @@ class SettingsDialog(QDialog):
 
         def in_game():
             return (s.rules().to_dict(), s.timing().to_dict(), s.trules().to_dict(), s.ttiming().to_dict(),
-                    s["seed"], s["device"])
+                    s["no_animations"], s["seed"], s["device"])
 
         before = in_game()
         r = s.rules()
@@ -314,6 +326,7 @@ class SettingsDialog(QDialog):
         t.ai_input_interval = self.ai_int.value()
         s["rules"] = r.to_dict()
         s["timing"] = t.to_dict()
+        s["no_animations"] = self.no_anim.isChecked()
         s["seed"] = self.seed.text().strip()
         s["das_delay"] = self.das.value()
         s["das_repeat"] = self.arr.value()
@@ -440,6 +453,7 @@ class MainWindow(QMainWindow):
                 self.play.session.reload_key_repeat()
             for page in (self.puyo_lab, self.tetris_lab):
                 page.reload_controls()
+                page.reload_animations()
         self.focus_board()
 
     def update_controls_button(self):

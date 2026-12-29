@@ -312,6 +312,7 @@ class PuyoLabSettings:
     fall_interval: int = 16
     chain_speed: float = 1.0
     step_chains: bool = False
+    no_animations: bool = False   # pops, falls and the next pair take no time (challenges too)
     ghost: bool = True
     pop_preview: bool = True
     challenge: PuyoChallengeConfig = field(default_factory=PuyoChallengeConfig)
@@ -388,7 +389,7 @@ class PuyoLabGame:
             colors=self.s.colors, target_points=self.s.target_points, margin_time=0,
             fever_garbage=self.s.fever, hard_drop=True, first_pairs_3_colors=self.s.first3,
         )
-        self.timing = Timing(fall_interval=self.s.fall_interval)
+        self.set_no_animations(self.s.no_animations)
         self.board = new_board(self._cols, self.h)
         self.edit_board = new_board(self._cols, self.h)
         self.mark = np.zeros((self._cols, self.h), dtype=np.int8)
@@ -426,6 +427,11 @@ class PuyoLabGame:
         self.edit_redo.clear()
         self._init_challenge()
         self._spawn()
+
+    def set_no_animations(self, on: bool):
+        self.s.no_animations = bool(on)
+        t = Timing(fall_interval=self.s.fall_interval)
+        self.timing = t.without_animations() if on else t
 
     def _init_challenge(self):
         c = self.s.challenge
@@ -652,8 +658,9 @@ class PuyoLabGame:
             return
         if self.phase == PH_FALL:
             self.tick_frame()
-            return
-        sp = 1.0 if self.is_challenge else self.s.chain_speed
+            if not self.s.no_animations:
+                return
+        sp = 0.0 if self.s.no_animations else 1.0 if self.is_challenge else self.s.chain_speed
         if sp <= 0:
             for _ in range(5000):
                 if self.over or self.halted or self.phase == PH_FALL:
@@ -917,6 +924,7 @@ class PuyoLabGame:
             mods, mod_label, _ = puyo_modifier_scope(
                 c, cols=self._cols, rows=self._vis, colors=self.s.colors, first3=self.s.first3,
                 target_points=self.s.target_points, fever=self.s.fever, fall_interval=self.s.fall_interval,
+                no_animations=self.s.no_animations,
             )
             summary = f"{self.moves} pairs · max {self.max_chain}-ch · {self.score:,} pts"
             ch.record = self.hs.record(

@@ -67,6 +67,11 @@ the same inputs you would press.
 missing blobs go, and says how many of the equally likely next pairs would fire it (for example
 "7/16 pairs").
 
+**No animations.** Settings > General > "No animations" (off by default) makes everything resolve in the frame a piece
+locks: pops, line clears, falls, attacks and the next piece take no time, in battles, solo games and the labs. Fall
+speed, lock delay and key repeat stay as they are. The AIs are not adjusted for it. Lab challenges played this way keep
+their own high scores.
+
 **Labs (Puyo Lab, Tetris Lab).** One field to practise on. It can run in real time, be paused (place the piece at
 leisure) or be edited, with undo and redo in every mode. A game in real time and every challenge start with the same
 3, 2, 1 as on the Play page, and F2 starts a new one from anywhere on the page. Hints come from any AI and are worked out in the background,

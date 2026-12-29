@@ -269,9 +269,10 @@ class GameView(QWidget):
             if s.warn_since[i] is not None:
                 # PPT2: a warning sign beside the Puyo field, on the side facing the Tetris player, once its
                 # attack bar grows strong; it pops in and then pulses until the attack goes out
-                t = s.fx_now - s.warn_since[i]
+                t = s.fx_now - s.warn_since[i] if not s.no_animations else 10.0
                 k = min(1.0, t / 10.0)
-                size = cell * 1.15 * (1.0 + 0.35 * (1 - k) * (1 - k) + 0.05 * math.sin(t * 0.22) * k)
+                pulse = 0.05 * math.sin(t * 0.22) * k if not s.no_animations else 0.0
+                size = cell * 1.15 * (1.0 + 0.35 * (1 - k) * (1 - k) + pulse)
                 wx = x0 + field_w + 0.62 * cell if i == 0 else x0 - 0.62 * cell
                 draw_warning(p, wx, top + 6.7 * cell, size, min(1.0, t / 4.0))
         if s.shots:
@@ -510,7 +511,8 @@ def _paint_tetris(self, p, s, m, i, pl, x0, top, cell, field_w, nx, n, score_y, 
     # HOLD at the upper left; a right-hand player's HOLD moves out a little to leave room for its attack bar
     draw_tetris_side(p, nx, x0 - (2.35 if i == 0 else 2.55) * cell, top, cell, pl)
     if opp is not None and opp.kind == "puyo":
-        draw_gauge(p, _gauge_x(i, x0, field_w, cell), top, cell, int(pl.gauge), m.frame, pl.last_chain_frame)
+        draw_gauge(p, _gauge_x(i, x0, field_w, cell), top, cell, int(pl.gauge), m.frame,
+                   -10 ** 9 if s.no_animations else pl.last_chain_frame)
 
 
 GameView._paint_tetris = _paint_tetris

@@ -112,6 +112,7 @@ def puyo_modifier_scope(
     target_points: int,
     fever: bool,
     fall_interval: int,
+    no_animations: bool = False,
 ) -> tuple[dict, str, str]:
     mods: dict = {
         "board": f"{cols}x{rows}",
@@ -145,6 +146,9 @@ def puyo_modifier_scope(
     if target_points != 70:
         bits.append(f"TP {target_points}")
     bits.append(f"fall {fall_interval}f")
+    if no_animations:                   # (only named when on: older records keep their key)
+        mods["no_animations"] = True
+        bits.append("No animations")
     return mods, " · ".join(bits), canonical_key("puyo", cfg.id, mods)
 
 
@@ -158,6 +162,7 @@ def tetris_modifier_scope(
     tspin_minis: bool,
     b2b_bonus: int,
     combo_table: str,
+    no_animations: bool = False,
 ) -> tuple[dict, str, str]:
     mods: dict = {
         "randomizer": str(randomizer),
@@ -186,6 +191,9 @@ def tetris_modifier_scope(
         bits.append(f"{next_count} next")
     if cfg.id != "marathon_ascent" and round(gravity) != 36:
         bits.append(f"grav {round(gravity)}f")
+    if no_animations:                   # (only named when on: older records keep their key)
+        mods["no_animations"] = True
+        bits.append("No animations")
     return mods, " · ".join(bits), canonical_key("tetris", cfg.id, mods)
 
 

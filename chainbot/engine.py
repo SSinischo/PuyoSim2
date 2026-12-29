@@ -662,6 +662,10 @@ class Match:
                     p.buffer_inputs()          # hold / rotate pressed during a clear or the entry delay
                 if self.frame >= p.phase_end:
                     p._advance()
+            if (self.ttiming if p.kind == "tetris" else self.timing).instant:
+                # no animations: the whole chain or clear, the garbage and the next piece, all in this frame
+                while p.alive and p.phase != PH_FALL and self.frame >= p.phase_end:
+                    p._advance()
         self._check_over()
 
     def idle_inputs(self, idx):

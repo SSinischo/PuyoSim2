@@ -410,3 +410,26 @@ def test_a_tetris_combo_shows_on_its_bar_not_in_the_puyo_tray(settings):
     assert run(sess, sent, limit=60 * 120)
     sh = next(sh for sh in sess.shots if sh["col"] == "gauge")
     assert sh["src"] == 0 and sh["dst"] == 1 and sh["delta"] > 0
+
+
+def test_no_animations_in_a_whole_game(settings):
+    """Popups stand for a moment and go, also while an untimed game waits; no orbs fly; every phase is over at once."""
+    settings["no_animations"] = True
+    s = GameSession(settings)
+    seen = 0
+    for _ in range(60000):
+        if s.match.over or seen > 40:
+            break
+        s.tick()
+        s.advance_fx(1.0)
+        if s.holding:
+            time.sleep(0.0005)
+        seen += any(p is not None for p in s.popups)
+        assert not s.shots and s.tray_change == [None, None]
+        assert all(p.phase == PH_FALL or not p.alive for p in s.match.players)
+    assert seen
+    popup = next((p for p in s.popups if p is not None), None) or {"text": "1-chain", "frame": 0, "shown": s.fx_now}
+    s.popups = [popup, None]
+    s.advance_fx(100.0)                                 # the match clock stands still, the popup leaves all the same
+    assert s.popups == [None, None]
+    s.close()

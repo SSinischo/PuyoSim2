@@ -778,6 +778,16 @@ def draw_countdown(p: QPainter, rect: QRectF, cell: float, text: str, prog: floa
     p.drawText(rect, Qt.AlignCenter, text)
 
 
+STILL_AGE = 44          # a popup of this age has stopped growing and has not begun to fade
+
+
+def popup_frame(popup, frame: int, still: bool) -> int:
+    """The frame to draw a popup at. Without animations it stands still while the session shows it."""
+    if not still:
+        return frame
+    return int(popup["frame"] if isinstance(popup, dict) else popup[1]) + STILL_AGE
+
+
 def puyo_popup_state(fp: FieldPainter, popup, frame: int):
     """Compute Puyo popup geometry, color, scale, and alpha for ``frame`` (or None if expired)."""
     if isinstance(popup, dict):
@@ -865,7 +875,8 @@ def draw_player(p: QPainter, x0, y0, cell, player, frame, name="", tag=None, gho
     ph = player.phase
     pc = player.piece
     preview = pop_preview(player.board, pc) if (show_piece and ph == PH_FALL and pc is not None) else None
-    pglow = pop_preview_glow(frame) if preview is not None else 0.0
+    still = player.m.timing.instant
+    pglow = pop_preview_glow(POP_PREVIEW_PERIOD // 2 if still else frame) if preview is not None else 0.0
     span = max(1, player.phase_end - player.phase_start)
     prog = min(1.0, max(0.0, (frame - player.phase_start) / span))
     if ph == PH_POP:
@@ -909,7 +920,7 @@ def draw_player(p: QPainter, x0, y0, cell, player, frame, name="", tag=None, gho
                 fp.blob(cx_, cy_, colour)
         fp.outline(pc.x, pc.y, with_alpha(QColor("#ffffff"), 0.72), max(1.6, cell * 0.055))
     if popup:
-        draw_puyo_popup(p, fp, popup, frame)
+        draw_puyo_popup(p, fp, popup, popup_frame(popup, frame, still))
     if result:
         r = fp.rect()
         p.setPen(Qt.NoPen)
