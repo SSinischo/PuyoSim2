@@ -29,7 +29,7 @@ from ..ai.search import SearchAI, PRESETS as PUYO_PRESETS
 from ..session import HumanInput, countdown_step, COUNTDOWN_FRAMES, GO_FRAMES
 from ..settings import DEFAULTS, PLAY_ACTIONS
 from ..tetris import core as tc, openbook
-from ..tetris.rules import W as TW, VIS as TVIS, PIECE_NAMES, CELLS, TetrisTiming
+from ..tetris.rules import W as TW, VIS as TVIS, CELLS, TetrisTiming
 from ..tetris.search import TetrisSearchAI, PRESETS as TPRESETS
 from ..tetris.engine import PH_CLEAR
 from ..lab.highscores import (
@@ -1138,7 +1138,7 @@ class TetrisLabCanvas(LabCanvas):
             if show_op and g.opener.plan is not None:
                 for pt, cells in g.opener.plan.target_cells():
                     for cx, cy in cells:
-                        fp.outline(cx, cy, pt + 1, alpha=0.55, label=PIECE_NAMES[pt])
+                        fp.outline(cx, cy, pt + 1, alpha=0.55)
             # Settled blocks
             if pl.phase == PH_CLEAR and pl.clear_colors_before is not None:
                 span = max(1, pl.phase_end - pl.phase_start)
